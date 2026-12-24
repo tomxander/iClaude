@@ -382,7 +382,7 @@ export function picksRow(
   const { Box, Text } = kit
 
   return (
-    <Box columnGap={gap} flexWrap="wrap">
+    <Box columnGap={gap} flexWrap="wrap" alignItems="center">
       <Text>Variants:</Text>
       {(['original', ...picks] as const).map(each =>
         choice(kit, `look-${each}`, PICK_TITLES[each], each === pick, () =>

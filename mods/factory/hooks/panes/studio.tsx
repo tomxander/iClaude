@@ -210,7 +210,7 @@ function picking(
       gap + 1,
     ),
     drawn: (
-      <Box columnGap={gap + 1} flexWrap="wrap">
+      <Box columnGap={gap + 1} flexWrap="wrap" alignItems="center">
         {picksRow($, kit, onShown, gap)}
         {print === undefined ? (
           <Text dimColor>{ONCE_DONE}</Text>
@@ -533,7 +533,12 @@ export async function studio(
         <Box justifyContent="space-between" columnGap={BUTTON_GAP}>
           {atWork ??
             (hasButtons ? (
-              <Box columnGap={BUTTON_GAP} flexWrap="wrap" flexShrink={1}>
+              <Box
+                columnGap={BUTTON_GAP}
+                flexWrap="wrap"
+                flexShrink={1}
+                rowGap={isTerminal ? 0 : 1}
+              >
                 {buttons($, kit, shown, content, 0, content.buttons.length)}
                 {own.drawn}
               </Box>
