@@ -25,7 +25,8 @@ export type Place = {
   root: string
   home: string
   isWorktree: boolean
-  isLost?: true // a move could not be kept: which project this is, is not known
+  isAlone?: true // a worktree with a line of its own, which holds there only
+  isLost?: true // which project this is could not be told
 }
 export type StateName = 'default' | 'empty' | 'loading' | 'error'
 export type Finding = {

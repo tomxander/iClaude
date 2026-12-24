@@ -16,6 +16,7 @@ import type { Moved } from '../../hooks/line/moves'
 import type { Line } from '../../types'
 import { engineOver, filesIn } from '../fixtures/files'
 import type { Files } from '../fixtures/files'
+import { projectAt } from '../fixtures/lines'
 
 const ROOT = '/work'
 const PLACE = { root: ROOT, home: ROOT, isWorktree: false }
@@ -234,6 +235,9 @@ describe('keeping the line', () => {
     expect(await writeLine($, ROOT, atDesign(), await now($))).toBe(true)
   })
 
+  const FULL =
+    '$.store.set: the store would be 5242895 characters, over the 4194304 limit'
+
   test('a full store gives up baselines, the project’s own last', async () => {
     const own = 'baseline:/work\n/work'
     const other = 'baseline:/other\n/other'
@@ -242,7 +246,7 @@ describe('keeping the line', () => {
       const $ = engineOver(project(), store)
       const set = $.store.set as (...args: unknown[]) => Promise<unknown>
       $.store.set = (async (...args: unknown[]) => {
-        if (isFull(store)) throw new Error('the store is over 4 MiB')
+        if (isFull(store)) throw new Error(FULL)
         return set(...args)
       }) as typeof $.store.set
       await writeLine($, ROOT, atBrief(), 0)
@@ -252,7 +256,33 @@ describe('keeping the line', () => {
 
     expect(await run(store => store.has(other))).toEqual([KEY, own, 'line:/work'])
     expect(await run(store => store.has(own))).toEqual([KEY, 'line:/work'])
-    await expect(run(() => true)).rejects.toThrow(/4 MiB/)
+    await expect(run(() => true)).rejects.toThrow(/over the/)
+  })
+
+  test('a write refused for another reason gives up no baseline', async () => {
+    const other = 'baseline:/other\n/other'
+    const run = async (reason: string, times: number) => {
+      const store = new Map<string, unknown>([[other, {}]])
+      const $ = engineOver(project(), store)
+      const set = $.store.set as (...args: unknown[]) => Promise<unknown>
+      let left = times
+      $.store.set = (async (...args: unknown[]) => {
+        if (left-- > 0) throw new Error(reason)
+        return set(...args)
+      }) as typeof $.store.set
+      const isWritten = await writeLine($, ROOT, atBrief(), 0).catch(String)
+
+      return { isWritten, isKept: store.has(other) }
+    }
+
+    expect(await run('locked', 1)).toEqual({ isWritten: true, isKept: true })
+    expect(await run('locked', 9)).toEqual({
+      isWritten: 'Error: locked',
+      isKept: true,
+    })
+    const large =
+      '$.store.set: the value is 5242882 characters, over the 4194304 limit'
+    expect((await run(large, 9)).isKept).toBe(true)
   })
 
   test('the record is the line, whatever is done to its copy', async () => {
@@ -551,8 +581,34 @@ describe('approvals', () => {
 
     expect(files[wt]).toBeUndefined()
     expect(store.size).toBe(0)
+    // What a worktree alone has is not read as the main checkout's.
+    files[wt] = JSON.stringify(atBrief())
     expect(await readLine($, place)).toMatchObject({ kind: 'none' })
   })
+})
+
+test('a guard that reads while the line is ended keeps nothing of it', async () => {
+  const { files, store } = await projectAt(atBrief())
+  const shared = new Map(Object.entries(store))
+  const $ = engineOver(files, shared)
+  const guard = engineOver(files, shared)
+  const seen: string[] = []
+  const watched = <T extends object>(on: T, name: keyof T) => {
+    const work = on[name] as (...args: unknown[]) => Promise<unknown>
+    on[name] = (async (...args: unknown[]) => {
+      const answer = await work(...args)
+      seen.push((await readLine(guard, PLACE)).kind)
+      return answer
+    }) as T[keyof T]
+  }
+  watched($.store, 'set')
+  watched($.store, 'delete')
+  watched($.fs, 'remove')
+
+  await endLine($, PLACE)
+  expect(seen.includes('none')).toBe(true)
+  expect(files[LINE]).toBe(undefined)
+  expect([...shared.keys()]).toEqual([])
 })
 
 test(

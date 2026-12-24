@@ -8,7 +8,7 @@ import {
   readLine,
 } from '../line/keep'
 import { TITLES } from '../line/moves'
-import { keepPlace, placeOf, statOf } from '../line/place'
+import { keepPlace, placeOf, prunePlaces, statOf } from '../line/place'
 import type { Place } from '../line/place'
 
 /** Each file's path from the folder, and its `${size}:${mtimeMs}`. */
@@ -219,7 +219,10 @@ async function takeBaselines(
 
     if (!files || (await $.store.get(key)) !== undefined) continue
 
-    if (!isPruned) await pruneBaselines($).catch(() => undefined)
+    if (!isPruned) {
+      await pruneBaselines($).catch(() => undefined)
+      await prunePlaces($).catch(() => undefined)
+    }
     isPruned = true
 
     try {

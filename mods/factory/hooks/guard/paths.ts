@@ -4,6 +4,7 @@ import { readLine } from '../line/keep'
 import type { Damage, Kept } from '../line/keep'
 import {
   copyAt,
+  isSameRepository,
   placeOf,
   readingsOf,
   resolved,
@@ -179,7 +180,7 @@ async function refusalElsewhere(
   const theirs = await copyAt($, folder)
   const ours = theirs && (await copyAt($, home))
 
-  if (!ours || ours.main !== theirs.main) return undefined
+  if (!ours || !(await isSameRepository($, ours, theirs))) return undefined
 
   const project = within(home, ours.top)
   const inside =
@@ -236,7 +237,11 @@ export async function refusedWrite(
   const inHome = within(landing.path, place.home)
 
   if (isKeptUnder(within(target, home)) && !isKeptUnder(inHome)) return block
-  if (inHome !== null || within(landing.path, realRoot) !== null) {
+  if (
+    place.isAlone ||
+    inHome !== null ||
+    within(landing.path, realRoot) !== null
+  ) {
     return undefined
   }
 

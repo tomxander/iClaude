@@ -359,11 +359,17 @@ describe('strays', () => {
     store.set('baseline:/gone\n/gone', {})
     store.set('baseline:/work\n/work/.claude/worktrees/gone', {})
     store.set('baseline:/work\n/work/.factory', {})
+    const place = { root: '/x', home: '/work', isWorktree: true }
+    store.set('session:gone', { at: '/gone', place })
+    store.set('session:there', { at: '/work/.factory', place })
 
     await ensureBaselines(session(), PLACE)
     expect([...store.keys()].filter(key => key.startsWith('baseline:')).sort()).toEqual([
       'baseline:/work\n/work',
       'baseline:/work\n/work/.factory',
+    ])
+    expect([...store.keys()].filter(key => key.startsWith('session:'))).toEqual([
+      'session:there',
     ])
   })
 

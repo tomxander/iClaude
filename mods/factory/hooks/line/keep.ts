@@ -1,7 +1,7 @@
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { Approvals, Line, Station, Status } from '../../types'
-import { statOf } from './place'
+import { endedKey, lineFile, lineKey, statOf } from './place'
 import type { Place } from './place'
 
 /**
@@ -51,15 +51,7 @@ const isName = (value: unknown): value is string =>
 /** The most one `$.fs.read` answers. */
 const READ_BYTES = 4 * 1024 * 1024
 
-const lineFile = (folder: string) => `${folder}/.factory/line.json`
-
-/** The text the factory last wrote to `line.json`: the line itself. */
-const lineKey = (home: string) => `line:${home}`
-
 const approvalsKey = (home: string) => `approvals:${home}`
-
-/** Set where a line ended and its `line.json` could not be removed. */
-const endedKey = (home: string) => `ended:${home}`
 
 const BASELINE = 'baseline:'
 
@@ -73,9 +65,14 @@ export const baselineKey = (home: string, folder: string) =>
 export const baselineFolder = (key: string) =>
   key.startsWith(BASELINE) ? key.slice(key.indexOf('\n') + 1) : null
 
+/** Why the store refuses a write that would fit were there less in it. */
+const isFull = (error: unknown) =>
+  /the store would be \d+ characters, over the/.test(String(error))
+
 /**
- * Writes one of the factory's records. A full store gives up baselines for
- * it, other projects' first: a record matters more than the watch.
+ * Writes one of the factory's records, once more where it fails. Only a full
+ * store gives up baselines for it, other projects' first: a record matters
+ * more than the watch.
  */
 async function keepRecord<T>(
   $: EngineInterface,
@@ -83,8 +80,10 @@ async function keepRecord<T>(
   write: () => Promise<T>,
 ): Promise<T> {
   try {
-    return await write()
+    return await write().catch(write)
   } catch (error) {
+    if (!isFull(error)) throw error
+
     for (const isOwn of [false, true]) {
       try {
         for (const key of await $.store.keys()) {
@@ -215,30 +214,23 @@ async function unlessMissing<T>(
   }
 }
 
-const foldersOf = ({ home, root }: Place) => [...new Set([home, root])]
-
-/**
- * The text of the project's `line.json`, or null where there is none. A
- * worktree may hold the only one: a branch the main checkout is not on.
- */
+/** The text of the folder's `line.json`, or null where there is none. */
 async function fileText(
   $: EngineInterface,
-  place: Place,
+  folder: string,
 ): Promise<string | null> {
-  for (const folder of foldersOf(place)) {
-    const path = lineFile(folder)
+  const path = lineFile(folder)
 
-    try {
-      return await $.fs.read(path)
-    } catch (error) {
-      const found = await statOf($, path)
+  try {
+    return await $.fs.read(path)
+  } catch (error) {
+    const found = await statOf($, path)
 
-      // A folder of that name is no line either.
-      if (found !== null && found.kind !== 'dir') throw error
-    }
+    // A folder of that name is no line either.
+    if (found !== null && found.kind !== 'dir') throw error
+
+    return null
   }
-
-  return null
 }
 
 /** Names an editor or the system leaves beside a design's own files. */
@@ -424,16 +416,7 @@ export async function readLine(
   let text: string | null = null
 
   if (record.value === undefined) {
-    let isRead = true
-
-    try {
-      text = await fileText($, place)
-    } catch {
-      isRead = false
-    }
-
-    if (isRead && text === null) return { kind: 'none', version: 0 }
-
+    // Before the file: one being ended is marked until its file is gone.
     try {
       if ((await $.store.get(endedKey(home))) === true) {
         return { kind: 'none', version: 0 }
@@ -442,6 +425,15 @@ export async function readLine(
       return { kind: 'damaged', what: 'store', version: 0 }
     }
 
+    let isRead = true
+
+    try {
+      text = await fileText($, home)
+    } catch {
+      isRead = false
+    }
+
+    if (isRead && text === null) return { kind: 'none', version: 0 }
     if (text === null) return { kind: 'damaged', what: 'file', version: 0 }
 
     record = await adopted($, home, text)
@@ -533,30 +525,36 @@ export async function dropBaselines(
   }
 }
 
-/** Ends the line, whatever state its files are in. */
-export async function endLine(
-  $: EngineInterface,
-  place: Place,
-): Promise<void> {
-  const { home } = place
+async function endIn($: EngineInterface, home: string): Promise<void> {
+  const mark = () =>
+    keepRecord($, home, () => $.store.set(endedKey(home), true))
 
-  // The approvals go first: a line left without them unlocks nothing.
+  // First, for no guard to take the file for a new line meanwhile.
+  await mark().catch(() => undefined)
+  // Before the record: a line left without them unlocks nothing.
   await $.store.delete(approvalsKey(home))
   await dropBaselines($, home)
   await $.store.delete(lineKey(home))
-  await $.store.delete(endedKey(home))
+  await $.fs.remove(lineFile(home)).catch(() => undefined)
 
-  for (const folder of foldersOf(place)) {
-    await $.fs.remove(lineFile(folder)).catch(() => undefined)
-  }
-
-  const isGone = await fileText($, place).then(
+  const isGone = await fileText($, home).then(
     text => text === null,
     () => false,
   )
 
   // One that cannot be removed would read as a line again.
-  if (!isGone) {
-    await keepRecord($, home, () => $.store.set(endedKey(home), true))
-  }
+  if (isGone) await $.store.delete(endedKey(home))
+  else await mark()
+}
+
+/**
+ * Ends the line, whatever state its files are in. A worktree's own copy goes
+ * too, for it would be a line of that worktree's.
+ */
+export async function endLine(
+  $: EngineInterface,
+  { home, root, isWorktree }: Place,
+): Promise<void> {
+  if (isWorktree) await endIn($, root)
+  await endIn($, home)
 }

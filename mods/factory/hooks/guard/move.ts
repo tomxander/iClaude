@@ -1,21 +1,19 @@
 import type { EngineInterface } from 'claude-code'
 
-import { readLine } from '../line/keep'
-import { keepThrough, placeOf } from '../line/place'
+import { keepThrough } from '../line/place'
+import { prepare } from './watch'
 
 /**
  * Runs EnterWorktree. A line goes with the session, whatever git says of the
- * folder it arrives in; without one the move is the session's own affair.
+ * folder it arrives in, and the files there are taken as they are.
  */
 export async function moveWithLine<T>(
   $: EngineInterface,
   run: () => Promise<T>,
 ): Promise<T> {
-  const left = await placeOf($).catch(() => null)
+  const ran = await keepThrough($, run)
 
-  if (!left || left.isLost) return keepThrough($, null, run)
+  await prepare($).catch(() => undefined)
 
-  const { kind } = await readLine($, left)
-
-  return kind === 'none' ? run() : keepThrough($, left, run)
+  return ran
 }
