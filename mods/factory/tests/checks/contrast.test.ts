@@ -123,4 +123,24 @@ describe('contrast', () => {
       /cannot be measured.*lab\(50 0 0\)/,
     )
   })
+
+  test('a text over an inline SVG is left alone, unless a fill covers it', () => {
+    const art: Paint = {
+      k: 'svg',
+      x: 0,
+      y: 0,
+      w: 390,
+      h: 100,
+      viewBox: '0 0 1 1',
+      attrs: {},
+      inner: '<rect width="1" height="1"/>',
+    }
+
+    expect(found([art, text('#fff')])).toEqual([])
+    expect(
+      found([art, box({ fill: 'rgba(0,0,0,0.2)' }), text('#000')]),
+    ).toEqual([])
+    expect(found([art, box({ fill: '#fff' }), text('#fff')]).length).toBe(1)
+    expect(found([{ ...art, x: 300 }, text('#fff')]).length).toBe(1)
+  })
 })

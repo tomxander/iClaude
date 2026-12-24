@@ -87,4 +87,18 @@ describe('brief.md', () => {
     expect(parseBrief(brief(eight)).problems[0]).toMatch(/8 screens.*3 to 7/)
     expect(parseBrief(brief(eight.slice(0, 7))).problems).toEqual([])
   })
+
+  test('a sub-bullet or a word in backticks is not a screen name', () => {
+    const read = parseBrief(
+      brief([...THREE, '  - the `Save` button', '\t- `Cancel`: too']),
+    )
+
+    expect(read.problems).toEqual([])
+    expect(read.screens.length).toBe(3)
+    expect(
+      parseBrief(brief([...THREE, '- press `Save` here'])).problems,
+    ).toEqual([
+      'brief.md: the Screens line "- press `Save` here" must have the form - `screen-name`: what it is for.',
+    ])
+  })
 })

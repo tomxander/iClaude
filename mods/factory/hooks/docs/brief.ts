@@ -30,10 +30,11 @@ export function parseBrief(text: string): {
       continue
     }
 
-    if (section !== 'Screens' || !/^\s*([-*+]|\d+[.)])\s/.test(line)) continue
+    // An indented bullet is a note under an entry, not an entry.
+    if (section !== 'Screens' || !/^ ?([-*+]|\d+[.)])\s/.test(line)) continue
 
-    const entry = /^\s*[-*]\s+`([^`]*)`\s*:\s*(\S.*?)\s*$/.exec(line)
-    const name = entry?.[1] ?? /`([^`]*)`/.exec(line)?.[1]
+    const entry = /^ ?[-*]\s+`([^`]*)`\s*:\s*(\S.*?)\s*$/.exec(line)
+    const name = /^ ?(?:[-*+]|\d+[.)])\s+`([^`]*)`/.exec(line)?.[1]
 
     if (name !== undefined && !SCREEN_NAME.test(name)) {
       problems.push(

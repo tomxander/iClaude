@@ -111,7 +111,7 @@ const isOpaque = (box: Box) =>
     box.gradient.stops.every(stop => colourOf(stop).alpha === 1))
 
 /** A text's `y` is its baseline: this is about the middle of its letters. */
-const isUnder = (box: Box, text: Text) => {
+const isUnder = (box: Exclude<Paint, Text>, text: Text) => {
   const x = text.x + text.w / 2
   const y = text.y - text.size * 0.3
 
@@ -120,7 +120,8 @@ const isUnder = (box: Box, text: Text) => {
 
 /**
  * The colours a text may lie on: one, or one per gradient stop, with
- * see-through paint blended down to the page. Nothing over an image.
+ * see-through paint blended down to the page. Nothing over an image or an
+ * inline SVG, whose colours are not read.
  */
 function backdrops(capture: Capture, at: number, text: Text) {
   const stack: Box[] = []
@@ -128,8 +129,8 @@ function backdrops(capture: Capture, at: number, text: Text) {
   for (let i = at - 1; i >= 0; i--) {
     const box = capture.paint[i]!
 
-    if (box.k !== 'box' || !isUnder(box, text)) continue
-    if (box.isImage) return undefined
+    if (box.k === 'text' || !isUnder(box, text)) continue
+    if (box.k === 'svg' || box.isImage) return undefined
 
     stack.unshift(box)
 

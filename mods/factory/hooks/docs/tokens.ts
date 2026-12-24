@@ -14,7 +14,8 @@ const withoutComments = (css: string) =>
 
 /**
  * Walks CSS outside its strings: calls `at` for each character with the depth
- * of parentheses it is at, and tells whether all of them and the strings close.
+ * of brackets it is at, and tells whether every string, bracket and brace is
+ * closed, and closed once.
  */
 function walk(
   css: string,
@@ -22,24 +23,33 @@ function walk(
 ) {
   let quote = ''
   let depth = 0
+  let braces = 0
+  let paired = true
 
   for (let i = 0; i < css.length; i++) {
     const char = css[i]!
 
     if (char === '\\') {
       if (++i === css.length) return false
+    } else if (quote && (char === '\n' || char === '\r')) {
+      // A string cannot run on to the next line.
+      quote = ''
+      paired = false
     } else if (quote) {
       if (char === quote) quote = ''
     } else if (char === '"' || char === "'") {
       quote = char
     } else {
-      if (char === '(') depth++
-      if (char === ')') depth--
+      if (char === '(' || char === '[') depth++
+      if (char === ')' || char === ']') depth--
+      if (char === '{') braces++
+      if (char === '}') braces--
+      if (depth < 0 || braces < 0) paired = false
       at(char, i, depth)
     }
   }
 
-  return quote === '' && depth === 0
+  return paired && quote === '' && depth === 0 && braces === 0
 }
 
 /** The top-level blocks of `css`: each one's braces. */
@@ -106,7 +116,21 @@ function read(css: string) {
     )
   }
 
-  for (const [from, to] of declarationsIn(masked, root)) {
+  const declarations = declarationsIn(masked, root)
+
+  if (!walk(masked, () => {})) {
+    const open = declarations
+      .map(span => masked.slice(...span).trim())
+      .find(declaration => !walk(declaration, () => {}))
+
+    problems.push(
+      open === undefined
+        ? 'tokens.css has a { or } without its pair; close the :root block with one }.'
+        : `tokens.css: "${open.slice(0, 40)}" has a quote or bracket that is not closed; give each one its pair.`,
+    )
+  }
+
+  for (const [from, to] of declarations) {
     const found = /^\s*(--[\w-]+)\s*:\s*/.exec(masked.slice(from, to))
     const name = found?.[1]
 

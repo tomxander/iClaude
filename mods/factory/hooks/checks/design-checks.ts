@@ -32,26 +32,40 @@ const isAllowed = (literal: string) => {
   return size === 0 || (size === 1 && length[2]!.toLowerCase() === 'px')
 }
 
-/** The CSS of a mockup, in order: each `<style>` and `style=""` outside SVG. */
-function stylesIn(html: string) {
+/** A mockup without its comments and scripts, which are not markup. */
+const markupOf = (html: string) =>
+  html.replace(
+    /<!--[\s\S]*?(?:-->|$)|<script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/script\s*>|$)/gi,
+    '',
+  )
+
+/** A tag's `style`, quoted or not. */
+function styleOf(tag: string) {
+  const attributes =
+    /\s([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
+
+  for (const [, name, double, single, bare] of tag.matchAll(attributes)) {
+    if (name!.toLowerCase() === 'style') return double ?? single ?? bare
+  }
+
+  return undefined
+}
+
+/** The CSS of a mockup, in order: each `<style>` and `style` outside SVG. */
+function stylesIn(markup: string) {
   const styles: string[] = []
-  const markup =
-    /<!--[\s\S]*?(?:-->|$)|<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)|<\/svg\s*>|<[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi
+  const tags =
+    /<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)|<\/svg\s*>|<[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi
   let inSvg = 0
 
-  for (const [tag, sheet] of html.matchAll(markup)) {
+  for (const [tag, sheet] of markup.matchAll(tags)) {
     if (/^<\/svg/i.test(tag)) {
       inSvg = Math.max(inSvg - 1, 0)
     } else if (/^<svg[\s/>]/i.test(tag)) {
       if (!tag.endsWith('/>')) inSvg++
-    } else if (inSvg === 0 && !tag.startsWith('<!--')) {
-      if (sheet !== undefined) {
-        styles.push(sheet)
-        continue
-      }
-
-      const style = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag)
-      if (style) styles.push(style[1] ?? style[2]!)
+    } else if (inSvg === 0) {
+      const style = sheet ?? styleOf(tag)
+      if (style !== undefined) styles.push(style)
     }
   }
 
@@ -63,9 +77,13 @@ function stylesIn(html: string) {
  * strings, `url()`, comments and `@media` conditions are not values.
  */
 export function rawValues(html: string): string[] {
+  return literalsIn(markupOf(html))
+}
+
+function literalsIn(markup: string) {
   const found = new Map<string, string>()
 
-  for (const style of stylesIn(html)) {
+  for (const style of stylesIn(markup)) {
     const css = style
       .replace(
         /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\)/gi,
@@ -103,21 +121,20 @@ const FEWEST_TOKENS = [
 ] as const
 
 /** The `data-state` of each section in a mockup. */
-const statesIn = (html: string) =>
+const statesIn = (markup: string) =>
   new Set(
     [
-      ...html
-        .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-        .matchAll(
-          /<section\b(?:[^>"']|"[^"]*"|'[^']*')*?\sdata-state\s*=\s*["']?([\w-]+)/gi,
-        ),
+      ...markup.matchAll(
+        /<section\b(?:[^>"']|"[^"]*"|'[^']*')*?\sdata-state\s*=\s*["']?([\w-]+)/gi,
+      ),
     ].map(found => found[1]!),
   )
 
-function screenProblems(name: string, html: string) {
+type Mockup = { markup: string; states: Set<string> }
+
+function screenProblems(name: string, { markup, states }: Mockup) {
   const file = `screens/${name}.html`
   const problems: string[] = []
-  const markup = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
 
   if (!SCREEN_NAME.test(name)) {
     problems.push(
@@ -129,13 +146,13 @@ function screenProblems(name: string, html: string) {
     problems.push(`${file} must link ../tokens.css.`)
   }
 
-  if (!statesIn(html).has('default')) {
+  if (!states.has('default')) {
     problems.push(
       `${file} has no <section data-state="default">, which every screen needs.`,
     )
   }
 
-  for (const state of statesIn(html)) {
+  for (const state of states) {
     if (!(STATES as readonly string[]).includes(state)) {
       problems.push(
         `${file}: data-state="${state}" must be default, empty, loading or error.`,
@@ -143,7 +160,7 @@ function screenProblems(name: string, html: string) {
     }
   }
 
-  for (const literal of rawValues(html)) {
+  for (const literal of literalsIn(markup)) {
     problems.push(
       `${file} writes out "${literal}"; use a token from tokens.css with var() instead.`,
     )
@@ -166,7 +183,13 @@ export function designProblems(files: {
   const brief = parseBrief(files.brief)
   const flows = parseFlows(files.flows)
   const tokens = parseTokens(files.tokens)
-  const mockups = new Map(Object.entries(files.screens))
+  const mockups = new Map(
+    Object.entries(files.screens).map(([name, html]) => {
+      const markup = markupOf(html)
+
+      return [name, { markup, states: statesIn(markup) }]
+    }),
+  )
   const listed = new Set(brief.screens.map(screen => screen.name))
   const problems = [...brief.problems, ...flows.problems, ...tokens.problems]
 
@@ -179,16 +202,16 @@ export function designProblems(files: {
   }
 
   for (const { screen, state } of flows.flows.flatMap(flow => flow.steps)) {
-    const html = mockups.get(screen)
+    const mockup = mockups.get(screen)
 
-    if (html === undefined) {
+    if (mockup === undefined) {
       // A screen the brief lists is already reported as missing.
       if (!listed.has(screen)) {
         problems.push(
           `flows.md has a step on the screen "${screen}", but screens/${screen}.html does not exist.`,
         )
       }
-    } else if (state !== 'default' && !statesIn(html).has(state)) {
+    } else if (state !== 'default' && !mockup.states.has(state)) {
       problems.push(
         `flows.md uses [${screen}:${state}], but screens/${screen}.html has no <section data-state="${state}">.`,
       )
@@ -209,8 +232,8 @@ export function designProblems(files: {
     problems.push('system.md is empty; describe the design system in it.')
   }
 
-  for (const [name, html] of mockups) {
-    problems.push(...screenProblems(name, html))
+  for (const [name, mockup] of mockups) {
+    problems.push(...screenProblems(name, mockup))
   }
 
   return [...new Set(problems)]

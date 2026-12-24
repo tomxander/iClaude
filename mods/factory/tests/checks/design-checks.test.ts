@@ -206,4 +206,28 @@ describe('the gate on "design ready"', () => {
       'system.md is empty; describe the design system in it.',
     ])
   })
+
+  test('a script is skipped whole', () => {
+    const script =
+      '<script>const a = "<svg><!--"; b = "<p style=gap:9px>"</script>'
+
+    expect(rawValues(`${script}<p style="gap:3px">`)).toEqual(['3px'])
+    expect(
+      problems({
+        screens: {
+          ...SCREENS,
+          pantry: `<link href="../tokens.css"><script>"<section data-state='default'>"</script>`,
+        },
+      }),
+    ).toEqual([
+      'screens/pantry.html has no <section data-state="default">, which every screen needs.',
+    ])
+  })
+
+  test('an unquoted style attribute is read', () => {
+    expect(rawValues('<p style=color:#f00><b class=x style=gap:3px/>')).toEqual(
+      ['#f00', '3px'],
+    )
+    expect(rawValues('<p title="set style=gap:3px">')).toEqual([])
+  })
 })

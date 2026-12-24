@@ -67,4 +67,21 @@ describe('tokens.css', () => {
   test('a token that is not there is refused', () => {
     expect(() => setToken(CSS, '--color-old', 'red')).toThrow(/--color-old/)
   })
+
+  test('what is never closed is reported', () => {
+    expect(parseTokens(':root{--color-a:#000;').problems).toEqual([
+      'tokens.css has a { or } without its pair; close the :root block with one }.',
+    ])
+    expect(
+      parseTokens(':root{--color-a:rgb(0 0 0; --color-b:#111;}').problems[0],
+    ).toMatch(/"--color-a:rgb\(0 0 0; --color-b:#111;" .*not closed/)
+    for (const css of [
+      ':root{--font-a:"x;}',
+      ':root{--font-a:"x;\n--font-b:y";}',
+      ':root{--color-a:#000);}',
+      ':root{--color-a:#000;}}',
+    ]) {
+      expect(parseTokens(css).problems.length > 0).toBe(true)
+    }
+  })
 })
