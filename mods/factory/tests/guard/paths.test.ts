@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { refusalFor } from '../../hooks/guard/paths'
-import type { Kept } from '../../hooks/line/keep'
+import type { Damage, Kept } from '../../hooks/line/keep'
 import { atBrief, atBuild, atDesign } from '../fixtures/lines'
 
 const ROOT = '/work'
 
-const NONE: Kept = { kind: 'none' }
-const DAMAGED: Kept = { kind: 'damaged', what: 'file' }
-const BRIEF: Kept = { kind: 'line', line: atBrief() }
-const DESIGN: Kept = { kind: 'line', line: atDesign() }
-const BUILD: Kept = { kind: 'line', line: atBuild() }
+const NONE: Kept = { kind: 'none', version: 0 }
+const DAMAGED: Kept = { kind: 'damaged', what: 'file', version: 0 }
+const BRIEF: Kept = { kind: 'line', line: atBrief(), version: 1 }
+const DESIGN: Kept = { kind: 'line', line: atDesign(), version: 1 }
+const BUILD: Kept = { kind: 'line', line: atBuild(), version: 1 }
 
 const AT_BRIEF =
   'The factory line is at Brief. App code starts once the person approves the brief and then the design, each with /factory approve. Until then, write only under .factory/.'
@@ -132,12 +132,13 @@ describe('paths', () => {
   })
 
   test('each kind of damage names a way out that works', () => {
-    const why = (what: 'record' | 'store' | 'approved') =>
-      refusal('src/a.ts', { kind: 'damaged', what })
+    const why = (what: Damage) =>
+      refusal('src/a.ts', { kind: 'damaged', what, version: 0 })
 
     expect(why('record')).toMatch(/run \/factory end/)
     expect(why('store')).toMatch(/Try again/)
     expect(why('store')).not.toMatch(/factory end/)
+    expect(why('place')).toMatch(/ExitWorktree/)
     expect(why('approved')).toMatch(/Try again, or .* \/factory end/)
   })
 

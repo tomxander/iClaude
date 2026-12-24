@@ -1,8 +1,8 @@
 import type { On } from 'claude-code'
 
+import { moveWithLine } from './guard/move'
 import { refusedWrite } from './guard/paths'
-import { watchCommand, watchTurn } from './guard/watch'
-import { keepMove, placeOf } from './line/place'
+import { prepare, watchCommand, watchTurn } from './guard/watch'
 
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
@@ -26,14 +26,23 @@ export function register(on: On) {
     watchCommand($, () => next(e), () => next.signal.aborted),
   ).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: 'EnterWorktree' }, async ($, e, next) => {
-    const left = await placeOf($)
-    const ran = await next(e)
+  on('tool.call', { tool: 'EnterWorktree' }, ($, e, next) =>
+    moveWithLine($, () => next(e)),
+  ).catch((_$, e, next) => next(e))
 
-    await keepMove($, left)
+  // Before Claude can act: a line that came as a file is kept, and the files
+  // are taken as they are, for what any tool writes to differ from them.
+  on('session.start', async ($, e, next) => {
+    await prepare($).catch(() => undefined)
 
-    return ran
-  }).catch((_$, e, next) => next(e))
+    return next(e)
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await prepare($).catch(() => undefined)
+
+    return next(e)
+  })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)

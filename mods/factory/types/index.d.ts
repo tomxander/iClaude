@@ -11,7 +11,21 @@ export type Line = {
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
 export type Strays = {
   paths: string[] // app files changed before the design was approved
-  isWatchOff: boolean // the project has too many files to watch
+  // the files could not be compared: too many of them, or no room to keep the
+  // baseline; `paths` then holds those known before
+  isWatchOff: boolean
+}
+/**
+ * Where the project is. `home` is its folder in the main checkout, links
+ * followed: the line, its approvals and its files are there, whichever copy
+ * the session works in. `root` is the folder the session works in; it differs
+ * from `home` only in a worktree, or by a link in its spelling.
+ */
+export type Place = {
+  root: string
+  home: string
+  isWorktree: boolean
+  isLost?: true // a move could not be kept: which project this is, is not known
 }
 export type StateName = 'default' | 'empty' | 'loading' | 'error'
 export type Finding = {
@@ -82,9 +96,18 @@ declare module 'claude-code' {
       state: StateName
       critique: Critique | null
       strays: Strays
-      // For the watch alone: the strays Claude has been told of, and notes on
-      // commands cut short, which the next command's result carries.
-      watch: { told: string[]; notes: string[] }
+      // The project of the session while its root is `at`, whatever git says;
+      // `isLeaving` while Claude moves it to a worktree.
+      place: { at: string; place: Place; isLeaving?: true }
+      // For the watch alone: the strays Claude has been told of; notes on
+      // commands cut short, which the next command's result carries; the
+      // folders no longer listed, and whether Claude has been told of that.
+      watch: {
+        told: string[]
+        notes: string[]
+        off: string[]
+        isOffTold: boolean
+      }
       capture: Capture | 'none' | 'working'
     }
   }

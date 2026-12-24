@@ -30,7 +30,7 @@ export async function projectAt(line: Line): Promise<Project> {
   const store = new Map<string, unknown>()
   const $ = engineOver(files, store)
 
-  await writeLine($, '/work', line)
+  await writeLine($, '/work', line, 0)
 
   for (const station of ['brief', 'design'] as const) {
     if (line.status[station] === 'approved') {

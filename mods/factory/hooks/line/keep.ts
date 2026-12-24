@@ -4,13 +4,18 @@ import type { Approvals, Line, Station, Status } from '../../types'
 import { statOf } from './place'
 import type { Place } from './place'
 
-/** What could not be read: `line.json`, or one of the factory's own records. */
-export type Damage = 'file' | 'record' | 'store' | 'approved'
+/**
+ * What could not be read: `line.json`, one of the factory's own records, or
+ * which project the session is on.
+ */
+export type Damage = 'file' | 'record' | 'store' | 'approved' | 'place'
 
-export type Kept =
+/** The project's line, and the version of its record, 0 where it has none. */
+export type Kept = { version: number } & (
   | { kind: 'none' }
   | { kind: 'damaged'; what: Damage }
   | { kind: 'line'; line: Line }
+)
 
 /** The stations the person approves, in the order the line reaches them. */
 const APPROVABLE = ['brief', 'design'] as const
@@ -56,11 +61,49 @@ const approvalsKey = (home: string) => `approvals:${home}`
 /** Set where a line ended and its `line.json` could not be removed. */
 const endedKey = (home: string) => `ended:${home}`
 
-const baselinesOf = (home: string) => `baseline:${home}\n`
+const BASELINE = 'baseline:'
+
+const baselinesOf = (home: string) => `${BASELINE}${home}\n`
 
 /** The files as they were when the line last had no strays, per folder. */
 export const baselineKey = (home: string, folder: string) =>
   baselinesOf(home) + folder
+
+/** The folder a baseline is of, or null where `key` is not a baseline's. */
+export const baselineFolder = (key: string) =>
+  key.startsWith(BASELINE) ? key.slice(key.indexOf('\n') + 1) : null
+
+/**
+ * Writes one of the factory's records. A full store gives up baselines for
+ * it, other projects' first: a record matters more than the watch.
+ */
+async function keepRecord<T>(
+  $: EngineInterface,
+  home: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write()
+  } catch (error) {
+    for (const isOwn of [false, true]) {
+      try {
+        for (const key of await $.store.keys()) {
+          const isBaseline = key.startsWith(BASELINE)
+
+          if (isBaseline && key.startsWith(baselinesOf(home)) === isOwn) {
+            await $.store.delete(key)
+          }
+        }
+
+        return await write()
+      } catch {
+        // Its own reason is the one to tell.
+      }
+    }
+
+    throw error
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -292,14 +335,14 @@ async function approvalsOf(
 async function checked(
   $: EngineInterface,
   home: string,
-  line: Line,
+  { line, version }: { line: Line; version: number },
 ): Promise<Kept> {
   let recorded: Approvals
 
   try {
     recorded = await approvalsOf($, home)
   } catch {
-    return { kind: 'damaged', what: 'store' }
+    return { kind: 'damaged', what: 'store', version }
   }
 
   try {
@@ -311,78 +354,145 @@ async function checked(
       }
     }
 
-    return { kind: 'line', line: honoured(line, recorded, current) }
+    return { kind: 'line', line: honoured(line, recorded, current), version }
   } catch {
-    return { kind: 'damaged', what: 'approved' }
+    return { kind: 'damaged', what: 'approved', version }
+  }
+}
+
+type LineRecord = { value: unknown; version: number }
+
+/** A versioned read may write the version, which a full store refuses. */
+async function recordOf(
+  $: EngineInterface,
+  home: string,
+): Promise<LineRecord> {
+  const key = lineKey(home)
+
+  try {
+    return await $.store.get(key, { isVersioned: true })
+  } catch {
+    const value = await $.store.get(key)
+
+    return { value, version: value === undefined ? 0 : -1 }
   }
 }
 
 /**
- * The project's line: the factory's own record of it, else what `line.json`
- * says, as in a fresh clone. Whatever goes wrong reads as damaged, for `none`
- * would unlock everything.
+ * Keeps the text of a `line.json` there is no record of as the record, for
+ * the line to outlive the file. Damaged text is kept too: only the person
+ * ends a line.
+ */
+async function adopted(
+  $: EngineInterface,
+  home: string,
+  text: string,
+): Promise<LineRecord> {
+  try {
+    const { isSet, version } = await keepRecord($, home, () =>
+      $.store.set(lineKey(home), text, { ifVersion: 0 }),
+    )
+
+    // Another session may have written the line meanwhile.
+    return isSet ? { value: text, version } : await recordOf($, home)
+  } catch {
+    // The next read tries again.
+    return { value: undefined, version: 0 }
+  }
+}
+
+/**
+ * The project's line: the factory's own record of it. Where there is none, as
+ * in a fresh clone, `line.json` becomes it. Whatever goes wrong reads as
+ * damaged, for `none` would unlock everything.
  */
 export async function readLine(
   $: EngineInterface,
   place: Place,
 ): Promise<Kept> {
-  const { home } = place
-  let record: unknown
+  const { home, isLost } = place
+  let record: LineRecord
 
   try {
-    record = await $.store.get(lineKey(home))
+    record = await recordOf($, home)
   } catch {
-    return { kind: 'damaged', what: 'store' }
+    return { kind: 'damaged', what: 'store', version: 0 }
   }
 
-  if (record !== undefined) {
-    const line = typeof record === 'string' ? lineFrom(record) : null
+  if (isLost) return { kind: 'damaged', what: 'place', version: 0 }
 
-    return line
-      ? checked($, home, line)
-      : { kind: 'damaged', what: 'record' }
+  let text: string | null = null
+
+  if (record.value === undefined) {
+    let isRead = true
+
+    try {
+      text = await fileText($, place)
+    } catch {
+      isRead = false
+    }
+
+    if (isRead && text === null) return { kind: 'none', version: 0 }
+
+    try {
+      if ((await $.store.get(endedKey(home))) === true) {
+        return { kind: 'none', version: 0 }
+      }
+    } catch {
+      return { kind: 'damaged', what: 'store', version: 0 }
+    }
+
+    if (text === null) return { kind: 'damaged', what: 'file', version: 0 }
+
+    record = await adopted($, home, text)
   }
 
-  let text: string | null
+  const { value, version } = record
+  const isKept = value !== undefined
+  const claimed = isKept ? value : text
+  const line = typeof claimed === 'string' ? lineFrom(claimed) : null
 
-  try {
-    text = await fileText($, place)
-  } catch {
-    text = ''
-  }
-
-  if (text === null) return { kind: 'none' }
-
-  try {
-    if ((await $.store.get(endedKey(home))) === true) return { kind: 'none' }
-  } catch {
-    return { kind: 'damaged', what: 'store' }
-  }
-
-  const line = lineFrom(text)
-
-  return line ? checked($, home, line) : { kind: 'damaged', what: 'file' }
+  return line
+    ? checked($, home, { line, version })
+    : { kind: 'damaged', what: isKept ? 'record' : 'file', version }
 }
 
 /**
- * Keeps the line, and writes it to `line.json` for people to read and commit;
- * that copy failing changes nothing.
+ * Keeps the line in place of the one `readLine` answered with `version`, and
+ * writes it to `line.json` for people to read and commit; that copy failing
+ * changes nothing. False, with nothing written, where the line has moved
+ * since: read it again and make the move on that.
  */
 export async function writeLine(
   $: EngineInterface,
   home: string,
   line: Line,
-): Promise<void> {
-  const text = `${JSON.stringify(line, null, 2)}\n`
+  version: number,
+): Promise<boolean> {
+  if (version < 0) {
+    // The record was read with no version; making room may give it one.
+    await keepRecord($, home, () =>
+      $.store.get(lineKey(home), { isVersioned: true }),
+    )
 
-  await $.store.set(lineKey(home), text)
+    return false
+  }
+
+  const text = `${JSON.stringify(line, null, 2)}\n`
+  const { isSet } = await keepRecord($, home, () =>
+    $.store.set(lineKey(home), text, { ifVersion: version }),
+  )
+
+  if (!isSet) return false
 
   // Past Design the app is being built, and no change to it is a stray.
   if (line.station !== 'brief' && line.station !== 'design') {
-    await dropBaselines($, home)
+    await dropBaselines($, home).catch(() => undefined)
   }
 
   await $.fs.write(lineFile(home), text).catch(() => undefined)
+
+  return true
 }
 
 export async function recordApproval(
@@ -391,11 +501,9 @@ export async function recordApproval(
   station: Approvable,
 ): Promise<void> {
   const print = await fingerprint($, home, station)
+  const approvals = { ...(await approvalsOf($, home)), [station]: print }
 
-  await $.store.set(approvalsKey(home), {
-    ...(await approvalsOf($, home)),
-    [station]: print,
-  })
+  await keepRecord($, home, () => $.store.set(approvalsKey(home), approvals))
 }
 
 /** Forgets the approval of `from` and of every station after it. */
@@ -407,7 +515,9 @@ export async function dropApprovals(
   const { brief } = await approvalsOf($, home)
 
   if (from === 'design' && brief !== undefined) {
-    await $.store.set(approvalsKey(home), { brief })
+    await keepRecord($, home, () =>
+      $.store.set(approvalsKey(home), { brief }),
+    )
   } else {
     await $.store.delete(approvalsKey(home))
   }
@@ -446,5 +556,7 @@ export async function endLine(
   )
 
   // One that cannot be removed would read as a line again.
-  if (!isGone) await $.store.set(endedKey(home), true)
+  if (!isGone) {
+    await keepRecord($, home, () => $.store.set(endedKey(home), true))
+  }
 }

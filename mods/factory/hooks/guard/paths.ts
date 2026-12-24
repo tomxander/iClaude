@@ -2,7 +2,15 @@ import type { EngineInterface } from 'claude-code'
 
 import { readLine } from '../line/keep'
 import type { Damage, Kept } from '../line/keep'
-import { placeOf, readingsOf, resolved, slashed, statOf, within } from '../line/place'
+import {
+  copyAt,
+  placeOf,
+  readingsOf,
+  resolved,
+  slashed,
+  statOf,
+  within,
+} from '../line/place'
 import { ensureBaselines } from './watch'
 
 const DAMAGED: Record<Damage, string> = {
@@ -14,6 +22,8 @@ const DAMAGED: Record<Damage, string> = {
     "The factory can't read its own records just now, so app code stays blocked. Try again; if it keeps failing, tell the person.",
   approved:
     "The approved files under .factory/ can't be read, so app code stays blocked. Try again, or ask the person to run /factory end.",
+  place:
+    "The factory can't tell which project this folder belongs to, so app code stays blocked. Go back with ExitWorktree, or tell the person.",
 }
 
 const LINE_FILE =
@@ -117,6 +127,9 @@ async function meant($: EngineInterface, path: string): Promise<string> {
   return home === undefined ? trimmed : home + trimmed.slice(1)
 }
 
+/** `path` where a write lands, and the nearest `folder` to it there is. */
+type Landing = { path: string; folder: string }
+
 /**
  * Where a write to `path` lands once every link is followed, the file and its
  * folders there yet or not; undefined where that cannot be told.
@@ -124,7 +137,7 @@ async function meant($: EngineInterface, path: string): Promise<string> {
 async function landingOf(
   $: EngineInterface,
   path: string,
-): Promise<string | undefined> {
+): Promise<Landing | undefined> {
   const missing: string[] = []
   let at = path
 
@@ -132,7 +145,15 @@ async function landingOf(
     const found = await statOf($, at)
 
     if (found) {
-      return found.realPath && [found.realPath, ...missing].join('/')
+      if (!found.realPath) return undefined
+
+      const real = slashed(found.realPath)
+
+      return {
+        path: [real, ...missing].join('/'),
+        folder:
+          found.kind === 'dir' ? real : real.replace(/\/[^/]*$/, '') || '/',
+      }
     }
 
     const cut = at.lastIndexOf('/')
@@ -143,6 +164,28 @@ async function landingOf(
     missing.unshift(at.slice(cut + 1))
     at = at.slice(0, cut).includes('/') ? at.slice(0, cut) : at.slice(0, cut + 1)
   }
+}
+
+/**
+ * Why the line refuses a write in another worktree of its repository, one a
+ * subagent was given say: it is judged as the same path of the project.
+ */
+async function refusalElsewhere(
+  $: EngineInterface,
+  { path, folder }: Landing,
+  home: string,
+  kept: Kept,
+): Promise<string | undefined> {
+  const theirs = await copyAt($, folder)
+  const ours = theirs && (await copyAt($, home))
+
+  if (!ours || ours.main !== theirs.main) return undefined
+
+  const project = within(home, ours.top)
+  const inside =
+    project === null ? null : within(path, `${theirs.top}/${project}`)
+
+  return inside === null ? undefined : refusalInCopy(inside, kept, home)
 }
 
 /** Why an editing tool may not write `path` now, or undefined where it may. */
@@ -180,12 +223,22 @@ export async function refusedWrite(
   }
 
   const realRoot = isWorktree ? root : place.home
-  const isLedOut =
-    isKeptUnder(within(target, home)) &&
-    !isKeptUnder(within(slashed(landing), place.home))
-
-  return (
-    refusalFor(landing, realRoot, realRoot, kept, place.home) ??
-    (isLedOut ? block : undefined)
+  const refusedThere = refusalFor(
+    landing.path,
+    realRoot,
+    realRoot,
+    kept,
+    place.home,
   )
+
+  if (refusedThere !== undefined) return refusedThere
+
+  const inHome = within(landing.path, place.home)
+
+  if (isKeptUnder(within(target, home)) && !isKeptUnder(inHome)) return block
+  if (inHome !== null || within(landing.path, realRoot) !== null) {
+    return undefined
+  }
+
+  return refusalElsewhere($, landing, place.home, kept)
 }

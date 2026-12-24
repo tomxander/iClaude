@@ -1,12 +1,8 @@
-import type { EngineInterface, FsStat } from 'claude-code'
+import type { EngineInterface, FsStat, PluginState } from 'claude-code'
 
-/**
- * Where the project is. `home` is its folder in the main checkout, links
- * followed: the line, its approvals and its files are there, whichever copy
- * the session works in. `root` is the folder the session works in; it differs
- * from `home` only in a worktree, or by a link in its spelling.
- */
-export type Place = { root: string; home: string; isWorktree: boolean }
+import type { Place } from '../../types'
+
+export type { Place }
 
 const isWindows = (path: string) => /^([A-Za-z]:|\\\\)/.test(path)
 
@@ -83,42 +79,38 @@ async function realOf($: EngineInterface, path: string): Promise<string> {
 const under = (folder: string, path: string) =>
   path === '' ? folder : `${folder}/${path}`
 
-/** The project folder a session left as it entered the worktree at `top`. */
-const movedKey = (top: string) => `moved:${top}`
-
 type Copy = { top: string; main: string }
 
-/** The worktree `root` is in and its main checkout, or null in neither. */
-async function worktreeOf(
+/** The copy of a repository `path` is in; `main` is the folder all share. */
+export async function copyAt(
   $: EngineInterface,
-  root: string,
+  path: string,
 ): Promise<Copy | null> {
-  const copy = await $.vcs.detect({ path: root })
+  const copy = await $.vcs.detect({ path })
 
   if (!copy?.mainRoot) return null
 
-  const top = await realOf($, copy.root)
-  const main = await realOf($, copy.mainRoot)
-
-  // A bare repository has no main checkout to keep the line in.
-  const hasMain = top !== main && (await $.fs.exists(`${main}/.git`))
-
-  return hasMain ? { top, main } : null
+  return {
+    top: await realOf($, copy.root),
+    main: await realOf($, copy.mainRoot),
+  }
 }
 
-export async function placeOf($: EngineInterface): Promise<Place> {
-  const root = await $.session.root()
+/** The place at `root` as git has it. */
+async function lookedUp($: EngineInterface, root: string): Promise<Place> {
   const real = await realOf($, root)
-  const copy = await worktreeOf($, root)
+  const copy = await copyAt($, root)
 
-  if (!copy) return { root, home: real, isWorktree: false }
+  // A bare repository has no main checkout to keep the line in.
+  if (
+    !copy ||
+    copy.top === copy.main ||
+    !(await $.fs.exists(`${copy.main}/.git`))
+  ) {
+    return { root, home: real, isWorktree: false }
+  }
 
-  // A session moved into a worktree is at its top, whichever folder it left.
-  const left = real === copy.top ? await $.store.get(movedKey(copy.top)) : null
-  const inside =
-    (typeof left === 'string' ? within(left, copy.main) : null) ??
-    within(real, copy.top) ??
-    ''
+  const inside = within(real, copy.top) ?? ''
 
   return {
     root: under(copy.top, inside),
@@ -127,16 +119,213 @@ export async function placeOf($: EngineInterface): Promise<Place> {
   }
 }
 
-/** Keeps which project a session that has just moved to a worktree is on. */
-export async function keepMove(
+type Held = PluginState['factory']['place']
+
+/** Tries at writing what other calls write too. */
+const MOST_TRIES = 20
+
+/** The place a session has been moved to, for when it is resumed. */
+const sessionKey = (id: string) => `session:${id}`
+
+/**
+ * A move neither the state nor the store took: from which root, and to which
+ * once that is known. Only this process can still tell of it.
+ */
+let lost: { from: string; to?: string; home: string } | null = null
+
+const isLostAt = (at: string) =>
+  lost !== null && (lost.to === undefined ? at !== lost.from : at === lost.to)
+
+const isHeld = (value: unknown): value is Held => {
+  const held = value as Partial<Held> | null | undefined
+
+  return (
+    typeof held?.at === 'string' &&
+    typeof held.place?.root === 'string' &&
+    typeof held.place.home === 'string' &&
+    typeof held.place.isWorktree === 'boolean'
+  )
+}
+
+/** The stored place where the session is back at it, else the one git has. */
+async function found(
   $: EngineInterface,
-  { home }: Place,
+  at: string,
+  held: Held | undefined,
+): Promise<Place> {
+  const key = sessionKey(await $.session.id())
+  let stored: unknown
+
+  try {
+    stored = await $.store.get(key)
+  } catch {
+    // It may say that the session was moved here from another folder.
+    return { ...(await lookedUp($, at)), isLost: true }
+  }
+
+  if (isHeld(stored)) {
+    if (stored.at === at) return stored.place
+
+    // Left by another way than Claude's: going back there is a new start.
+    if (stored.at === held?.at) {
+      await $.store.delete(key).catch(() => undefined)
+    }
+  }
+
+  return lookedUp($, at)
+}
+
+/**
+ * Where the session's project is. It is looked up once for each root the
+ * session is at: what git says after that changes nothing.
+ */
+export async function placeOf($: EngineInterface): Promise<Place> {
+  for (let tries = 1; ; tries++) {
+    // Before the root: a move is marked first and made after.
+    const { value: held, version } = await $.state.get({
+      plugin: 'factory',
+      key: 'place',
+    })
+    const at = await $.session.root()
+
+    if (isLostAt(at)) {
+      const root = await realOf($, at)
+
+      return { root, home: lost!.home, isWorktree: true, isLost: true }
+    }
+
+    // Somewhere it can be told again.
+    if (lost?.to !== undefined) lost = null
+    if (held?.at === at) return held.place
+
+    if (held?.isLeaving) {
+      return {
+        root: await realOf($, at),
+        home: held.place.home,
+        isWorktree: true,
+      }
+    }
+
+    const place = await found($, at, held)
+
+    if (place.isLost) return place
+
+    const isKept = await $.state
+      .set(
+        { plugin: 'factory', key: 'place' },
+        { at, place },
+        { ifVersion: version },
+      )
+      .then(
+        ({ isSet }) => isSet,
+        // Looked up again at the next call, then.
+        () => true,
+      )
+
+    if (isKept || tries >= MOST_TRIES) return place
+  }
+}
+
+/** Keeps a worktree's place for the session to be resumed with. */
+export async function keepPlace(
+  $: EngineInterface,
+  place: Place,
 ): Promise<void> {
-  const root = await $.session.root()
-  const copy = await worktreeOf($, root)
+  if (!place.isWorktree || place.isLost) return
 
-  if (!copy || within(home, copy.main) === null) return
-  if ((await placeOf($)).home === home) return
+  const key = sessionKey(await $.session.id())
+  const held: Held = { at: await $.session.root(), place }
 
-  await $.store.set(movedKey(copy.top), home)
+  if (JSON.stringify(await $.store.get(key)) !== JSON.stringify(held)) {
+    await $.store.set(key, held)
+  }
+}
+
+/** Where `left`'s project is in the copy at `at`: its folder there, or all. */
+async function arrivedAt(
+  $: EngineInterface,
+  left: Place,
+  at: string,
+): Promise<Place> {
+  const top = await realOf($, at)
+  const whole = { root: top, home: left.home, isWorktree: top !== left.home }
+
+  try {
+    const from = await copyAt($, left.root)
+    const inside = from && within(await realOf($, left.root), from.top)
+
+    if (!inside) return whole
+
+    const to = await copyAt($, at)
+    // A worktree of another repository, one nested in the project say, has
+    // nothing of the project's at that path.
+    const isOther = to && to.main !== from.main && to.main !== to.top
+    const root = under(top, inside)
+
+    if (isOther || (await statOf($, root))?.kind !== 'dir') return whole
+
+    return { root, home: left.home, isWorktree: root !== left.home }
+  } catch {
+    return whole
+  }
+}
+
+/**
+ * Runs what moves the session to a worktree, and keeps the project it was on,
+ * `left`; null where that could not be told, nor then can the project of where
+ * it goes. Nothing the keeping meets stops the move or changes its answer.
+ */
+export async function keepThrough<T>(
+  $: EngineInterface,
+  left: Place | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  const ref = { plugin: 'factory', key: 'place' } as const
+  const from = await $.session.root()
+  const home = left?.home ?? from
+  const mark = async (held: Held) => {
+    try {
+      await $.state.set(ref, held)
+
+      return true
+    } catch {
+      return false
+    }
+  }
+  const arrive = async () => {
+    const at = await $.session.root()
+
+    if (at === from) {
+      if (left) await mark({ at, place: left })
+      lost = null
+
+      return
+    }
+
+    if (!left) {
+      lost = { from, to: at, home }
+
+      return
+    }
+
+    const place = await arrivedAt($, left, at)
+    const isHeldNow = await mark({ at, place })
+    const isStored = await keepPlace($, place).then(
+      () => true,
+      () => false,
+    )
+
+    lost = isHeldNow || isStored ? null : { from, to: at, home }
+  }
+  const isMarked =
+    left !== null && (await mark({ at: from, place: left, isLeaving: true }))
+
+  // Until it is known where to, for calls made meanwhile.
+  if (!isMarked) lost = { from, home }
+
+  try {
+    return await run()
+  } finally {
+    await arrive().catch(() => undefined)
+  }
 }

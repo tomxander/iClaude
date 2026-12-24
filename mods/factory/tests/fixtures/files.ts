@@ -177,18 +177,73 @@ const call =
     return answered.value
   }
 
+type Condition = { ifVersion?: number }
+
+/** Values by key, each at a version that every write moves. */
+export function versioned(values: Map<string, unknown>, versions = new Map<string, number>()) {
+  const versionOf = (key: string) =>
+    values.has(key) ? (versions.get(key) ?? 1) : 0
+
+  return {
+    read: (key: string) => ({ value: values.get(key), version: versionOf(key) }),
+    write: (key: string, value: unknown, { ifVersion }: Condition = {}) => {
+      const isSet = ifVersion === undefined || ifVersion === versionOf(key)
+
+      if (isSet) {
+        versions.set(key, (versions.get(key) ?? 1) + 1)
+        values.set(key, structuredClone(value))
+      }
+
+      return { isSet, version: versionOf(key) }
+    },
+  }
+}
+
+const storeVersions = new WeakMap<object, Map<string, number>>()
+
+/** Where a session is: its root, and the copies git knows by their main. */
+export type Seat = {
+  root?: string
+  id?: string
+  git?: Record<string, string>
+}
+
+/** What git says of `path`: the nearest copy holding it, or null. */
+export function copyOf(git: Record<string, string>, path: string) {
+  const [root] = Object.keys(git)
+    .filter(top => `${path}/`.startsWith(`${top}/`))
+    .sort((a, b) => b.length - a.length)
+
+  return root === undefined
+    ? null
+    : {
+        vcs: 'git',
+        root,
+        mainRoot: git[root]!,
+        revision: null,
+        branch: null,
+        defaultBranch: null,
+        remote: null,
+      }
+}
+
 /**
- * A `$` over the same memory, holding `fs`, `store`, `state` and a session at
- * `/work` alone, for calling a module's functions directly: a test cannot make
- * the plugin's calls itself. Two over one store are two sessions.
+ * A `$` over the same memory, holding `fs`, `store`, `state` and a session
+ * alone, for calling a module's functions directly: a test cannot make the
+ * plugin's calls itself. Two over one store are two sessions, or one resumed
+ * where their ids are the same. `seat` may be changed as the test goes.
  */
 export function engineOver(
   files: Files,
   store: Map<string, unknown> = new Map(),
   disk?: Disk,
+  seat: Seat = {},
 ): EngineInterface {
   const fs = memoryFs(files, disk)
-  const state = new Map<string, unknown>()
+  const state = versioned(new Map())
+  const versions = storeVersions.get(store) ?? new Map<string, number>()
+  storeVersions.set(store, versions)
+  const kept = versioned(store, versions)
 
   return {
     fs: {
@@ -200,34 +255,29 @@ export function engineOver(
       remove: call(fs.remove),
     },
     store: {
-      get: async (key: string) => store.get(key),
-      set: async (
-        key: string,
-        value: unknown,
-        options?: { ifVersion?: number },
-      ) => {
-        const isSet = options?.ifVersion !== 0 || !store.has(key)
-        if (isSet) store.set(key, structuredClone(value))
-
-        return { isSet, version: 1 }
-      },
+      get: async (key: string, options?: { isVersioned: true }) =>
+        options ? kept.read(key) : kept.read(key).value,
+      set: async (key: string, value: unknown, options?: Condition) =>
+        kept.write(key, value, options),
       delete: async (key: string) => {
         store.delete(key)
       },
       keys: async () => [...store.keys()],
     },
     state: {
-      get: async ({ key }: { key: string }) => ({
-        value: state.get(key),
-        version: 0,
-      }),
-      set: async ({ key }: { key: string }, value: unknown) => {
-        state.set(key, value)
-
-        return { isSet: true, version: 0 }
-      },
+      get: async ({ key }: { key: string }) => state.read(key),
+      set: async (
+        { key }: { key: string },
+        value: unknown,
+        options?: Condition,
+      ) => state.write(key, value, options),
     },
-    session: { root: async () => '/work' },
-    vcs: { detect: async () => null },
+    session: {
+      root: async () => seat.root ?? '/work',
+      id: async () => seat.id ?? 's1',
+    },
+    vcs: {
+      detect: async ({ path }: { path: string }) => copyOf(seat.git ?? {}, path),
+    },
   } as unknown as EngineInterface
 }

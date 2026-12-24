@@ -1,15 +1,20 @@
-import type { EngineInterface, FsEntry, ResultOf } from 'claude-code'
+import type { EngineInterface, PluginState, ResultOf } from 'claude-code'
 
 import type { Strays } from '../../types'
-import { baselineKey, dropBaselines, readLine } from '../line/keep'
+import {
+  baselineFolder,
+  baselineKey,
+  dropBaselines,
+  readLine,
+} from '../line/keep'
 import { TITLES } from '../line/moves'
-import { placeOf } from '../line/place'
+import { keepPlace, placeOf, statOf } from '../line/place'
 import type { Place } from '../line/place'
 
 /** Each file's path from the folder, and its `${size}:${mtimeMs}`. */
 type Snapshot = Record<string, string>
 
-/** One folder of the project as it is; `files` null where it has too many. */
+/** One folder of the project as it is; `files` null where it is not listed. */
 type Seen = { folder: string; prefix: string; files: Snapshot | null }
 
 /** What a watched command is compared with: the files before it ran. */
@@ -19,6 +24,9 @@ type Ran = ResultOf['tool.call']
 
 const MOST_FILES = 5000
 
+/** The folders listed at a time. */
+const LISTED_AT_ONCE = 32
+
 /** The most names one note to Claude lists. */
 const MOST_NAMED = 20
 
@@ -26,7 +34,7 @@ const MOST_NAMED = 20
 const MOST_TRIES = 20
 
 /** Never the app's own, wherever they are. */
-const NOT_APP = ['.git', 'node_modules']
+const NOT_APP = ['node_modules', '.venv', 'venv']
 
 /** What a build leaves, beside the package it built. */
 const BUILT = ['dist', 'build', '.next']
@@ -48,18 +56,19 @@ export async function snapshot(
   root: string,
 ): Promise<Snapshot | null> {
   const files: [string, string][] = []
-  let folders = ['']
+  const folders = ['']
 
   while (folders.length > 0) {
     const listed = await Promise.all(
-      folders.map(async (folder): Promise<[string, FsEntry[]]> => [
+      folders.splice(0, LISTED_AT_ONCE).map(async folder => ({
         folder,
-        await $.fs.list(`${root}/${folder}`.replace(/\/$/, '')).catch(() => []),
-      ]),
+        entries: await $.fs
+          .list(`${root}/${folder}`.replace(/\/$/, ''))
+          .catch(() => []),
+      })),
     )
-    folders = []
 
-    for (const [folder, entries] of listed) {
+    for (const { folder, entries } of listed) {
       const isPackage =
         folder === '' || entries.some(({ name }) => name === 'package.json')
       const skipped = isPackage ? [...NOT_APP, ...BUILT] : NOT_APP
@@ -67,8 +76,11 @@ export async function snapshot(
       for (const { name, kind, size, mtimeMs } of entries) {
         const path = `${folder}${name}`
 
+        // A worktree or a submodule has a file named .git.
+        if (name === '.git') continue
         if (kind !== 'file' && skipped.includes(name)) continue
         if (NOT_WATCHED.includes(path)) continue
+        if (path.endsWith('/.claude/worktrees')) continue
         if (kind === 'dir') folders.push(`${path}/`)
         else files.push([path, `${size}:${mtimeMs}`])
       }
@@ -90,72 +102,6 @@ export function strayFiles(before: Snapshot, after: Snapshot): string[] {
     .sort()
 }
 
-/** The project's folders as they are: a worktree, and its main checkout. */
-async function look($: EngineInterface, place: Place): Promise<Seen[]> {
-  const { root, home, isWorktree } = place
-  const folders = isWorktree
-    ? [
-        { folder: root, prefix: '' },
-        { folder: home, prefix: `${home}/` },
-      ]
-    : [{ folder: home, prefix: '' }]
-
-  return Promise.all(
-    folders.map(async each => ({
-      ...each,
-      files: await snapshot($, each.folder),
-    })),
-  )
-}
-
-/**
- * The files a folder is compared with, `files` themselves where it has no
- * baseline yet; null where they cannot be kept.
- */
-async function baselineOf(
-  $: EngineInterface,
-  { home }: Place,
-  folder: string,
-  files: Snapshot,
-): Promise<Snapshot | null> {
-  const key = baselineKey(home, folder)
-  const kept = await $.store.get(key)
-
-  if (kept !== undefined) return kept as Snapshot
-
-  try {
-    // Another command may have been first, and its baseline is the older.
-    const { isSet } = await $.store.set(key, files, { ifVersion: 0 })
-
-    return isSet ? files : ((await $.store.get(key)) as Snapshot)
-  } catch {
-    return null
-  }
-}
-
-/** Every difference from the baselines, taking those there are not yet. */
-async function straysIn(
-  $: EngineInterface,
-  place: Place,
-  seen: Seen[],
-): Promise<Strays> {
-  const strays: Strays = { paths: [], isWatchOff: false }
-
-  for (const { folder, prefix, files } of seen) {
-    const baseline = files && (await baselineOf($, place, folder, files))
-
-    if (files && baseline) {
-      strays.paths.push(
-        ...strayFiles(baseline, files).map(path => prefix + path),
-      )
-    } else {
-      strays.isWatchOff = true
-    }
-  }
-
-  return strays
-}
-
 /** Puts the strays where the panes read them. */
 async function showStrays($: EngineInterface, strays: Strays): Promise<void> {
   const { value } = await $.state.get({ plugin: 'factory', key: 'strays' })
@@ -165,7 +111,9 @@ async function showStrays($: EngineInterface, strays: Strays): Promise<void> {
   }
 }
 
-type Watch = { told: string[]; notes: string[] }
+type Watch = PluginState['factory']['watch']
+
+const NOTHING_HELD: Watch = { told: [], notes: [], off: [], isOffTold: false }
 
 /** Writes what `next` makes of the watch's state, and answers what it was. */
 async function changeWatch(
@@ -177,7 +125,7 @@ async function changeWatch(
       plugin: 'factory',
       key: 'watch',
     })
-    const held = value ?? { told: [], notes: [] }
+    const held = value ?? NOTHING_HELD
     const changed = next(held)
 
     if (JSON.stringify(changed) === JSON.stringify(held)) return held
@@ -193,53 +141,56 @@ async function changeWatch(
   }
 }
 
-/** Takes the baselines there are not yet. */
-export async function ensureBaselines(
+/** Holds that `folders` are not to be listed again. */
+async function stopListing(
   $: EngineInterface,
-  place: Place,
+  folders: string[],
 ): Promise<void> {
-  const folders = place.isWorktree ? [place.root, place.home] : [place.home]
-
-  for (const folder of folders) {
-    const key = baselineKey(place.home, folder)
-
-    if ((await $.store.get(key)) !== undefined) continue
-
-    const files = await snapshot($, folder)
-
-    if (files) await baselineOf($, place, folder, files)
-  }
+  await changeWatch($, held => ({
+    ...held,
+    off: [...new Set([...held.off, ...folders])],
+  }))
 }
+
+const foldersOf = ({ root, home, isWorktree }: Place) =>
+  isWorktree
+    ? [
+        { folder: root, prefix: '' },
+        { folder: home, prefix: `${home}/` },
+      ]
+    : [{ folder: home, prefix: '' }]
 
 /**
- * The app files that differ now from the baseline, read from the disk: what
- * holds an approval back. The panes are shown the same.
+ * The project's folders as they are: a worktree, and its main checkout. One
+ * found to have too many files is not listed again.
  */
-export async function freshStrays(
-  $: EngineInterface,
-  place: Place,
-): Promise<Strays> {
-  const strays = await straysIn($, place, await look($, place))
+async function look($: EngineInterface, place: Place): Promise<Seen[]> {
+  const { off } = await changeWatch($, held => held)
+  const seen = await Promise.all(
+    foldersOf(place).map(async each => ({
+      ...each,
+      files: off.includes(each.folder) ? null : await snapshot($, each.folder),
+    })),
+  )
+  const crowded = seen
+    .filter(({ folder, files }) => !files && !off.includes(folder))
+    .map(({ folder }) => folder)
 
-  await showStrays($, strays)
+  await stopListing($, crowded)
 
-  return strays
+  return seen
 }
 
-/** Takes the project's files as they are for the app before any code. */
-export async function resetBaseline(
-  $: EngineInterface,
-  place: Place,
-): Promise<void> {
-  await dropBaselines($, place.home)
-  await freshStrays($, place)
-  await changeWatch($, () => ({ told: [], notes: [] }))
-}
+/** Forgets the baselines of folders that are gone, whosever they were. */
+async function pruneBaselines($: EngineInterface): Promise<void> {
+  for (const key of await $.store.keys()) {
+    const folder = baselineFolder(key)
 
-const listOf = (paths: string[]) =>
-  paths.length > MOST_NAMED
-    ? `${paths.slice(0, MOST_NAMED).join(', ')} and ${paths.length - MOST_NAMED} more`
-    : paths.join(', ')
+    if (folder !== null && (await statOf($, folder)) === null) {
+      await $.store.delete(key)
+    }
+  }
+}
 
 /** The station's title while the line holds app code back, else undefined. */
 async function blockedAt(
@@ -253,6 +204,153 @@ async function blockedAt(
     ? TITLES[station]
     : undefined
 }
+
+/** Keeps the files seen as the baselines of the folders that have none. */
+async function takeBaselines(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen[],
+): Promise<void> {
+  const taken: string[] = []
+  let isPruned = false
+
+  for (const { folder, files } of seen) {
+    const key = baselineKey(place.home, folder)
+
+    if (!files || (await $.store.get(key)) !== undefined) continue
+
+    if (!isPruned) await pruneBaselines($).catch(() => undefined)
+    isPruned = true
+
+    try {
+      // Another command may have been first, and its baseline is the older.
+      const { isSet } = await $.store.set(key, files, { ifVersion: 0 })
+
+      if (isSet) taken.push(key)
+    } catch {
+      // There is no room to keep it.
+      await stopListing($, [folder])
+    }
+  }
+
+  // The person may have approved the design while the files were listed.
+  if (taken.length > 0 && (await blockedAt($, place)) === undefined) {
+    for (const key of taken) await $.store.delete(key)
+  }
+}
+
+/** Takes the baselines there are not yet, listing nothing where there are. */
+export async function ensureBaselines(
+  $: EngineInterface,
+  place: Place,
+): Promise<void> {
+  for (const { folder } of foldersOf(place)) {
+    const key = baselineKey(place.home, folder)
+
+    if ((await $.store.get(key)) === undefined) {
+      await takeBaselines($, place, await look($, place))
+
+      return
+    }
+  }
+}
+
+/**
+ * Every difference from the baselines there are. Of a folder not listed, the
+ * strays known before.
+ */
+async function straysIn(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen[],
+): Promise<Strays> {
+  const strays: Strays = { paths: [], isWatchOff: false }
+  const { off } = await changeWatch($, held => held)
+  const { value: last } = await $.state.get({ plugin: 'factory', key: 'strays' })
+  const inHome = (path: string) => path.startsWith(`${place.home}/`)
+
+  for (const { folder, prefix, files } of seen) {
+    if (!files || off.includes(folder)) {
+      strays.isWatchOff = true
+      strays.paths.push(
+        ...(last?.paths ?? []).filter(path => inHome(path) === (prefix !== '')),
+      )
+      continue
+    }
+
+    const baseline = await $.store.get(baselineKey(place.home, folder))
+
+    if (baseline !== undefined) {
+      strays.paths.push(
+        ...strayFiles(baseline as Snapshot, files).map(path => prefix + path),
+      )
+    }
+  }
+
+  return strays
+}
+
+/**
+ * The app files that differ now from the baseline, read from the disk: what
+ * holds an approval back. The panes are shown the same. Folders that had too
+ * many files are tried again.
+ */
+export async function freshStrays(
+  $: EngineInterface,
+  place: Place,
+): Promise<Strays> {
+  await changeWatch($, held => ({ ...held, off: [] }))
+
+  const seen = await look($, place)
+
+  await takeBaselines($, place, seen)
+
+  const strays = await straysIn($, place, seen)
+
+  await showStrays($, strays)
+
+  // Going off once more is news again.
+  if (!strays.isWatchOff) {
+    await changeWatch($, held => ({ ...held, isOffTold: false }))
+  }
+
+  return strays
+}
+
+/**
+ * Takes the project's files as they are for the app before any code. The line
+ * is written first: past Design no baseline is kept.
+ */
+export async function resetBaseline(
+  $: EngineInterface,
+  place: Place,
+): Promise<void> {
+  await dropBaselines($, place.home)
+  await showStrays($, { paths: [], isWatchOff: false })
+  await changeWatch($, () => NOTHING_HELD)
+  await freshStrays($, place)
+}
+
+/**
+ * Readies the watch before Claude can act: a line that came as a file is
+ * kept, and so are the files as they are, and a worktree the session is in.
+ */
+export async function prepare($: EngineInterface): Promise<void> {
+  const place = await placeOf($)
+
+  if ((await readLine($, place)).kind === 'none') return
+
+  await keepPlace($, place).catch(() => undefined)
+
+  if ((await blockedAt($, place)) !== undefined) {
+    await ensureBaselines($, place)
+  }
+}
+
+const listOf = (paths: string[]) =>
+  paths.length > MOST_NAMED
+    ? `${paths.slice(0, MOST_NAMED).join(', ')} and ${paths.length - MOST_NAMED} more`
+    : paths.join(', ')
 
 /**
  * What Claude is to be told of the files as they are: those changed since
@@ -278,14 +376,25 @@ async function notesOn(
 
   await showStrays($, strays)
 
-  const { told } = await changeWatch($, held => ({
+  const { told, isOffTold } = await changeWatch($, held => ({
     ...held,
     told: strays.paths,
+    isOffTold: held.isOffTold || strays.isWatchOff,
   }))
   const found = strays.paths.filter(
     path => !made.includes(path) && !told.includes(path),
   )
   const notes: string[] = []
+
+  if (strays.isWatchOff && !isOffTold) {
+    const known = strays.paths.length > 0
+      ? ` These had changed by then: ${listOf(strays.paths)}. Undo them, or ask the person to run /factory accept.`
+      : ''
+
+    notes.push(
+      `The factory can no longer check which files change: there are too many of them, or no room to keep the list. App code is still not allowed while the line is at ${station}.${known}`,
+    )
+  }
 
   if (made.length > 0) {
     notes.push(
@@ -310,7 +419,7 @@ async function lookBefore($: EngineInterface): Promise<Before | null> {
   const seen = await look($, place)
 
   // Kept now, so that what the command changes differs from it.
-  await straysIn($, place, seen)
+  await takeBaselines($, place, seen)
 
   return { place, seen }
 }

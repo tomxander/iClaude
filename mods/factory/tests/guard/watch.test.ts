@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import {
+  ensureBaselines,
   freshStrays,
   resetBaseline,
   snapshot,
@@ -8,10 +9,10 @@ import {
   watchCommand,
   watchTurn,
 } from '../../hooks/guard/watch'
-import { writeLine } from '../../hooks/line/keep'
+import { readLine, writeLine } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
 import type { Files } from '../fixtures/files'
-import { atBrief, atDesign, projectAt } from '../fixtures/lines'
+import { atBrief, atBuild, atDesign, projectAt } from '../fixtures/lines'
 
 const ROOT = '/work'
 const PLACE = { root: ROOT, home: ROOT, isWorktree: false }
@@ -99,6 +100,41 @@ describe('watch', () => {
     expect(await snapshot(engineOver(files), ROOT)).toBe(null)
   })
 
+  test('a snapshot skips Python’s own packages', async () => {
+    const $ = engineOver({
+      '/work/.venv/a.py': '',
+      '/work/api/venv/a.py': '',
+      '/work/api/main.py': '',
+    })
+
+    expect(Object.keys((await snapshot($, ROOT))!)).toEqual(['api/main.py'])
+  })
+
+  test('a snapshot skips a nested repository’s worktrees and git files', async () => {
+    const $ = engineOver({
+      '/work/inner/.claude/worktrees/one/a.ts': '',
+      '/work/inner/.git': '',
+      '/work/inner/a.ts': '',
+    })
+
+    expect(Object.keys((await snapshot($, ROOT))!)).toEqual(['inner/a.ts'])
+  })
+
+  test('a wide level stops being listed once there are too many', async () => {
+    const files: Files = {}
+    for (let at = 0; at < 20000; at++) files[`/work/${at % 2000}/${at}.ts`] = ''
+    const $ = engineOver(files)
+    const list = $.fs.list as (path: string) => Promise<unknown>
+    let listed = 0
+    $.fs.list = (async (path: string) => {
+      listed += 1
+      return list(path)
+    }) as typeof $.fs.list
+
+    expect(await snapshot($, ROOT)).toBe(null)
+    expect(listed < 700).toBe(true)
+  })
+
   test('stray files are the added, changed and removed, sorted', () => {
     expect(
       strayFiles(
@@ -172,9 +208,169 @@ describe('strays', () => {
     expect((await freshStrays($, PLACE)).isWatchOff).toBe(true)
   })
 
+  const run = async () => ({ result: 'ran' })
+  const crowd = (files: Files) => {
+    for (let at = 0; at <= 5000; at++) files[`/work/many/${at}.ts`] = ''
+  }
+  const listsOf = ($: ReturnType<typeof engineOver>) => {
+    const list = $.fs.list as (path: string) => Promise<unknown>
+    const listed: string[] = []
+    $.fs.list = (async (path: string) => {
+      listed.push(path)
+      return list(path)
+    }) as typeof $.fs.list
+    return listed
+  }
+
+  test('going off is told once, with the strays known by then', async () => {
+    const { files, session } = await atWork()
+    const $ = session()
+    await resetBaseline($, PLACE)
+    files['/work/a.ts'] = ''
+    await watchCommand($, run, never)
+    crowd(files)
+
+    const { context } = await watchCommand($, run, never)
+    expect(context?.length).toBe(1)
+    expect(context?.[0]).toMatch(
+      /can no longer .* App code is still not allowed while the line is at Design\..*a\.ts/,
+    )
+    expect((await watchCommand($, run, never)).context).toBe(undefined)
+    expect((await $.state.get({ plugin: 'factory', key: 'strays' })).value).toEqual({
+      paths: ['a.ts'],
+      isWatchOff: true,
+    })
+  })
+
+  test('a folder with too many files is not listed again until asked', async () => {
+    const { files, session } = await atWork()
+    crowd(files)
+    const $ = session()
+    await watchCommand($, run, never)
+    const listed = listsOf($)
+    await watchCommand($, run, never)
+    await ensureBaselines($, PLACE)
+    expect(listed).toEqual([])
+
+    for (const path of Object.keys(files)) {
+      if (path.startsWith('/work/many/')) delete files[path]
+    }
+    expect(await freshStrays($, PLACE)).toEqual(strays())
+    files['/work/a.ts'] = ''
+    expect((await watchCommand($, run, never)).context?.[0]).toMatch(/: a\.ts/)
+
+    crowd(files)
+    await watchCommand($, run, never)
+    for (const path of Object.keys(files)) {
+      if (path.startsWith('/work/many/')) delete files[path]
+    }
+    await resetBaseline($, PLACE)
+    files['/work/b.ts'] = ''
+    expect((await watchCommand($, run, never)).context?.[0]).toMatch(/: b\.ts/)
+  })
+
+  test('looking after never takes a baseline', async () => {
+    const { store, session } = await atWork()
+    const $ = session()
+    $.session.append = (async () => ({})) as never
+
+    await watchTurn($)
+    expect([...store.keys()].some(key => key.startsWith('baseline:'))).toBe(false)
+  })
+
+  test('an approval while files are listed leaves no baseline', async () => {
+    const { files, store, session } = await atWork(atBrief())
+    const { store: built } = await projectAt(atBuild())
+    files['/work/.factory/design/flows.md'] = '# Flows\n'
+    const $ = session()
+    const list = $.fs.list as (path: string) => Promise<unknown>
+    $.fs.list = (async (path: string) => {
+      for (const [key, value] of Object.entries(built)) store.set(key, value)
+      return list(path)
+    }) as typeof $.fs.list
+
+    await ensureBaselines($, PLACE)
+    expect([...store.keys()].some(key => key.startsWith('baseline:'))).toBe(false)
+  })
+
+  test('of two first commands the older baseline is the one kept', async () => {
+    const { files, session } = await atWork()
+    const [one, two] = [session(), session()]
+    const set = two.store.set as (...args: unknown[]) => Promise<unknown>
+    two.store.set = (async (...args: unknown[]) => {
+      // The other session is through its look, its baseline and its command.
+      await watchCommand(
+        one,
+        async () => {
+          files['/work/a.ts'] = ''
+          return { result: 'ran' }
+        },
+        never,
+      )
+      two.store.set = set as typeof two.store.set
+      return set(...args)
+    }) as typeof two.store.set
+    // Its listing already has the other's file.
+    const list = two.fs.list as (path: string) => Promise<unknown>
+    two.fs.list = (async (path: string) => {
+      const had = '/work/a.ts' in files
+      files['/work/a.ts'] = ''
+      const listed = await list(path)
+      if (!had) delete files['/work/a.ts']
+      return listed
+    }) as typeof two.fs.list
+
+    await ensureBaselines(two, PLACE)
+    expect(await freshStrays(session(), PLACE)).toEqual(strays('a.ts'))
+  })
+
+  test('the watch’s state is written again after a miss', async () => {
+    const { files, session } = await atWork()
+    const $ = session()
+    await resetBaseline($, PLACE)
+    const set = $.state.set as (...args: unknown[]) => Promise<unknown>
+    let misses = 0
+    $.state.set = (async (...args: unknown[]) => {
+      const [{ key }] = args as [{ key: string }]
+      if (key === 'watch' && misses === 0) {
+        misses += 1
+        const held = { told: [], notes: ['other'], off: [], isOffTold: false }
+        await set({ plugin: 'factory', key: 'watch' }, held)
+      }
+      return set(...args)
+    }) as typeof $.state.set
+
+    await watchCommand(
+      $,
+      async () => {
+        files['/work/a.ts'] = ''
+        throw new Error('aborted')
+      },
+      never,
+    ).catch(() => undefined)
+    const { context } = await watchCommand($, run, never)
+    expect(misses).toBe(1)
+    expect(context?.[0]).toBe('other')
+    expect(context?.[1]).toMatch(/: a\.ts\. Undo/)
+  })
+
+  test('taking a baseline forgets those of folders that are gone', async () => {
+    const { store, session } = await atWork()
+    store.set('baseline:/gone\n/gone', {})
+    store.set('baseline:/work\n/work/.claude/worktrees/gone', {})
+    store.set('baseline:/work\n/work/.factory', {})
+
+    await ensureBaselines(session(), PLACE)
+    expect([...store.keys()].filter(key => key.startsWith('baseline:')).sort()).toEqual([
+      'baseline:/work\n/work',
+      'baseline:/work\n/work/.factory',
+    ])
+  })
+
   test('a worktree and its main checkout are both watched', async () => {
     const { files, session } = await atWork()
     const place = { root: '/wt', home: ROOT, isWorktree: true }
+    files['/wt/readme.md'] = ''
     await resetBaseline(session(), place)
     files['/wt/a.ts'] = ''
     files['/work/b.ts'] = ''
@@ -189,7 +385,6 @@ describe('strays', () => {
     await resetBaseline(session(), PLACE)
     files['/work/old.ts'] = ''
     const $ = session()
-    const run = async () => ({ result: 'ran' })
 
     const first = await watchCommand($, run, never)
     expect(first.context?.length).toBe(1)
@@ -221,7 +416,6 @@ describe('strays', () => {
     )
     expect(cut.context).toBe(undefined)
 
-    const run = async () => ({ result: 'ran' })
     const { context } = await watchCommand($, run, never)
     expect(context?.length).toBe(2)
     expect(context?.[0]).toMatch(/at Brief: a\.ts\. Undo/)
@@ -243,7 +437,7 @@ describe('strays', () => {
     )
     expect(ran.context).toBe(undefined)
 
-    await writeLine($, ROOT, atBrief())
+    await writeLine($, ROOT, atBrief(), (await readLine($, PLACE)).version)
     files['/work/b.ts'] = ''
     $.session.append = (async () => ({ deny: 'no' })) as never
     await watchTurn($)

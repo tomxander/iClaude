@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Line } from '../types'
-import { filesIn } from './fixtures/files'
+import { copyOf, filesIn, versioned } from './fixtures/files'
 import type { Disk, Files } from './fixtures/files'
 import { atBrief, atBuild, atDesign, projectAt } from './fixtures/lines'
 
@@ -26,6 +26,15 @@ type World = {
   cwd?: string
   /** The folder the session is in; `COPY` is a worktree of `/work`. */
   root?: string
+  id?: string
+  /** The copies git knows, each with its main; may be changed as it goes. */
+  git?: Record<string, string>
+  /** Where EnterWorktree puts the session. */
+  enters?: string
+  /** The store keys no write is taken for. */
+  refuses?: RegExp
+  /** What happens while EnterWorktree runs, the session already moved. */
+  asItMoves?: () => Promise<unknown>
   /** What a command does to the files. */
   shell?: (command: string, files: Files) => unknown
 }
@@ -33,7 +42,20 @@ type World = {
 /** A session in `/work` whose tools answer `ran` and write only by `shell`. */
 async function session(
   on: On,
-  { line, files, store, disk, cwd, root = '/work', shell }: World = {},
+  {
+    line,
+    files,
+    store,
+    disk,
+    cwd,
+    root = '/work',
+    id = 's1',
+    git = { '/work': '/work', '/alias': '/work', [COPY]: '/work' },
+    enters = COPY,
+    refuses,
+    asItMoves,
+    shell,
+  }: World = {},
 ) {
   const project = line ? await projectAt(line) : { files: {}, store: {} }
   const all: Files = Object.assign(project.files, files)
@@ -41,23 +63,40 @@ async function session(
   let at = root
 
   filesIn(on, all, disk)
-  mock.store(on, { ...project.store, ...store })
+  const kept = new Map(Object.entries({ ...project.store, ...store }))
+  const asked: string[] = []
+  const held = versioned(kept)
+  on('store.get', (_$, e) =>
+    e.isVersioned ? held.read(e.key) : { value: kept.get(e.key) },
+  )
+  on('store.set', (_$, e) =>
+    refuses?.test(e.key)
+      ? { deny: 'full' }
+      : { value: held.write(e.key, e.value, e) },
+  )
+  on('store.delete', (_$, e) => {
+    kept.delete(e.key)
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: [...kept.keys()] }))
   mock.env(on, { HOME: '/home/me' })
   on('session.root', () => ({ value: at }))
   on('session.cwd', () => ({ value: cwd ?? at }))
-  on('vcs.detect', (_$, e) => ({
-    vcs: 'git',
-    root: [COPY, '/alias'].find(top => e.path.startsWith(top)) ?? '/work',
-    mainRoot: '/work',
-    revision: null,
-    branch: null,
-    defaultBranch: null,
-    remote: null,
-  }))
+  on('session.id', () => ({ value: id }))
+  on('vcs.detect', (_$, e) => {
+    asked.push(e.path)
+    return copyOf(git, e.path)
+  })
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', async (_$, e) => {
     ran.push(e.tool)
-    if (e.tool === 'EnterWorktree') at = COPY
+    if (e.tool === 'EnterWorktree') {
+      at = enters
+      await asItMoves?.()
+    }
+    if (e.tool === 'ExitWorktree') at = root
     if (e.tool === 'Bash' || e.tool === 'PowerShell' || e.tool === 'Monitor') {
       await shell?.(String(e.command), all)
     }
@@ -65,7 +104,30 @@ async function session(
     return { result: 'ran' }
   })
 
-  return { files: all, ran }
+  return {
+    files: all,
+    ran,
+    kept,
+    /** The paths git was asked of. */
+    asked,
+    /** Puts the session in another folder, as the person's own move does. */
+    moveTo: (folder: string) => {
+      at = folder
+    },
+  }
+}
+
+const enter = ($: Engine) => $.tool.call({ tool: 'EnterWorktree' })
+
+const startTurn = ($: Engine) => $.turn.start({ text: 'go', turnId: 't1' })
+
+const startSession = ($: Engine) =>
+  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
+
+const touch = (command: string, files: Files) => {
+  const [verb, path = ''] = command.split(' ')
+  if (verb === 'add') files[path] = 'x'
+  if (verb === 'rm') delete files[path]
 }
 
 const write = ($: Engine, file_path: string, more: { agentId?: string } = {}) =>
@@ -140,17 +202,73 @@ describe('register: the editing tools', () => {
     expect(said(await write($, '/work/src/app.tsx'))).toMatch(/at Brief/)
   })
 
-  test('without a record line.json is read afresh at every call', async ($, on) => {
+  test('a line that arrives as a file is kept before Claude can act', async ($, on) => {
     const { files } = await session(on, {
       files: { [LINE]: JSON.stringify(atBrief()) },
     })
 
-    expect(said(await write($, '/work/src/a.ts'))).toMatch(/at Brief/)
-    files[LINE] = '{"version":1,'
-    expect(said(await write($, '/work/src/a.ts'))).toMatch(/can't be read/)
-    expect((await bash($, 'ls')).result).toBe('ran')
+    await startSession($)
     delete files[LINE]
-    expect((await write($, '/work/src/a.ts')).result).toBe('ran')
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('it is kept at a turn’s start too', async ($, on) => {
+    const { files } = await session(on, {
+      files: { [LINE]: JSON.stringify(atBrief()) },
+    })
+
+    await startTurn($)
+    delete files[LINE]
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('with no start seen, the first command or edit keeps it', async ($, on) => {
+    const { files } = await session(on, {
+      files: { [LINE]: JSON.stringify(atBrief()) },
+      shell: touch,
+    })
+
+    await bash($, `rm ${LINE}`)
+    expect(files[LINE]).toBe(undefined)
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('a damaged one is kept as it is, until the line is ended', async ($, on) => {
+    const { files } = await session(on, { files: { [LINE]: '{"version":1,' } })
+
+    await startTurn($)
+    delete files[LINE]
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/run \/factory end/)
+    files[LINE] = JSON.stringify(atBuild())
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/run \/factory end/)
+  })
+
+  test('an outside write as the first event of a turn is a stray', async ($, on) => {
+    const { files } = await session(on, {
+      files: { [LINE]: JSON.stringify(atBrief()), '/work/readme.md': '' },
+    })
+    const { appended } = mock.session(on)
+
+    await startTurn($)
+    files['/work/mcp.ts'] = 'x'
+    await endTurn($)
+    expect(textsOf(appended())).toEqual([foundNote('mcp.ts', 'Brief')])
+  })
+
+  test('an outside write before the first command is a stray', async ($, on) => {
+    const { files } = await session(on, { line: atDesign() })
+
+    await startSession($)
+    files['/work/mcp.ts'] = 'x'
+    expect((await bash($, 'ls')).context).toEqual([foundNote('mcp.ts')])
+  })
+
+  test('a file written by an edit’s own turn is not in its baseline', async ($, on) => {
+    const { files } = await session(on, { line: atDesign() })
+
+    await write($, '/work/.factory/design/a.md')
+    files['/work/later.ts'] = 'x'
+    expect((await bash($, 'ls')).context).toEqual([foundNote('later.ts')])
   })
 
   test('without a line everything is written', async ($, on) => {
@@ -182,6 +300,7 @@ describe('register: the editing tools', () => {
     on('session.root', () => ({ value: '/work' }))
     on('session.cwd', () => ({ value: '/work' }))
     on('vcs.detect', () => null)
+    on('session.id', () => ({ value: 's1' }))
     on('store.get', () => ({ deny: 'locked' }))
     on('tool.call', () => ({ result: 'ran' }))
 
@@ -289,12 +408,6 @@ describe('register: links', () => {
     expect(ran).toEqual([])
   })
 })
-
-const touch = (command: string, files: Files) => {
-  const [verb, path = ''] = command.split(' ')
-  if (verb === 'add') files[path] = 'x'
-  if (verb === 'rm') delete files[path]
-}
 
 const endTurn = ($: Engine) =>
   $.turn.complete({
@@ -486,8 +599,10 @@ describe('register: the shell', () => {
       return next(e)
     })
 
-    expect((await bash($, 'add /work/a.ts')).context).toBe(undefined)
-    expect(kept).toEqual([{ paths: [], isWatchOff: true }])
+    expect((await bash($, 'add /work/a.ts')).context?.[0]).toMatch(
+      /App code is still not allowed while the line is at Design/,
+    )
+    expect(kept).toContainEqual({ paths: [], isWatchOff: true })
   })
 })
 
@@ -535,22 +650,326 @@ describe('register: a worktree', () => {
     )
   })
 
-  test('entered from a subfolder, it is that folder still', async ($, on) => {
+  /** The project moved to `/work/pkg`, its own copies as `more` has them. */
+  async function inFolder(folder: string, more: Files = {}) {
     const { files, store } = await projectAt(atBrief())
-    const moved: Files = { ...git, '/work/pkg/a': '', [`${COPY}/pkg/a`]: '' }
+    const moved: Files = { ...git, ...more }
     for (const [path, text] of Object.entries(files)) {
-      moved[path.replace('/work', '/work/pkg')] = text
+      moved[path.replace('/work', folder)] = text
     }
+    return { files: moved, store: { [`line:${folder}`]: store['line:/work'] } }
+  }
+
+  test('entered from a subfolder, it is that folder still', async ($, on) => {
     await session(on, {
-      files: moved,
-      store: { 'line:/work/pkg': store['line:/work'] },
+      ...(await inFolder('/work/pkg', { [`${COPY}/pkg/a`]: '' })),
       root: '/work/pkg',
     })
 
     expect(said(await write($, '/work/pkg/src/a.ts'))).toMatch(/at Brief/)
-    await $.tool.call({ tool: 'EnterWorktree' })
+    await enter($)
     expect(said(await write($, `${COPY}/pkg/src/a.ts`))).toMatch(/at Brief/)
     expect(said(await write($, '/work/pkg/src/a.ts'))).toMatch(/at Brief/)
     expect((await write($, `${COPY}/other/a.ts`)).result).toBe('ran')
+  })
+
+  test('where the subfolder is not in the copy, all of it is guarded', async ($, on) => {
+    await session(on, {
+      ...(await inFolder('/work/pkg', { [`${COPY}/a`]: '' })),
+      root: '/work/pkg',
+    })
+
+    await enter($)
+    expect(said(await write($, `${COPY}/other/a.ts`))).toMatch(/at Brief/)
+  })
+
+  const INNER = '/work/pkg/inner'
+  const elsewhere: [string, World][] = [
+    // A nested repository or a submodule, whose own worktree has a pkg/ too.
+    [
+      'a nested repository',
+      { git: { '/work': '/work', [INNER]: INNER, '/in-copy': INNER } },
+    ],
+    [
+      'a worktree of a bare repository',
+      { git: { '/work': '/bare', '/in-copy': '/bare' } },
+    ],
+    ['a copy a hook made', { git: { '/work': '/work' } }],
+  ]
+  for (const [what, world] of elsewhere) {
+    test(`${what} keeps the line`, async ($, on) => {
+      await session(on, {
+        ...(await inFolder('/work/pkg', { '/in-copy/pkg/a': '' })),
+        root: '/work/pkg',
+        enters: '/in-copy',
+        ...world,
+      })
+
+      await enter($)
+      expect(said(await write($, '/in-copy/pkg/src/a.ts'))).toMatch(/at Brief/)
+      const other = await write($, '/in-copy/src/a.ts')
+      // Another repository's folder of the same name is not the line's.
+      if (what === 'a nested repository') expect(said(other)).toMatch(/at Brief/)
+      else expect(other.result).toBe('ran')
+    })
+  }
+
+  const moving = { git: { '/work': '/work' }, enters: '/in-copy' }
+
+  test('a move that is still being made is guarded as the line', async ($, on) => {
+    let during: Awaited<ReturnType<typeof write>> | undefined
+    await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      ...moving,
+      asItMoves: async () => {
+        during = await write($, '/in-copy/src/a.ts')
+      },
+    })
+
+    await enter($)
+    expect(said(during!)).toMatch(/at Brief/)
+  })
+
+  test('what git says later changes nothing', async ($, on) => {
+    const known: Record<string, string> = { '/work': '/work', [COPY]: '/work' }
+    await session(on, {
+      line: atBrief(),
+      files: { ...git, [`${COPY}/a`]: '' },
+      git: known,
+      root: COPY,
+    })
+
+    await startTurn($)
+    known[COPY] = COPY
+    expect(said(await write($, `${COPY}/src/a.ts`))).toMatch(/at Brief/)
+  })
+
+  test('leaving it, or a move of the person’s, is looked up afresh', async ($, on) => {
+    const { moveTo } = await session(on, {
+      ...(await inFolder('/work/pkg', { [`${COPY}/pkg/a`]: '', '/free/a': '' })),
+      root: '/work/pkg',
+    })
+
+    await enter($)
+    await write($, `${COPY}/pkg/a`)
+    await $.tool.call({ tool: 'ExitWorktree', action: 'keep' })
+    expect(said(await write($, '/work/pkg/a.ts'))).toMatch(/at Brief/)
+    moveTo('/free')
+    expect((await write($, '/free/a.ts')).result).toBe('ran')
+    // Not the move that was left: this folder has a line of its own, or none.
+    moveTo(COPY)
+    expect((await write($, `${COPY}/other/a.ts`)).result).toBe('ran')
+    expect((await write($, `${COPY}/pkg/a.ts`)).result).toBe('ran')
+  })
+
+  test('a resumed session is where Claude moved it, by its own id', async ($, on) => {
+    const held = (id: string) => ({
+      [`session:${id}`]: {
+        at: '/in-copy',
+        place: { root: '/in-copy', home: '/work', isWorktree: true },
+      },
+    })
+    const { store } = await projectAt(atBrief())
+    const { moveTo } = await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      store: { ...store, ...held('s1') },
+      git: { '/work': '/work' },
+    })
+
+    // The start may come before the session is back in its worktree.
+    await startSession($)
+    moveTo('/in-copy')
+    expect(said(await write($, '/in-copy/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('another session’s move is not this one’s', async ($, on) => {
+    await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      store: {
+        'session:s2': {
+          at: '/in-copy',
+          place: { root: '/in-copy', home: '/work', isWorktree: true },
+        },
+      },
+      git: { '/work': '/work' },
+      root: '/in-copy',
+    })
+
+    expect((await write($, '/in-copy/src/a.ts')).result).toBe('ran')
+  })
+
+  test('a move is kept in the store under the session’s id', async ($, on) => {
+    const { kept } = await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      ...moving,
+    })
+
+    await enter($)
+    expect(kept.get('session:s1')).toEqual({
+      at: '/in-copy',
+      place: { root: '/in-copy', home: '/work', isWorktree: true },
+    })
+  })
+
+  test('a store that refuses the move loses nothing', async ($, on) => {
+    await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      ...moving,
+      refuses: /^session:/,
+    })
+
+    await enter($)
+    expect(said(await write($, '/in-copy/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('a move that cannot be kept at all blocks until it is left', async ($, on) => {
+    await session(on, {
+      line: atBrief(),
+      files: { '/in-copy/a': '' },
+      ...moving,
+      refuses: /^session:/,
+    })
+    on('state.set', (_$, e, next) =>
+      e.key === 'place' ? { deny: 'no' } : next(e),
+    )
+
+    await enter($)
+    expect(said(await write($, '/in-copy/src/a.ts'))).toMatch(
+      /can't tell which project.*ExitWorktree/,
+    )
+    expect((await bash($, 'ls')).result).toBe('ran')
+    await $.tool.call({ tool: 'ExitWorktree', action: 'keep' })
+    expect(said(await write($, '/work/src/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('a store that fails once does not lose the move', async ($, on) => {
+    let isLocked = true
+    const { files, store } = await projectAt(atBrief())
+    const place = { root: '/in-copy', home: '/work', isWorktree: true }
+    const kept = new Map<string, unknown>([
+      ...Object.entries(store),
+      ['session:s1', { at: '/in-copy', place }],
+    ])
+    filesIn(on, { ...files, '/in-copy/a': '' })
+    on('session.root', () => ({ value: '/in-copy' }))
+    on('session.cwd', () => ({ value: '/in-copy' }))
+    on('session.id', () => ({ value: 's1' }))
+    on('vcs.detect', () => null)
+    on('store.get', (_$, e) =>
+      isLocked && e.key.startsWith('session:')
+        ? { deny: 'locked' }
+        : { value: kept.get(e.key), version: 1 },
+    )
+    on('store.keys', () => ({ value: [] }))
+    on('store.set', () => ({ value: { isSet: true, version: 2 } }))
+    on('tool.call', () => ({ result: 'ran' }))
+
+    expect(said(await write($, '/in-copy/a.ts'))).toMatch(/can't tell which/)
+    isLocked = false
+    expect(said(await write($, '/in-copy/a.ts'))).toMatch(/at Brief/)
+  })
+
+  test('a move from a folder nothing could tell of blocks too', async ($, on) => {
+    const known: Record<string, string> = { '/work': '/work' }
+    Object.defineProperty(known, '/broken', {
+      enumerable: true,
+      get: () => {
+        throw new Error('git failed')
+      },
+    })
+    const { moveTo } = await session(on, {
+      line: atBrief(),
+      files: { '/broken/a': '', '/in-copy/a': '' },
+      git: known,
+      root: '/broken',
+      enters: '/in-copy',
+    })
+
+    await enter($)
+    expect(said(await write($, '/in-copy/a.ts'))).toMatch(/can't tell which/)
+    moveTo('/free')
+    expect((await write($, '/free/a.ts')).result).toBe('ran')
+  })
+
+  test('entered with no line, nothing is kept or guarded', async ($, on) => {
+    const { kept } = await session(on, { files: { '/in-copy/a': '' }, ...moving })
+
+    await enter($)
+    expect((await write($, '/in-copy/src/a.ts')).result).toBe('ran')
+    expect([...kept.keys()]).toEqual([])
+  })
+})
+
+describe('register: the project’s other worktrees', () => {
+  const AGENT = '/work/.claude/worktrees/agent-1'
+
+  async function agents(line: Line, main = '/work'): Promise<World> {
+    const { files, store } = await projectAt(line)
+    const moved: Files = {
+      '/work/.git': '',
+      [`${AGENT}/pkg/a`]: '',
+      '/else/pkg/a': '',
+      '/none/pkg/a': '',
+    }
+    for (const [path, text] of Object.entries(files)) {
+      moved[path.replace('/work', '/work/pkg')] = text
+    }
+    return {
+      files: moved,
+      store: Object.fromEntries(
+        Object.entries(store).map(([key, value]) => [
+          key.replace('/work', '/work/pkg'),
+          value,
+        ]),
+      ),
+      git: { '/work': main, [AGENT]: main, '/else': '/else' },
+      root: '/work/pkg',
+    }
+  }
+
+  const byAgent = ($: Engine, path: string) => write($, path, { agentId: 'a1' })
+
+  test('app code is refused in one, by its folder there', async ($, on) => {
+    await session(on, await agents(atDesign()))
+
+    expect(said(await byAgent($, `${AGENT}/pkg/src/new/a.ts`))).toMatch(
+      /at Design/,
+    )
+    expect(said(await byAgent($, `${AGENT}/pkg/.factory/design/a.md`))).toMatch(
+      /Write \/work\/pkg\/\.factory\/design\/a\.md instead/,
+    )
+    for (const path of [`${AGENT}/other/a.ts`, '/else/pkg/a.ts', '/none/pkg/a.ts']) {
+      expect((await byAgent($, path)).result, path).toBe('ran')
+    }
+  })
+
+  test('so it is where the repository is bare', async ($, on) => {
+    await session(on, await agents(atDesign(), '/bare'))
+
+    expect(said(await byAgent($, `${AGENT}/pkg/src/a.ts`))).toMatch(/at Design/)
+  })
+
+  test('at Build it is written there, and the design is frozen', async ($, on) => {
+    await session(on, await agents(atBuild()))
+
+    expect((await byAgent($, `${AGENT}/pkg/src/a.ts`)).result).toBe('ran')
+    expect(said(await byAgent($, `${AGENT}/pkg/.factory/design/a.md`))).toMatch(
+      /frozen/,
+    )
+  })
+
+  test('without a line git is not asked', async ($, on) => {
+    const { asked } = await session(on, {
+      files: { '/else/a': '' },
+      git: { '/else': '/else' },
+    })
+
+    expect((await write($, '/else/a.ts')).result).toBe('ran')
+    expect(asked.includes('/else')).toBe(false)
   })
 })
