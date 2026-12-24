@@ -151,7 +151,7 @@ describe('paths', () => {
     expect(at('/work/src/a.ts', DESIGN)).toBe(AT_DESIGN)
     expect(at('/work/.factory/design/flows.md', DESIGN)).toBe(undefined)
     expect(at('.factory/design/flows.md', DESIGN)).toBe(
-      "This is a worktree, and the factory's files are in the main checkout. Write /work/.factory/design/flows.md instead. If this session may not write there, leave the worktree first with ExitWorktree.",
+      "The factory's files are in /work/.factory/. Write /work/.factory/design/flows.md instead. If this session may not write there, leave the worktree first with ExitWorktree.",
     )
     expect(at('.factory/line.json', DESIGN)).toMatch(/Only the factory/)
     expect(at('src/a.ts', BUILD)).toBe(undefined)

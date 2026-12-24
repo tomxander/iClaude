@@ -280,21 +280,20 @@ async function hasLine($: EngineInterface, folder: string): Promise<boolean> {
 
 /**
  * Where the session's project is. What git says after the first look changes
- * nothing. A line that only a worktree has, on its own branch say, is that
- * worktree's: the main checkout has none.
+ * nothing. A line that only a worktree has, on its own branch say, has its
+ * home there: it holds for sessions in that worktree, wherever they write, and
+ * not for one in the main checkout.
  */
 export async function placeOf($: EngineInterface): Promise<Place> {
   const place = await located($)
   const { root, home, isWorktree, isLost } = place
-  const isAlone =
+  const isHomeHere =
     isWorktree &&
     !isLost &&
     !(await hasLine($, home)) &&
     (await hasLine($, root))
 
-  return isAlone
-    ? { root, home: root, isWorktree: false, isAlone: true }
-    : place
+  return isHomeHere ? { root, home: root, isWorktree: false } : place
 }
 
 /** Keeps a worktree's place for the session to be resumed with. */

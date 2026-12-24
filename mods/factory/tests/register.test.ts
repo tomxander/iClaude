@@ -889,19 +889,53 @@ describe('register: a worktree', () => {
 
   const OWN = `${COPY}/.factory/line.json`
 
-  test('a line only a worktree has is that worktree’s alone', async ($, on) => {
+  test('a line only a worktree has holds in every copy, for a session there', async ($, on) => {
+    const AGENT = `${COPY}/.claude/worktrees/agent-1`
     const { files, kept, moveTo } = await session(on, {
-      files: { ...git, [OWN]: JSON.stringify(atBrief()) },
+      files: {
+        ...git,
+        [OWN]: JSON.stringify(atBrief()),
+        '/sibling/a': '',
+        '/agent/a': '',
+        [`${AGENT}/a`]: '',
+        '/else/a': '',
+        '/tmp/a': '',
+        '/home/me/.claude/a': '',
+      },
+      git: {
+        '/work': '/work',
+        [COPY]: '/work',
+        '/sibling': '/work',
+        '/agent': '/work',
+        [AGENT]: '/work',
+        '/else': '/else',
+      },
     })
+    const byAgent = { agentId: 'a1' }
 
     // Whichever way it is entered, and before Claude can act there.
     await enter($)
     delete files[OWN]
-    expect(said(await write($, `${COPY}/src/a.ts`))).toMatch(/at Brief/)
+    for (const path of [COPY, '/work', '/sibling']) {
+      expect(said(await write($, `${path}/src/a.ts`)), path).toMatch(/at Brief/)
+    }
+    for (const path of ['/agent', AGENT]) {
+      expect(said(await write($, `${path}/src/a.ts`, byAgent)), path).toMatch(
+        /at Brief/,
+      )
+    }
     expect((await write($, `${COPY}/.factory/brief.md`)).result).toBe('ran')
-    expect((await write($, '/work/src/a.ts')).result).toBe('ran')
+    for (const path of ['/work', '/sibling']) {
+      expect(said(await write($, `${path}/.factory/brief.md`)), path).toBe(
+        `The factory's files are in ${COPY}/.factory/. Write ${COPY}/.factory/brief.md instead.`,
+      )
+    }
+    for (const path of ['/else/a.ts', '/tmp/a.ts', '~/.claude/a.md']) {
+      expect((await write($, path)).result, path).toBe('ran')
+    }
     expect(kept.has('line:/work')).toBe(false)
 
+    // The main checkout has no line, so a session there is held by none.
     moveTo('/work')
     expect((await write($, '/work/src/a.ts')).result).toBe('ran')
     moveTo(COPY)

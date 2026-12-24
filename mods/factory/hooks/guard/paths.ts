@@ -12,6 +12,7 @@ import {
   statOf,
   within,
 } from '../line/place'
+import type { Place } from '../line/place'
 import { ensureBaselines } from './watch'
 
 const DAMAGED: Record<Damage, string> = {
@@ -73,17 +74,25 @@ function refusalAt(inside: string, kept: Kept): string | undefined {
   return block === undefined && isDesign ? DESIGN_FROZEN : undefined
 }
 
-/** The same in a worktree's own copy, whose `.factory/` is not the line's. */
+/**
+ * The same in a copy whose `.factory/` is not the line's. `isAway` is for a
+ * session in a worktree that is not the line's home: it may have to leave it.
+ */
 function refusalInCopy(
   inside: string,
   kept: Kept,
   home: string,
+  isAway: boolean,
 ): string | undefined {
   const isFactory = /^\.factory\/(?!line\.json$)/i.test(inside)
 
-  return isFactory && blockOf(kept) !== undefined
-    ? `This is a worktree, and the factory's files are in the main checkout. Write ${home}/${inside} instead. If this session may not write there, leave the worktree first with ExitWorktree.`
-    : refusalAt(inside, kept)
+  if (!isFactory || blockOf(kept) === undefined) return refusalAt(inside, kept)
+
+  const instead = `The factory's files are in ${home}/.factory/. Write ${home}/${inside} instead.`
+
+  return isAway
+    ? `${instead} If this session may not write there, leave the worktree first with ExitWorktree.`
+    : instead
 }
 
 /**
@@ -106,7 +115,7 @@ export function refusalFor(
     const inHome = inCopy === null ? within(full, home) : null
     const refusal =
       inCopy !== null
-        ? refusalInCopy(inCopy, kept, home)
+        ? refusalInCopy(inCopy, kept, home, true)
         : inHome !== null
           ? refusalAt(inHome, kept)
           : undefined
@@ -168,13 +177,13 @@ async function landingOf(
 }
 
 /**
- * Why the line refuses a write in another worktree of its repository, one a
- * subagent was given say: it is judged as the same path of the project.
+ * Why the line refuses a write in another copy of its repository, a worktree
+ * a subagent was given say: it is judged as the same path of the project.
  */
 async function refusalElsewhere(
   $: EngineInterface,
   { path, folder }: Landing,
-  home: string,
+  { home, isWorktree }: Place,
   kept: Kept,
 ): Promise<string | undefined> {
   const theirs = await copyAt($, folder)
@@ -186,7 +195,9 @@ async function refusalElsewhere(
   const inside =
     project === null ? null : within(path, `${theirs.top}/${project}`)
 
-  return inside === null ? undefined : refusalInCopy(inside, kept, home)
+  return inside === null
+    ? undefined
+    : refusalInCopy(inside, kept, home, isWorktree)
 }
 
 /** Why an editing tool may not write `path` now, or undefined where it may. */
@@ -237,13 +248,9 @@ export async function refusedWrite(
   const inHome = within(landing.path, place.home)
 
   if (isKeptUnder(within(target, home)) && !isKeptUnder(inHome)) return block
-  if (
-    place.isAlone ||
-    inHome !== null ||
-    within(landing.path, realRoot) !== null
-  ) {
+  if (inHome !== null || within(landing.path, realRoot) !== null) {
     return undefined
   }
 
-  return refusalElsewhere($, landing, place.home, kept)
+  return refusalElsewhere($, landing, place, kept)
 }

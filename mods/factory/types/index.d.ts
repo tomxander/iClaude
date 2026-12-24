@@ -16,16 +16,16 @@ export type Strays = {
   isWatchOff: boolean
 }
 /**
- * Where the project is. `home` is its folder in the main checkout, links
- * followed: the line, its approvals and its files are there, whichever copy
- * the session works in. `root` is the folder the session works in; it differs
+ * Where the project is. `home` is its folder in the main checkout, or in the
+ * session's worktree where only that has a line, links followed: the line, its
+ * approvals and its files are there, whichever copy the session works in.
+ * `root` is the folder the session works in; it differs
  * from `home` only in a worktree, or by a link in its spelling.
  */
 export type Place = {
   root: string
   home: string
   isWorktree: boolean
-  isAlone?: true // a worktree with a line of its own, which holds there only
   isLost?: true // which project this is could not be told
 }
 export type StateName = 'default' | 'empty' | 'loading' | 'error'
