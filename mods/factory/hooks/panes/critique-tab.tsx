@@ -20,6 +20,7 @@ const NONE_PAST = 'There is no critique here to look at.'
 const JUDGING = 'Claude is judging the design. It takes a few minutes.'
 const NEXT = 'Claude judges the design once it is done with what it is at.'
 const SINCE = 'The design has changed since this critique.'
+const BEFORE = 'Before the last change'
 const HOUR = 3_600_000
 
 /** How old it is, once that says something: `3 hours old`. */
@@ -102,16 +103,28 @@ export async function isStale(
 const counted = ({ length }: Finding[]) =>
   `${length} ${length === 1 ? 'finding' : 'findings'}`
 
-/** All the scores in one row: the lowest, which are what there is to do. */
-function summedUp({ scores, findings }: Critique): string {
+/**
+ * All the scores in one row: the lowest, which are what there is to do. `aged`
+ * goes first where nothing else says it before the findings.
+ */
+function summedUp({ scores, findings }: Critique, aged = ''): string {
   const sorted = [...AREAS].sort((one, other) => scores[one] - scores[other])
   const low = sorted.filter(area => scores[area] <= LOW)
   const named = (low.length > 0 ? low : sorted.slice(0, 1)).slice(0, 2)
-  const areas = named.map(area => `${TITLES[area]} ${scores[area]}`).join(', ')
+  const areas = named.map(area => `${TITLES[area]} ${scores[area]}/${MOST}`).join(', ')
   const more = low.length > named.length ? ` and ${low.length - named.length} more` : ''
 
-  return `${low.length > 0 ? 'Weakest' : 'Lowest'} of 5: ${areas}${more} · ${counted(findings)}`
+  const weakest = `${low.length > 0 ? 'Weakest' : 'Lowest'}: ${areas}${more}`
+
+  // Cut at its end, it still says of what design it is, and how much there is.
+  return aged === ''
+    ? `${weakest} · ${counted(findings)}`
+    : `${aged} · ${counted(findings)} · ${weakest}`
 }
+
+/** The same in a few words, for a row with more in it. */
+const agedShort = (critique: Critique, isStale: boolean, now: number) =>
+  isStale ? BEFORE : ageOf(critique, now)
 
 /** That it is of an earlier design, or old; `''` where it is neither. */
 function agedText(critique: Critique, isStale: boolean, now: number): string {
@@ -241,6 +254,8 @@ export function critiqueTab(
     </Box>
   )
   const aged = agedText(critique, about.isStale, about.now)
+  // In the fewest rows it would take the place of the first finding.
+  const isAgedBelow = isFoundFirst && isShort && !running
   const agedDrawn =
     aged !== '' &&
     !running &&
@@ -263,10 +278,15 @@ export function critiqueTab(
         {running !== undefined && <Text>{running}</Text>}
         {isFoundFirst && (
           <Text weight="bold" wrap="end">
-            {summedUp(critique)}
+            {summedUp(
+              critique,
+              isAgedBelow
+                ? agedShort(critique, about.isStale, about.now)
+                : undefined,
+            )}
           </Text>
         )}
-        {agedDrawn}
+        {!isAgedBelow && agedDrawn}
         {!isFoundFirst && isOpen && <Text dimColor>{ADVICE}</Text>}
         {isBeside ? (
           <Box columnGap={4}>
@@ -280,6 +300,7 @@ export function critiqueTab(
         ) : (
           board
         )}
+        {isAgedBelow && agedDrawn}
         {!isBeside && (isFoundFirst ? board : findingsDrawn)}
         {isFoundFirst && isOpen && <Text dimColor>{ADVICE}</Text>}
       </Box>

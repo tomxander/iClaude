@@ -52,8 +52,8 @@ const HOW_TO_EDIT = 'Press a value to change it'
 const NOT_NOW = 'Values can be changed once Claude is done'
 const MEASURED = 'contrast on the background'
 const ENOUGH_FOR = `${ENOUGH}:1 or more is easy to read`
-const STILL_CHECKING =
-  'Not set yet: still checking. Press Enter again soon.'
+const STILL_CHECKING = 'Not set yet: still checking. Press Enter again soon.'
+const ENTER_TO_SET = 'Press Enter to set this one.'
 const NO_BG =
   'There is no --color-bg to measure colours on, so there are no ratios.'
 
@@ -124,6 +124,9 @@ const cellsOf = (length: number) =>
 
 type Seat = {
   isOpen: boolean // the design is still to be approved
+  isChecking: boolean // a press is being carried out
+  isChecked: boolean // the last one had the design checked
+  rows: number // what there is of them for the tab, on a terminal
   isTerminal: boolean
   isShort: boolean
   columns: number
@@ -322,23 +325,35 @@ const nameWidth = (rows: Row[], { columns, isTerminal }: Seat) =>
 /** What stands in the open field, where the person changed it since. */
 let typed: { name: string; text: string } | undefined
 
-/** Each try has a field of its own: one that was sent is drawn empty. */
-const fieldKey = ({ tries = 0 }: Pick<Editing, 'tries'>) =>
-  tries === 0 ? 'token' : `token-${tries}`
+/** The rows of one value and of what counts the rest below it. */
+const FEWEST = 2
+
+const fieldKey = ({ fields = 0 }: Pick<View, 'fields'>) => `token-${fields}`
+
+/** Why what was typed is in its field still; undefined where it was not sent. */
+function whyIn(
+  { why, isHeld }: Editing,
+  { isChecking, isChecked }: Seat,
+): string | undefined {
+  if (!isHeld) return why
+  if (isChecking) return STILL_CHECKING
+
+  return isChecked ? `Checked. ${ENTER_TO_SET}` : ENTER_TO_SET
+}
 
 /** Leaves what was typed in the field, with the reason it was not taken. */
 async function stay(
   $: EngineInterface,
   { name, value }: Token,
   text: string,
-  why: string,
-  { tries = 0 }: Editing,
+  why: Pick<Editing, 'why' | 'isHeld'>,
 ): Promise<void> {
-  const next = tries + 1
+  const view = await look($, { editing: { name, text, at: value, ...why } })
 
-  await look($, { editing: { name, text, at: value, why, tries: next } })
-  await takeKeys($, 'studio', fieldKey({ tries: next }))
+  await takeKeys($, 'studio', fieldKey(view))
 }
+
+const wasSent = ({ why, isHeld }: Editing) => why !== undefined || isHeld === true
 
 /** Has the one value typed, or closes the field. */
 async function onSent(
@@ -354,16 +369,16 @@ async function onSent(
   // Left as it was opened, or as the token is by now: nothing is to change.
   if (
     value === inOneLine(token.value) ||
-    (text === editing.text && editing.why === undefined && typed === undefined)
+    (text === editing.text && !wasSent(editing) && typed === undefined)
   ) {
     return leave($, token)
   }
 
   const why = whyNot(token, value, tokens)
 
-  if (why !== undefined) return stay($, token, text, why, editing)
+  if (why !== undefined) return stay($, token, text, { why })
   if (!(await edit(token, value))) {
-    return stay($, token, text, STILL_CHECKING, editing)
+    return stay($, token, text, { isHeld: true })
   }
 
   await leave($, token)
@@ -372,8 +387,11 @@ async function onSent(
 /** Opens the field of one token, and puts the keys there. */
 async function open($: EngineInterface, { name, value }: Token): Promise<void> {
   typed = undefined
-  await look($, { editing: { name, text: inOneLine(value), at: value } })
-  await takeKeys($, 'studio', 'token')
+  const view = await look($, {
+    editing: { name, text: inOneLine(value), at: value },
+  })
+
+  await takeKeys($, 'studio', fieldKey(view))
 }
 
 /** Closes the field, and puts the keys on the value it was of. */
@@ -599,25 +617,29 @@ export function systemTab(
       const isMoved = token.value !== editing.at
       // Not theirs to undo by an Enter: only what they typed stays.
       const isTyped =
-        editing.why !== undefined ||
+        wasSent(editing) ||
         (typed?.name === token.name && typed.text !== editing.text)
       const text = isMoved && !isTyped ? value : editing.text
       const it = isMoved
         ? `It changed meanwhile and is ${oneLine(value, 60)} now`
         : `It is ${oneLine(value, 60)}`
+      const reason = whyIn(editing, seat)
+      const whyDrawn = (
+        <Text wrap={isShort ? 'end' : 'wrap'}>{reason ?? ''}</Text>
+      )
       const why =
-        editing.why !== undefined &&
-        marked(kit, <Text wrap={isShort ? 'end' : 'wrap'}>{editing.why}</Text>)
+        reason !== undefined &&
+        // That it can be set now is nothing to be warned of.
+        (editing.isHeld && !seat.isChecking ? whyDrawn : marked(kit, whyDrawn))
 
-      rows +=
-        2 + (editing.why ? (isShort ? 1 : rowsOf(editing.why, columns - 2)) : 0)
+      rows += 2 + (reason ? (isShort ? 1 : rowsOf(reason, columns - 2)) : 0)
 
       return (
         <Box flexDirection="column">
           {/* Few rows scroll no further than to the field, which has the keys. */}
           {isShort && why}
           <Input
-            key={fieldKey(editing)}
+            key={fieldKey(view)}
             label={token.name}
             value={text}
             submitLabel="set"
@@ -710,14 +732,17 @@ export function systemTab(
   const isMeasured =
     part === 'colour' &&
     system.colours.some(({ ratio }) => ratio !== undefined)
-  // It stays where it is while a value is checked, for no row to jump.
-  const first = isOpen ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []
-  const whole = [...first, ...(isMeasured ? [MEASURED] : [])].join(' · ')
+  // It stays where it is while a value is checked, for no row to jump; with an
+  // answer in the fewest rows a value and what says that there are more go first.
+  const hasTop = !isShort || seat.rows > FEWEST
+  const first = isOpen && hasTop ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []
+  const isExplained = isMeasured && hasTop
+  const whole = [...first, ...(isExplained ? [MEASURED] : [])].join(' · ')
   // Too long for a phone: what is measured then goes before its limit.
   const top = whole.length <= columns ? whole : first.join('')
   const limit = top === whole ? ENOUGH_FOR : `Contrast: ${ENOUGH_FOR}`
   const isInTop = top.length + 3 + ENOUGH_FOR.length <= columns
-  const explained = isMeasured && !isInTop
+  const explained = isExplained && !isInTop
 
   rows += (top === '' ? 0 : 1 + air) + (explained ? 1 : 0)
 

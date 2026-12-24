@@ -45,6 +45,10 @@ const types = async (ui: Mounted, text: string) =>
     key: String((await field(ui))?.key), text, kind: 'change',
   })
 
+/** Sends it as the person does, with nothing waited for after it. */
+const sends = async (ui: Mounted, text: string) =>
+  ui.type({ key: String((await field(ui))?.key), text } as never)
+
 /** A browser whose pictures wait, and one whose texts are in the ink. */
 function slow() {
   let open = () => {}
@@ -84,7 +88,7 @@ describe('a press that has the design checked', () => {
     await drawn(table)
     browser.shut()
     await ui.tap({ key: 'value---color-ink' })
-    await ui.type({ key: 'token', text: '#222' } as never)
+    await sends(ui, '#222')
     await until(table.clock, () => table.line()?.status.design === 'working')
     expect(table.line()?.status.design).toBe('working')
     expect(await read(ui)).toContain('Checking the design with the new value')
@@ -115,19 +119,83 @@ describe('a press that has the design checked', () => {
     await drawn(table)
     browser.shut()
     await ui.tap({ key: 'value---color-ink' })
-    await ui.type({ key: 'token', text: '#222' } as never)
+    await sends(ui, '#222')
     await aWhile(20)
     await ui.tap({ key: 'value---color-line' })
-    await ui.type({ key: 'token', text: '#ddd' } as never)
+    await sends(ui, '#ddd')
     expect((await field(ui))?.props.value).toBe('#ddd')
     expect(await read(ui)).toContain('still checking. Press Enter again')
     expect(token(table, '--color-line')).toBe('#ccc')
     browser.open()
     await settled(table)
+    // What is said of it is so now, whatever was so as it was sent.
+    expect(await read(ui)).not.toContain('still checking')
+    expect(await read(ui)).toContain('Checked. Press Enter to set this one.')
+    expect(await read(ui)).toContain('--color-ink is #222 now.')
     await enter(ui, 'token', '#ddd')
     await settled(table)
     expect(token(table, '--color-line')).toBe('#ddd')
     expect(token(table, '--color-ink')).toBe('#222')
+  })
+
+  for (const [bodyRows, first] of [[8, '#222'], [12, '#222'], [12, '#bbbbbb']] as const) {
+    test(`in ${bodyRows} rows what ${first} came to is told beside the one that waits`, async ($, on) => {
+      const { table, browser } = await measured(on)
+      const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows })
+      await drawn(table)
+      browser.shut()
+      await ui.tap({ key: 'value---color-ink' })
+      await sends(ui, first)
+      await aWhile(20)
+      await ui.tap({ key: 'value---color-line' })
+      await sends(ui, '#ddd')
+      expect(await read(ui)).toContain('still checking. Press Enter again')
+      browser.open()
+      await settled(table)
+      const said = await read(ui)
+      expect(said).not.toContain('still checking')
+      expect(said).toContain('Checked. Press Enter to set this one.')
+      expect(said).toContain(
+        first === '#222'
+          ? '--color-ink is #222 now, and checked.'
+          : 'The design can’t be approved yet',
+      )
+      expect((await field(ui))?.props.value).toBe('#ddd')
+      // Once its result is no longer there, nor is it said to be.
+      await startTurn($)
+      await endTurn($)
+      expect(await read(ui)).toContain('Press Enter to set this one.')
+    })
+  }
+
+  test('the first can’t be written: the one that waits is not said to follow a check', async ($, on) => {
+    let isShut = true
+    failing(on, () => isShut)
+    let isAt = false
+    let go = () => {}
+    on('fs.write', { path: `${TOKENS.replace('tokens.css', '.tokens.css.new')}` }, async (_$, e, next) => {
+      isAt = true
+      if (isShut) await new Promise<void>(resolve => { go = resolve })
+
+      return next(e)
+    })
+    const table = await atStudio(on)
+    const ui = await atSystem($)
+    await ui.tap({ key: 'value---color-ink' })
+    await sends(ui, '#222')
+    await until(table.clock, () => isAt)
+    await ui.tap({ key: 'value---color-line' })
+    await sends(ui, '#ddd')
+    go()
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain('--color-ink is as it was')
+    expect(said).toContain('Press Enter to set this one.')
+    expect(said).not.toContain('Checked. Press')
+    isShut = false
+    await enter(ui, 'token', '#ddd')
+    await settled(table)
+    expect(token(table, '--color-line')).toBe('#ddd')
   })
 
   test('the pane closed meanwhile takes nothing from it', async ($, on) => {
@@ -136,7 +204,7 @@ describe('a press that has the design checked', () => {
     await drawn(table)
     browser.shut()
     await ui.tap({ key: 'value---color-ink' })
-    await ui.type({ key: 'token', text: '#bbbbbb' } as never)
+    await sends(ui, '#bbbbbb')
     await ui.unmount()
     browser.open()
     await settled(table)
@@ -285,7 +353,7 @@ describe('what is kept of a change, for another session to go on with', () => {
     await drawn(table)
     browser.shut()
     await ui.tap({ key: 'value---color-ink' })
-    await ui.type({ key: 'token', text: '#999' } as never)
+    await sends(ui, '#999')
     await until(table.clock, () => (table.kept.get(TRIED) as { print?: string } | undefined)?.print !== undefined)
     expect(table.kept.get(TRIED)).toMatchObject({ warning: expect.stringContaining('hard to read') })
     const line = table.line()!
@@ -429,6 +497,35 @@ describe('the field of a value', () => {
     expect(new Set(keys).size).toBe(3)
   })
 
+  test('no field has the key of one before it, however each was left', async ($, on) => {
+    const table = await atStudio(on)
+    const ui = await atSystem($)
+    const keys: unknown[] = []
+    const noted = async () => keys.push((await field(ui))?.key)
+    // Left by Cancel, by a value set, by Put back, and by another tab.
+    for (const leave of [
+      () => ui.press({ key: 'cancel' }),
+      () => enter(ui, 'token', '#222'),
+      () => enter(ui, 'token', '#111'),
+      () => ui.press({ key: 'tab-flows' }),
+    ]) {
+      await ui.press({ key: 'value---color-ink' })
+      await noted()
+      await enter(ui, 'token', 'bluish')
+      await noted()
+      expect((await field(ui))?.props.value).toBe('bluish')
+      await leave()
+      await settled(table)
+      if (!(await has(ui, 'value---color-ink'))) await ui.press({ key: 'tab-system' })
+    }
+    // The same text refused in the field of another value.
+    await ui.press({ key: 'value---color-line' })
+    await noted()
+    await enter(ui, 'token', 'bluish')
+    await noted()
+    expect(new Set(keys).size).toBe(10)
+  })
+
   test('a length that a browser drops is not written', async ($, on) => {
     const table = await atStudio(on)
     const ui = await atSystem($)
@@ -474,7 +571,7 @@ describe('the System tab around a change', () => {
       expect(await read(ui)).toContain('4.5:1 or more is easy to read')
       browser.shut()
       await ui.tap({ key: 'value---color-ink' })
-      await ui.type({ key: 'token', text: '#222' } as never)
+      await sends(ui, '#222')
       expect(await read(ui)).toContain(top)
       expect(await has(ui, 'value---color-line')).toBe(true)
       browser.open()
@@ -489,11 +586,58 @@ describe('the System tab around a change', () => {
       const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows })
       await edit(ui, table, '#bbbbbb')
       expect(await has(ui, 'part-colour')).toBe(true)
-      expect((await ui.find({ key: 'putback' }))?.props.label).toBe('Put back')
+      // The answer is about ink, so it need not be named.
+      expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(/^Put back( ink.*)?$/)
       expect(await has(ui, 'fix')).toBe(true)
       expect(await has(ui, 'line')).toBe(true)
     })
   }
+
+  for (const value of ['#222', '#bbbbbb']) {
+    test(`with ${value} in six rows a colour is there, and that there are more`, async ($, on) => {
+      const { table } = await measured(on)
+      const seat = { placement: 'inline' as const, bodyColumns: 56, bodyRows: 6 }
+      const ui = await atSystem($, 'terminal', seat)
+      expect(await read(ui)).toContain(top)
+      await edit(ui, table, value)
+      // Two rows are left to scroll in: one is a colour, one counts the rest.
+      expect(await read(ui)).not.toContain('Press a value')
+      expect(await has(ui, 'value---color-bg')).toBe(true)
+      expect(await has(ui, 'part-colour')).toBe(true)
+    })
+  }
+
+  test('Put back names its token, unless the answer beside it is about that', async ($, on) => {
+    const { table } = await measured(on)
+    const label = async (ui: Mounted) => (await ui.find({ key: 'putback' }))?.props.label
+    const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: 12 })
+    await edit(ui, table, '#ddd', '--color-line')
+    await edit(ui, table, '#222')
+    expect(await label(ui)).toMatch(/^Put back ink/)
+    await ui.press({ key: 'putback' })
+    await settled(table)
+    expect(await read(ui)).toContain('--color-ink is #111 again')
+    expect(await label(ui)).toMatch(/^Put back line/)
+    // Not even where there is a row too little for all the buttons.
+    await ui.unmount()
+    for (const bodyColumns of [36, 44, 52]) {
+      const narrow = await mounted($, 'terminal', { placement: 'inline', bodyColumns, bodyRows: 12 })
+      expect(await label(narrow)).toMatch(/^Put back line/)
+      await narrow.unmount()
+    }
+  })
+
+  test('on the Critique tab too, beside Run it again', async ($, on) => {
+    const { table } = await measured(on)
+    const ui = await atSystem($, 'terminal', { bodyColumns: 72, bodyRows: 40 })
+    await edit(ui, table, '#ddd', '--color-line')
+    await edit(ui, table, '#bbbbbb')
+    await ui.press({ key: 'tab-critique' })
+    expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(/^Put back/)
+    await startSession($)
+    await settled(table)
+    expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(/^Put back/)
+  })
 
   test('in few rows an answer is one row, and gives way to an open field', async ($, on) => {
     const { table } = await measured(on)

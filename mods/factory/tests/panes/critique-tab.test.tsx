@@ -84,11 +84,67 @@ describe('the Critique tab', () => {
       const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: rows })
       await ui.press({ key: 'tab-critique' })
       const drawing = JSON.stringify(await ui.drawn())
-      const order = ['Weakest of 5: Accessibility 1, Flow 2 · 3 findings', 'fix-0', 'The total', 'fix-2', '1 of 5'].map(each => drawing.indexOf(each))
+      const order = ['Weakest: Accessibility 1/5, Flow 2/5 · 3 findings', 'fix-0', 'The total', 'fix-2', '1 of 5'].map(each => drawing.indexOf(each))
       expect(order.every(each => each >= 0)).toBe(true)
       expect(order).toEqual([...order].sort((one, other) => one - other))
     })
   }
+
+  for (const [score, says] of [[1, 'Weakest: Hierarchy 1/5, Spacing 1/5 and 5 more · 3 findings'], [4, 'Lowest: Hierarchy 4/5 · 3 findings']] as const) {
+    test(`all at ${score} are summed up in one row`, async ($, on) => {
+      await atStudio(on)
+      await judged($, score)
+      const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 80, bodyRows: 9 })
+      await ui.press({ key: 'tab-critique' })
+      expect(await read(ui)).toContain(says)
+    })
+  }
+
+  test('in few rows its age stands in the row of scores, and the finding follows', async ($, on) => {
+    const table = await atStudio(on)
+    await judged($)
+    table.files[TOKENS] = String(table.files[TOKENS]).replace('#111', '#222')
+    await endTurn($)
+    const seat = { placement: 'inline' as const, bodyColumns: 56, bodyRows: 6 }
+    const ui = await mounted($, 'terminal', seat)
+    await ui.press({ key: 'tab-critique' })
+    const texts = (await ui.findAll({ type: 'Text' })).map(({ text }) => text)
+    const first = texts.findIndex(text => text?.startsWith('Before the last change · 3 findings'))
+    expect(first >= 0).toBe(true)
+    const drawing = JSON.stringify(await ui.drawn())
+    const order = ['Before the last change', 'fix-0', 'The design has changed since'].map(each => drawing.indexOf(each))
+    expect(order).toEqual([...order].sort((one, other) => one - other))
+    await table.clock.advance(3 * 3_600_000)
+    await ui.press({ key: 'tab-flows' })
+    await ui.press({ key: 'tab-critique' })
+    expect(await read(ui)).toContain('It is 3 hours old.')
+  })
+
+  test('old but of this design: its age is in that row too', async ($, on) => {
+    const table = await atStudio(on)
+    await judged($)
+    await table.clock.advance(3 * 3_600_000 + 5)
+    const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 80, bodyRows: 6 })
+    await ui.press({ key: 'tab-critique' })
+    expect(await read(ui)).toContain('3 hours old · 3 findings')
+  })
+
+  test('in few rows an unfit design has no Run it again beside what mends it', async ($, on) => {
+    const table = await atStudio(on)
+    await judged($)
+    table.files['/work/.factory/design/flows.md'] = '# Flows'
+    const seat = { placement: 'inline' as const, bodyColumns: 56, bodyRows: 6 }
+    const ui = await mounted($, 'terminal', seat)
+    await ui.press({ key: 'tab-critique' })
+    expect(await has(ui, 'critique')).toBe(true)
+    await ui.press({ key: 'approve' })
+    await settled(table)
+    expect(await read(ui)).toContain('can’t be approved yet')
+    expect(await has(ui, 'critique')).toBe(false)
+    await ui.unmount()
+    const roomy = await mounted($, 'terminal', wide)
+    expect(await has(roomy, 'critique')).toBe(true)
+  })
 
   test('a finding leads to its screen', async ($, on) => {
     await atStudio(on)

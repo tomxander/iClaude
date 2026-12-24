@@ -190,7 +190,7 @@ export type Editing = {
   text: string
   at: string // the value the token had as the field was opened
   why?: string // why it was not taken
-  tries?: number // those not taken, each with a field of its own
+  isHeld?: true // it was sent while another was checked, and not taken
 }
 /** A value the person gave a token in the studio, and the one before it. */
 export type TokenEdit = { name: string; from: string; to: string }
@@ -222,6 +222,7 @@ export type View = {
   section: number // of a long screen's drawing, from 0
   part?: SystemPart // of the design system; its colours without
   editing?: Editing | null
+  fields?: number // those drawn for a value so far, each with a key of its own
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]

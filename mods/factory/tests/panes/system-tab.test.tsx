@@ -152,7 +152,8 @@ describe('the System tab', () => {
     const drawing = JSON.stringify(await ui.drawn())
     const why = drawing.indexOf('is not a colour')
     expect(why > 0).toBe(true)
-    expect(why < drawing.indexOf('"token-1"')).toBe(true)
+    const [field] = await inputs(ui)
+    expect(why < drawing.indexOf(`"${String(field?.key)}"`)).toBe(true)
     const [text] = (await ui.findAll({ type: 'Text' })).filter(each =>
       each.text?.includes('is not a colour'),
     )

@@ -18,7 +18,7 @@ import { fingerprint, readLine } from '../line/keep'
 import type { Sums } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
-import { contentOf } from './content'
+import { answerIn, contentOf } from './content'
 import type { Content, Shown } from './content'
 import { critiqueTab, isStale } from './critique-tab'
 import { flowsTab } from './flows-tab'
@@ -328,8 +328,11 @@ type Offers = {
   critique: string | undefined // how the button is called
   mend: { problems: string[]; isAtWork: boolean } | undefined
   back: TokenEdit | undefined // the change to be taken back
-  hasRoom: boolean // for what it is put back to
+  says: Says // of that change, on its button
 }
+
+/** Its token and what that goes back to, its token alone, or neither. */
+type Says = 'all' | 'name' | 'nothing'
 
 const shortName = (name: string) => name.replace(/^--(color-)?/, '')
 
@@ -338,16 +341,18 @@ function more(
   $: EngineInterface,
   { Button }: PictureKit,
   seen: Seen,
-  { look, missing, critique, mend, back, hasRoom }: Offers,
+  { look, missing, critique, mend, back, says }: Offers,
 ) {
   const variants = 'Try 3 variants'
   const add = 'Have Claude add what is missing'
   const mended = 'Have Claude fix this'
   const earlier = !back
     ? ''
-    : hasRoom
-      ? `Put back ${oneLine(shortName(back.name), 14)} ${oneLine(inOneLine(back.from), 12)}`
-      : 'Put back'
+    : [
+        'Put back',
+        ...(says === 'nothing' ? [] : [oneLine(shortName(back.name), 14)]),
+        ...(says === 'all' ? [oneLine(inOneLine(back.from), 12)] : []),
+      ].join(' ')
 
   return {
     widths: [
@@ -523,26 +528,38 @@ export async function studio(
     isOpen && !isBusy && hadTokens
       ? earlierOf(await editsOf($), hadTokens)
       : undefined
-  const tab = system
-    ? systemTab(
-        $,
-        kit,
-        system,
-        view,
-        { isOpen, isTerminal, isShort, columns },
-        // While a value is checked too: one typed then waits in its field.
-        isOpen && !isClaudes
-          ? (token: Token, to: string) =>
-              press($, seen.station, {
-                do: 'token',
-                seen,
-                name: token.name,
-                from: token.value,
-                to,
-              })
-          : undefined,
-      )
-    : view.tab === 'critique'
+  // What is said of the last press, where that is still so.
+  const answered = answerIn(shown)
+  const systemIn = (rows: number) =>
+    system &&
+    systemTab(
+      $,
+      kit,
+      system,
+      view,
+      {
+        isOpen,
+        isTerminal,
+        isShort,
+        columns,
+        rows,
+        isChecking: isWorking(shown.pressed),
+        isChecked: answered?.is === 'done' || answered?.is === 'unfit',
+      },
+      // While a value is checked too: one typed then waits in its field.
+      isOpen && !isClaudes
+        ? (token: Token, to: string) =>
+            press($, seen.station, {
+              do: 'token',
+              seen,
+              name: token.name,
+              from: token.value,
+              to,
+            })
+        : undefined,
+    )
+  const other =
+    view.tab === 'critique'
       ? critiqueTab(
           $,
           kit,
@@ -571,11 +588,10 @@ export async function studio(
             : undefined,
         )
       : flows
+  const isTyping =
+    view.tab === 'system' && view.editing != null && !view.editing.isHeld
   const hasField = mayAsk && onShown !== undefined && kit.Input !== undefined
-  const content = contentOf(shown, isShort, {
-    hasField,
-    isTyping: view.tab === 'system' && view.editing != null,
-  })
+  const content = contentOf(shown, isShort, { hasField, isTyping })
   const atWork = working(kit, shown)
 
   const air = isShort ? 0 : 1
@@ -640,14 +656,16 @@ export async function studio(
     // In few rows what is unfinished comes first.
     (isReady || !isShort)
   const offers: Offers = {
-    hasRoom: true,
+    says: 'all',
     look: mayVary ? onShown?.look : undefined,
     missing: mayAsk && !shown.isRunning ? (flows?.missing ?? []) : [],
     critique:
       view.tab === 'critique' &&
       mayAsk &&
       !shown.isRunning &&
-      shown.judging === undefined
+      shown.judging === undefined &&
+      // As with the variants: it would take a row from what was found.
+      !(isShort && answered?.is === 'unfit')
         ? critique
           ? 'Run it again'
           : 'Run a critique'
@@ -675,12 +693,18 @@ export async function studio(
       columns - TO_LINE.length - BUTTON_GAP,
       BUTTON_GAP,
     )
-  const roomy = more($, kit, seen, offers)
-  // Beside the button of the line, and not under it.
-  const own =
-    offers.back && rowsOfButtons(roomy) > 1
-      ? more($, kit, seen, { ...offers, hasRoom: false })
-      : roomy
+  // One beside an answer about another token would seem to be of that one.
+  const isBackTold =
+    back !== undefined &&
+    !(isShort && isTyping) &&
+    (answered?.first ?? answered?.text)?.startsWith(`${back.name} is `) === true
+  // Beside the button of the line, and not under it, with all that fits there.
+  const saying: Says[] =
+    offers.back === undefined
+      ? ['all']
+      : ['all', 'name', ...(isBackTold ? ['nothing' as const] : [])]
+  const tries = saying.map(says => more($, kit, seen, { ...offers, says }))
+  const own = tries.find(each => rowsOfButtons(each) <= 1) ?? tries.at(-1)!
   const hasButtons = content.buttons.length > 0 || own.widths.length > 0
   const why = content.why
   const notes = isShort
@@ -804,6 +828,8 @@ export async function studio(
   const asked =
     !isShort || leaves(beside, chosenFrom, wider, asking) >= least ? asking : []
   const left = Math.max(1, leaves(beside, chosenFrom, wider, asked))
+
+  const tab = systemIn(left) ?? other
 
   // Words that leave room have what can be done with them right below.
   const isLow =

@@ -106,7 +106,7 @@ const isReady = ({ kept: { line } }: Shown) =>
   isApprovable(line.station) && line.status[line.station] === 'ready'
 
 /** What the last press came to, where that is still to be said. */
-function answerIn(shown: Shown): Pressed['answer'] {
+export function answerIn(shown: Shown): Pressed['answer'] {
   const answer = shown.pressed?.answer
 
   if (!answer || answer.mark !== markOf(shown.kept.line)) return undefined
@@ -201,7 +201,8 @@ export function contentOf(...of: Parameters<typeof contentFor>): Content {
 function contentFor(
   shown: Shown,
   isShort: boolean,
-  // The first of a wish; `isTyping` is of a value, which has the few rows.
+  // The first of a wish; `isTyping` is of a value, which has the few rows, but
+  // for what the check came to that it waited for.
   studio?: { hasField: boolean; isTyping?: boolean },
 ): Content {
   const { kept, strays, unchecked, isRunning, going } = shown
