@@ -1,0 +1,129 @@
+import type { Line, Station, Status } from '../../types'
+
+export type Moved = { line: Line } | { refused: string }
+
+const STATIONS: readonly Station[] = [
+  'brief',
+  'design',
+  'build',
+  'review',
+  'ship',
+]
+
+const TITLES: Record<Station, string> = {
+  brief: 'Brief',
+  design: 'Design',
+  build: 'Build',
+  review: 'Review',
+  ship: 'Ship',
+}
+
+const isStation = (name: string): name is Station =>
+  (STATIONS as readonly string[]).includes(name)
+
+const nameOf = (idea: string) =>
+  idea
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(word => /[\p{L}\p{N}]/u.test(word))
+    .slice(0, 4)
+    .join('-') || 'app'
+
+const withStatus = (line: Line, station: Station, status: Status): Line => ({
+  ...line,
+  status: { ...line.status, [station]: status },
+})
+
+export function startLine(idea: string): Moved {
+  const trimmed = idea.trim()
+
+  if (trimmed === '') return { refused: 'A line needs an idea to start from.' }
+
+  return {
+    line: {
+      version: 1,
+      name: nameOf(trimmed),
+      idea: trimmed,
+      station: 'brief',
+      status: {
+        brief: 'working',
+        design: 'waiting',
+        build: 'waiting',
+        review: 'waiting',
+        ship: 'waiting',
+      },
+      systemVersion: 0,
+    },
+  }
+}
+
+/** Every time Design becomes ready its system is a new version. */
+export function readyStation(line: Line): Moved {
+  const { station } = line
+
+  if (line.status[station] !== 'working') {
+    return { refused: `${TITLES[station]} is not being worked on.` }
+  }
+
+  const ready = withStatus(line, station, 'ready')
+
+  return {
+    line:
+      station === 'design'
+        ? { ...ready, systemVersion: line.systemVersion + 1 }
+        : ready,
+  }
+}
+
+export function approveStation(line: Line): Moved {
+  const { station } = line
+
+  if (line.status[station] !== 'ready') {
+    return { refused: `${TITLES[station]} is not ready to approve.` }
+  }
+
+  const approved = withStatus(line, station, 'approved')
+  const next = STATIONS[STATIONS.indexOf(station) + 1]
+
+  return {
+    line: next
+      ? { ...withStatus(approved, next, 'working'), station: next }
+      : approved,
+  }
+}
+
+export function backTo(line: Line, station: string): Moved {
+  if (!isStation(station)) {
+    return {
+      refused: `There is no station "${station}". Stations: ${STATIONS.join(', ')}.`,
+    }
+  }
+
+  const target = STATIONS.indexOf(station)
+  const current = STATIONS.indexOf(line.station)
+
+  if (target > current) {
+    return { refused: `The line has not reached ${TITLES[station]} yet.` }
+  }
+
+  if (target === current && line.status[station] === 'working') {
+    return { refused: `${TITLES[station]} is already being worked on.` }
+  }
+
+  const status = { ...line.status, [station]: 'working' as const }
+  for (const later of STATIONS.slice(target + 1)) status[later] = 'waiting'
+
+  return { line: { ...line, station, status } }
+}
+
+export function reviseStation(line: Line): Moved {
+  const { station } = line
+
+  if (line.status[station] !== 'ready') {
+    return { refused: `${TITLES[station]} is not ready, so has no work to revise.` }
+  }
+
+  return { line: withStatus(line, station, 'working') }
+}
