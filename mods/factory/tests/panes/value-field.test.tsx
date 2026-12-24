@@ -599,13 +599,27 @@ describe('the System tab around a change', () => {
       const seat = { placement: 'inline' as const, bodyColumns: 56, bodyRows: 6 }
       const ui = await atSystem($, 'terminal', seat)
       expect(await read(ui)).toContain(top)
+      expect(await read(ui)).not.toContain('in all')
       await edit(ui, table, value)
-      // Two rows are left to scroll in: one is a colour, one counts the rest.
+      // Two rows are left to scroll in, which the terminal has no count under.
       expect(await read(ui)).not.toContain('Press a value')
+      const count = CSS.match(/--color-/g)!.length
+      expect(await read(ui)).toContain(`↕ ${count} in all`)
+      await ui.press({ key: 'part-space' })
+      expect(await read(ui)).toContain(`↕ ${CSS.match(/--space-/g)!.length} in all`)
+      await ui.press({ key: 'part-colour' })
       expect(await has(ui, 'value---color-bg')).toBe(true)
       expect(await has(ui, 'part-colour')).toBe(true)
     })
   }
+
+  test('in the fewest rows an open field has Cancel right below it, and nothing above', async ($, on) => {
+    await measured(on)
+    const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: 6 })
+    await ui.press({ key: 'value---color-bg' })
+    expect(await read(ui)).not.toContain('Press a value')
+    expect(await has(ui, 'cancel')).toBe(true)
+  })
 
   test('Put back names its token, unless the answer beside it is about that', async ($, on) => {
     const { table } = await measured(on)

@@ -44,6 +44,15 @@ const PARTS: readonly { part: SystemPart; title: string }[] = [
   { part: 'components', title: 'Components' },
 ]
 
+/** The groups of tokens that each part shows. */
+const GROUPS: Record<SystemPart, readonly string[]> = {
+  colour: ['color'],
+  type: ['font', 'text'],
+  space: ['space'],
+  shape: ['radius', 'shadow', 'motion'],
+  components: [],
+}
+
 const NO_TOKENS =
   'There are no tokens yet. Claude writes the colours, type and spacing first, then the screens.'
 const NO_COMPONENTS =
@@ -325,8 +334,8 @@ const nameWidth = (rows: Row[], { columns, isTerminal }: Seat) =>
 /** What stands in the open field, where the person changed it since. */
 let typed: { name: string; text: string } | undefined
 
-/** The rows of one value and of what counts the rest below it. */
-const FEWEST = 2
+/** With no more rows than these a terminal has none that counts the rest. */
+export const FEWEST = 2
 
 const fieldKey = ({ fields = 0 }: Pick<View, 'fields'>) => `token-${fields}`
 
@@ -419,9 +428,40 @@ const partOf = ({ part }: View): SystemPart => part ?? 'colour'
 
 const PART_GAP = 1
 
-/** The parts of the system to look at, one of them at a time. */
-export function partsRow($: EngineInterface, kit: PictureKit, view: View) {
-  const { Box } = kit
+/** How many there are of what the part shows, where few of them are in sight. */
+export function countIn({ tokens, components }: System, view: View): string {
+  const part = partOf(view)
+  const groups = GROUPS[part]
+  const count =
+    part === 'components'
+      ? components.length
+      : tokens.filter(({ group }) => groups.includes(group)).length
+
+  return `↕ ${count} in all`
+}
+
+/**
+ * The parts of the system to look at, one of them at a time; `count` stands
+ * beside them where there is room.
+ */
+export function partsRow(
+  $: EngineInterface,
+  kit: PictureKit,
+  view: View,
+  count?: string,
+) {
+  const { Box, Text } = kit
+
+  if (count !== undefined) {
+    return (
+      <Box justifyContent="space-between" columnGap={2}>
+        {partsRow($, kit, view)}
+        <Box flexShrink={0}>
+          <Text dimColor>{count}</Text>
+        </Box>
+      </Box>
+    )
+  }
 
   return (
     <Box columnGap={PART_GAP} flexWrap="wrap">
@@ -434,10 +474,10 @@ export function partsRow($: EngineInterface, kit: PictureKit, view: View) {
   )
 }
 
-export const rowsOfParts = (columns: number) =>
+export const rowsOfParts = (columns: number, count = '') =>
   rowsWrapped(
     PARTS.map(({ title }) => title.length + 2),
-    columns,
+    columns - (count === '' ? 0 : count.length + 2),
     PART_GAP,
   )
 
@@ -733,8 +773,9 @@ export function systemTab(
     part === 'colour' &&
     system.colours.some(({ ratio }) => ratio !== undefined)
   // It stays where it is while a value is checked, for no row to jump; with an
-  // answer in the fewest rows a value and what says that there are more go first.
-  const hasTop = !isShort || seat.rows > FEWEST
+  // answer in the fewest rows the values themselves go first.
+  // An open field has a row more than a value, its Cancel.
+  const hasTop = !isShort || seat.rows > (editing ? FEWEST + 1 : FEWEST)
   const first = isOpen && hasTop ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []
   const isExplained = isMeasured && hasTop
   const whole = [...first, ...(isExplained ? [MEASURED] : [])].join(' · ')

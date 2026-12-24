@@ -49,7 +49,14 @@ import {
 } from './screens-tab'
 import type { OnShow, PictureKit } from './screens-tab'
 import { shownOf } from './shown'
-import { partsRow, readSystem, rowsOfParts, systemTab } from './system-tab'
+import {
+  FEWEST,
+  countIn,
+  partsRow,
+  readSystem,
+  rowsOfParts,
+  systemTab,
+} from './system-tab'
 import { showPane } from './toggle'
 import { viewOf } from './view'
 
@@ -830,6 +837,18 @@ export async function studio(
   const left = Math.max(1, leaves(beside, chosenFrom, wider, asked))
 
   const tab = systemIn(left) ?? other
+  const count = system && countIn(system, view)
+
+  // Nothing else would say that there is more to scroll to.
+  if (
+    count !== undefined &&
+    isShort &&
+    left <= FEWEST &&
+    tab!.rows > left &&
+    rowsOfParts(columns, count) === 1
+  ) {
+    choosing[0] = { rows: 1, drawn: partsRow($, kit, view, count) }
+  }
 
   // Words that leave room have what can be done with them right below.
   const isLow =
