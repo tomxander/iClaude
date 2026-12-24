@@ -28,6 +28,19 @@ const STATUSES: readonly Status[] = [
   'done',
 ]
 
+/** What the station the line is at may be; the last may also be approved. */
+const AT_WORK: readonly Status[] = ['working', 'ready', 'done']
+
+/** A name as `startLine` makes one: kebab-case, at most 40 characters. */
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^[\p{L}\p{M}\p{N}]+(-[\p{L}\p{M}\p{N}]+)*$/u.test(value) &&
+  value === value.toLowerCase() &&
+  Array.from(value).length <= 40
+
+/** The most one `$.fs.read` answers. */
+const READ_BYTES = 4 * 1024 * 1024
+
 const lineFile = (root: string) => `${root}/.factory/line.json`
 
 const approvalsKey = (root: string) => `approvals:${root}`
@@ -60,7 +73,7 @@ export function lineFrom(text: string): Line | null {
 
   if (
     version !== 1 ||
-    !isText(name) ||
+    !isName(name) ||
     !isText(idea) ||
     current < 0 ||
     !isRecord(status) ||
@@ -71,12 +84,20 @@ export function lineFrom(text: string): Line | null {
     return null
   }
 
-  // Behind the line a station was approved; ahead of it, it cannot have been.
-  const isOutOfStep = APPROVABLE.some((each, at) =>
-    at < current
-      ? status[each] !== 'approved'
-      : at > current && status[each] === 'approved',
-  )
+  // Behind the line the person's stations are approved, at it one is being
+  // worked, and ahead of it every station waits.
+  const isOutOfStep = STATIONS.some((each, at) => {
+    const claimed = status[each] as Status
+
+    if (at > current) return claimed !== 'waiting'
+    if (at < current) {
+      return claimed !== 'approved' && APPROVABLE.some(one => one === each)
+    }
+
+    const isShipped = claimed === 'approved' && at === STATIONS.length - 1
+
+    return !isShipped && !AT_WORK.includes(claimed)
+  })
 
   if (isOutOfStep) return null
 
@@ -167,6 +188,45 @@ async function filesUnder(
   return found.flat()
 }
 
+/** A file's bytes, read a range at a time; null where it is missing. */
+async function bytesAt($: EngineInterface, path: string) {
+  const pieces: Uint8Array[] = []
+  let offset = 0
+  let piece: Uint8Array
+
+  do {
+    const read = await unlessMissing(
+      $,
+      path,
+      $.fs.read(path, { as: 'bytes', offset, length: READ_BYTES }),
+    )
+
+    if (read === null) return null
+
+    piece = Uint8Array.from(atob(read.base64), char => char.charCodeAt(0))
+    pieces.push(piece)
+    offset += piece.length
+  } while (piece.length === READ_BYTES)
+
+  const bytes = new Uint8Array(offset)
+  let at = 0
+  for (const each of pieces) {
+    bytes.set(each, at)
+    at += each.length
+  }
+
+  return bytes
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+
+  return Array.from(new Uint8Array(digest), byte =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
+/** SHA-256 over each file's path and the SHA-256 of its bytes. */
 export async function fingerprint(
   $: EngineInterface,
   root: string,
@@ -175,23 +235,15 @@ export async function fingerprint(
   const base = `${root}/.factory`
   const paths =
     station === 'brief' ? ['brief.md'] : await filesUnder($, base, 'design')
-  let content = ''
+  const files: [string, string][] = []
 
   for (const path of paths.sort()) {
-    const text = await textAt($, `${base}/${path}`)
+    const bytes = await bytesAt($, `${base}/${path}`)
 
-    // The NUL ends a file, so text cannot pass from one into the next unseen.
-    if (text !== null) content += `${path}\n${text}\0`
+    if (bytes !== null) files.push([path, await sha256(bytes)])
   }
 
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(content),
-  )
-
-  return Array.from(new Uint8Array(digest), byte =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  return sha256(new TextEncoder().encode(JSON.stringify(files)))
 }
 
 async function approvalsOf(

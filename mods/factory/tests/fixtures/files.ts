@@ -6,20 +6,57 @@ const missing = (path: string) => ({
   deny: `no such file ${path} failed: ENOENT`,
 })
 
+export type Files = Record<string, string | Uint8Array>
+
+type Range = { as?: 'text' | 'bytes'; offset?: number; length?: number }
+
+const MOST_BYTES = 4 * 1024 * 1024
+
+const bytesOf = (content: string | Uint8Array) =>
+  typeof content === 'string' ? new TextEncoder().encode(content) : content
+
+function base64Of(bytes: Uint8Array) {
+  let binary = ''
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+  }
+
+  return btoa(binary)
+}
+
 /**
- * `$.fs` over the named files (absolute path to text); a folder is there while
- * a file is under it. Writes and removals change `files` itself.
+ * `$.fs` over the named files (absolute path to text or bytes); a folder is
+ * there while a file is under it. Writes and removals change `files` itself.
  */
-function memoryFs(files: Record<string, string>) {
+function memoryFs(files: Files) {
   const under = (path: string) =>
     Object.keys(files).filter(name => name.startsWith(`${path}/`))
   const isThere = (path: string) => path in files || under(path).length > 0
 
   return {
-    read: (path: string): Answer<string> => {
-      const text = files[path]
+    read: (
+      path: string,
+      { as, offset = 0, length }: Range = {},
+    ): Answer<string | { base64: string }> => {
+      const content = files[path]
 
-      return text === undefined ? missing(path) : { value: text }
+      if (content === undefined) return missing(path)
+
+      const bytes = bytesOf(content)
+
+      // As the engine does: a whole read, or a longer range, is refused.
+      if ((length ?? bytes.length - offset) > MOST_BYTES) {
+        return { deny: `${path} is over 4 MiB` }
+      }
+
+      const piece = bytes.subarray(offset, offset + (length ?? bytes.length))
+
+      return {
+        value:
+          as === 'bytes'
+            ? { base64: base64Of(piece) }
+            : new TextDecoder().decode(piece),
+      }
     },
     write: (path: string, text: string): Answer<undefined> => {
       files[path] = text
@@ -40,7 +77,7 @@ function memoryFs(files: Record<string, string>) {
           return {
             name,
             kind: text === undefined ? 'dir' : 'file',
-            size: text?.length ?? 0,
+            size: text === undefined ? 0 : bytesOf(text).length,
             mtimeMs: 0,
             isLink: false,
           }
@@ -58,7 +95,7 @@ function memoryFs(files: Record<string, string>) {
         ? {
             value: {
               kind: path in files ? 'file' : 'dir',
-              size: files[path]?.length ?? 0,
+              size: bytesOf(files[path] ?? '').length,
               mtimeMs: 0,
               isLink: false,
             },
@@ -75,10 +112,10 @@ function memoryFs(files: Record<string, string>) {
 }
 
 /** Answers the plugin's `$.fs` calls from memory. */
-export function filesIn(on: On, files: Record<string, string>) {
+export function filesIn(on: On, files: Files) {
   const fs = memoryFs(files)
 
-  on('fs.read', (_$, e) => fs.read(e.path))
+  on('fs.read', (_$, e) => fs.read(e.path, e))
   on('fs.write', (_$, e) => fs.write(e.path, e.text))
   on('fs.list', (_$, e) => fs.list(e.path))
   on('fs.exists', (_$, e) => fs.exists(e.path))
@@ -100,7 +137,7 @@ const call =
  * module's functions directly: a test cannot make the plugin's calls itself.
  */
 export function engineOver(
-  files: Record<string, string>,
+  files: Files,
   store: Map<string, unknown> = new Map(),
 ): EngineInterface {
   const fs = memoryFs(files)

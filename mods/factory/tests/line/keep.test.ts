@@ -14,6 +14,7 @@ import { approveStation, readyStation, startLine } from '../../hooks/line/moves'
 import type { Moved } from '../../hooks/line/moves'
 import type { Line } from '../../types'
 import { engineOver, filesIn } from '../fixtures/files'
+import type { Files } from '../fixtures/files'
 
 const ROOT = '/work'
 const LINE = '/work/.factory/line.json'
@@ -45,7 +46,7 @@ const project = () => ({
 
 /** A line at Build whose brief and design the person approved. */
 async function approvedProject() {
-  const files: Record<string, string> = project()
+  const files: Files = project()
   const store = new Map<string, unknown>()
   const $ = engineOver(files, store)
 
@@ -96,11 +97,11 @@ describe('keeping the line', () => {
 
   test('an approved file that cannot be read leaves the line damaged', async () => {
     const { $ } = await approvedProject()
-    const read = $.fs.read
-    $.fs.read = (async (path: string) => {
+    const read = $.fs.read as (...args: unknown[]) => Promise<unknown>
+    $.fs.read = (async (path: string, options?: unknown) => {
       if (path === TOKENS) throw new Error('read failed: EACCES')
-      return read(path)
-    }) as typeof read
+      return read(path, options)
+    }) as typeof $.fs.read
 
     expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
   })
@@ -225,10 +226,65 @@ describe('the shape of line.json', () => {
     }
   })
 
-  test('a station ahead of the line cannot be approved already', () => {
-    const status = { ...atBrief().status, design: 'approved' }
+  test('a station ahead of the line must still be waiting', () => {
+    for (const later of ['design', 'build', 'ship']) {
+      for (const claimed of ['working', 'ready', 'approved', 'done']) {
+        const status = { ...atBrief().status, [later]: claimed }
 
-    expect(lineFrom(textOf({ status }))).toBeNull()
+        expect(lineFrom(textOf({ status }))).toBeNull()
+      }
+    }
+  })
+
+  test('the current station is being worked, ready or done', () => {
+    const at = (claimed: string) =>
+      lineFrom(textOf({ status: { ...atBrief().status, brief: claimed } }))
+
+    for (const claimed of ['working', 'ready', 'done']) {
+      expect(at(claimed)).not.toBeNull()
+    }
+    for (const claimed of ['waiting', 'approved']) {
+      expect(at(claimed)).toBeNull()
+    }
+  })
+
+  test('a shipped line, its last station approved, is accepted', () => {
+    const shipped = through(through(through(atBuild())))
+
+    expect(shipped.status.ship).toBe('approved')
+    expect(lineFrom(JSON.stringify(shipped))).toEqual(shipped)
+  })
+
+  test('every name startLine gives is accepted', () => {
+    const ideas = [
+      "Cook's To-Do, v2!",
+      'Café menu',
+      'İstanbul हिन्दी guide',
+      `${'b'.repeat(39)} cooks`,
+      '𝐀 𝐁',
+      '?!',
+    ]
+
+    for (const idea of ideas) {
+      const line = lineOf(startLine(idea))
+
+      expect(lineFrom(JSON.stringify(line))).toEqual(line)
+    }
+  })
+
+  test('a name that is not short kebab-case is refused', () => {
+    const names = [
+      'My App',
+      'My-app',
+      '../x',
+      'a/b',
+      '-a',
+      'a-',
+      'a--b',
+      'a'.repeat(41),
+    ]
+
+    for (const name of names) expect(lineFrom(textOf({ name }))).toBeNull()
   })
 })
 
@@ -267,6 +323,54 @@ describe('approvals', () => {
     expect(store.has(KEY)).toBe(false)
   })
 
+  test('a changed byte that is not UTF-8 changes the fingerprint', async () => {
+    const PNG = '/work/.factory/design/logo.png'
+    const files: Files = { [PNG]: new Uint8Array([0x89, 0x80]) }
+    const $ = engineOver(files)
+    const before = await fingerprint($, ROOT, 'design')
+
+    files[PNG] = new Uint8Array([0x89, 0x81])
+
+    expect(await fingerprint($, ROOT, 'design')).not.toBe(before)
+  })
+
+  // Encoding 4 MiB takes seconds, near the default limit on a slow machine.
+  const SLOW = { timeoutMs: 30_000 }
+
+  test('a file over one read is fingerprinted to its last byte', SLOW, async () => {
+    const BIG = '/work/.factory/design/big.bin'
+    const bytes = new Uint8Array(4 * 1024 * 1024 + 1)
+    const files: Files = { [BIG]: bytes }
+    const $ = engineOver(files)
+    const before = await fingerprint($, ROOT, 'design')
+
+    bytes[bytes.length - 1] = 1
+
+    expect(await fingerprint($, ROOT, 'design')).not.toBe(before)
+  })
+
+  test('two files cannot pass for one holding both', async () => {
+    const two = engineOver({
+      '/work/.factory/design/a': 'x',
+      '/work/.factory/design/b': 'y',
+    })
+    const one = engineOver({ '/work/.factory/design/a': 'x\0design/b\ny' })
+
+    expect(await fingerprint(one, ROOT, 'design')).not.toBe(
+      await fingerprint(two, ROOT, 'design'),
+    )
+  })
+
+  test('dropping from Design with no brief record leaves no record', async () => {
+    const store = new Map<string, unknown>()
+    const $ = engineOver(project(), store)
+    await recordApproval($, ROOT, 'design')
+
+    await dropApprovals($, ROOT, 'design')
+
+    expect(store.has(KEY)).toBe(false)
+  })
+
   test('ending a line removes it and its approvals, not its files', async () => {
     const { files, store, $ } = await approvedProject()
 
@@ -293,6 +397,7 @@ test(
             await $.fs.write('/w/d/a', 'one')
             const seen = [
               await $.fs.read('/w/d/a'),
+              await $.fs.read('/w/d/a', { as: 'bytes', offset: 1, length: 9 }),
               (await $.fs.list('/w')).map(entry => entry.kind),
               await $.fs.exists('/w/d'),
               (await $.fs.stat('/w/d/a')).kind,
@@ -312,7 +417,14 @@ test(
     const run = await $.command.run({ command: 'probe', args: '' } as never)
     const seen = JSON.parse((run as { text: string }).text) as unknown[]
 
-    expect(seen.slice(0, 5)).toEqual(['one', ['dir'], true, 'file', 'removed'])
-    expect(String(seen[5])).toMatch(/ failed: ENOENT$/)
+    expect(seen.slice(0, 6)).toEqual([
+      'one',
+      { base64: btoa('ne') },
+      ['dir'],
+      true,
+      'file',
+      'removed',
+    ])
+    expect(String(seen[6])).toMatch(/ failed: ENOENT$/)
   },
 )
