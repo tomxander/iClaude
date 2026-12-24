@@ -1,6 +1,6 @@
 # Factory mod: design
 
-Date: 2026-12-24. Status: awaiting approval.
+Date: 2026-12-24. Status: approved 2026-12-24.
 
 Lines marked **(decided)** are the owner's own words or choices. Lines marked
 **(call)** were filled in by the designer and are open to correction.
