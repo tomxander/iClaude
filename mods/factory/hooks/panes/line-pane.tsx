@@ -10,6 +10,7 @@ import type {
 
 import type { Line } from '../../types'
 import { screenNames } from '../docs/files'
+import { plain } from '../guide/unseen'
 import { withoutLine } from '../line/act'
 import type { Pressable } from '../line/act'
 import { readLine } from '../line/keep'
@@ -39,11 +40,6 @@ const MORE = '↓ More below'
 
 /** What Claude Code can draw everywhere: the elements every surface has. */
 type Kit = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Progress'>
-
-/** A file may be named anything: what would move the cursor or turn the text. */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g
-
-const plain = (text: string) => text.replace(UNSEEN, '\ufffd')
 
 /** Something the person must not miss: marked, and not by its colour alone. */
 function marked({ Box, Text }: Kit, text: RenderElement): RenderElement {
@@ -149,6 +145,8 @@ function pressableOf(what: Press, { kept, strays, pressed }: Shown): Pressable {
   switch (what) {
     case 'approve':
       return { do: 'approve', seen }
+    case 'again':
+      return { do: 'again', seen }
     case 'fix':
       return { do: 'fix', seen, problems: pressed?.answer?.problems ?? [] }
     case 'accept':
@@ -248,7 +246,7 @@ function inline(
     BUTTON_GAP,
   )
   const rowsIn = (text: string, sign?: boolean) =>
-    rowsOf(text, sign ? columns - 2 : columns)
+    rowsOf(plain(text), sign ? columns - 2 : columns)
   const room = {
     rows,
     head: 2 + rowsIn(content.heading, content.isTrouble),
@@ -353,6 +351,10 @@ export async function linePane(
     key: 'pressed',
   })
   const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
+  const { value: going } = await $.state.get({
+    plugin: 'factory',
+    key: 'going',
+  })
   const place = await placeOf($)
   const kept = await readLine($, place)
 
@@ -377,6 +379,7 @@ export async function linePane(
         : undefined,
     pressed,
     isRunning: turn?.isRunning === true,
+    going: going?.station === kept.line.station ? going : undefined,
   }
 
   switch (placement) {

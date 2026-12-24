@@ -1,6 +1,7 @@
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { Approvals, Line, Station, Status } from '../../types'
+import { forgetGoing } from './going'
 import { APPROVABLE, STATIONS, isApprovable } from './moves'
 import type { Approvable } from './moves'
 import { endedKey, lineFile, lineKey, statOf } from './place'
@@ -504,10 +505,12 @@ export async function dropAnswer($: EngineInterface): Promise<void> {
 
 /**
  * Puts the line where the panes read it; null once there is none. What a press
- * came to was of the line before, though both may look the same.
+ * came to and what Claude was asked were of the line before, though both may
+ * look the same.
  */
 async function showLine($: EngineInterface, line: Line | null): Promise<void> {
   await dropAnswer($).catch(() => undefined)
+  await forgetGoing($).catch(() => undefined)
   await $.state.set({ plugin: 'factory', key: 'line' }, line)
 }
 

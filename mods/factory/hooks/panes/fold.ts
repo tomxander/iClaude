@@ -1,19 +1,45 @@
+const sum = (all: number[]) => all.reduce((so, each) => so + each, 0)
+
+/** What stands on the character before it, or is not drawn at all. */
+const NO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}]$/u
+
+/** East Asian wide and fullwidth characters, and what is drawn as a picture. */
+const WIDE =
+  /^[\u1100-\u115f\u2329\u232a\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{16fe0}-\u{18dff}\u{1aff0}-\u{1b2ff}\u{1f200}-\u{1f2ff}\u{20000}-\u{3fffd}\p{Emoji_Presentation}]$/u
+
+/** The columns a terminal gives a character. */
+const columnsOf = (character: string) =>
+  NO_WIDTH.test(character) ? 0 : WIDE.test(character) ? 2 : 1
+
 /** The rows a text takes, its words broken over lines of `columns`. */
 export function rowsOf(text: string, columns: number): number {
   const width = Math.max(1, columns)
   let rows = 1
   let used = 0
 
-  for (const { length } of text.split(' ')) {
+  for (const word of text.split(' ')) {
+    const each = [...word].map(columnsOf)
+    const length = sum(each)
+
     if (used > 0 && used + 1 + length <= width) {
       used += 1 + length
       continue
     }
 
-    if (used > 0) rows++
+    if (used > 0) {
+      rows++
+      used = 0
+    }
+
     // A word longer than a line goes on over the next.
-    rows += Math.ceil(Math.max(1, length) / width) - 1
-    used = length % width || Math.min(length, width)
+    for (const columnsTaken of each) {
+      if (used > 0 && used + columnsTaken > width) {
+        rows++
+        used = 0
+      }
+
+      used += columnsTaken
+    }
   }
 
   return rows
@@ -45,8 +71,6 @@ type Fold = {
   isCut: boolean // the first of them is cut to one row, and whole below
   left: number // rows that nothing takes
 }
-
-const sum = (rows: number[]) => rows.reduce((all, each) => all + each, 0)
 
 /**
  * What to draw above the fold of a pane with few rows, the last of which then

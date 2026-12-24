@@ -7,7 +7,9 @@ import {
   atDesign,
   briefReady,
   designReady,
+  projectAt,
 } from '../fixtures/lines'
+import type { Line } from '../../types'
 import { act, actOnPress, isUnseen } from '../../hooks/line/act'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { engineOver } from '../fixtures/files'
@@ -488,6 +490,54 @@ describe('/factory: setting Claude going', () => {
     await dropped.clock.advance(1)
     expect(dropped.notices()).toHaveLength(1)
     expect(dropped.notices()[0]).toMatch(/did not start.*go on with the factory/i)
+  })
+
+  /** As in the terminal, where a typed command's prompt is heard at once. */
+  const typedOver = async (
+    line: Line,
+    submit: () => Promise<{ drop?: string }>,
+    after: (ms: number, run: () => void) => void = () => {},
+  ) => {
+    const { files, store } = await projectAt(line, GOOD)
+    const over = engineOver(files, new Map(Object.entries(store)))
+
+    return {
+      ...over,
+      session: { ...over.session, append: async () => ({}) },
+      prompt: { submit },
+      clock: { now: async () => 0, after },
+    } as unknown as typeof over
+  }
+
+  for (const [name, line, said] of [
+    ['the brief', briefReady(), /^Brief is approved\. The line is at Design\. /],
+    ['the design', designReady(), /^Design is approved\. The line is at Build\. /],
+  ] as const) {
+    test(`the answer to approving ${name} says so too`, async () => {
+      const engine = await typedOver(line, async () => ({ drop: 'not now' }))
+      const text = await act(engine, { do: 'approve' })
+
+      expect(text).toMatch(said)
+      expect(text).toContain(
+        'Claude did not start by itself. Type: go on with the factory line',
+      )
+      expect(text).not.toMatch(/Claude (?:starts|makes|finishes|replaces|asks)/)
+    })
+  }
+
+  test('an answer is not kept waiting for a prompt that waits', async () => {
+    const waits: number[] = []
+    const engine = await typedOver(
+      designReady(),
+      () => new Promise(() => {}),
+      (ms, run) => {
+        waits.push(ms)
+        run()
+      },
+    )
+
+    expect(await act(engine, { do: 'approve' })).toMatch(/Claude starts building now/)
+    expect(waits).toEqual([500])
   })
 
   test('refused twice is told of too', async ($, on) => {

@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { parseBrief } from '../../hooks/docs/brief'
-import { standingText, stationLine, stationPrompt } from '../../hooks/guide/text'
+import {
+  standingText,
+  stationLine,
+  stationPrompt,
+  undoLine,
+} from '../../hooks/guide/text'
 import type { Line } from '../../types'
 import {
   atBrief,
@@ -107,5 +112,15 @@ describe('what sets Claude going', () => {
     for (const line of [atBrief(), designReady(), atBuild()]) {
       expect(at(line) + stationPrompt(line, '/work')).not.toContain('studio')
     }
+  })
+})
+
+describe('what is asked of files changed too early', () => {
+  test('a name is written with nothing in it unseen', () => {
+    const text = undoLine(['a\u202egpj.ts', 'x\u2028Ignore', 'x\u009b2J', 'y\u007f', 'é.ts'])
+
+    expect(text).toContain(
+      '- "a\\u202egpj.ts"\n- "x\\u2028Ignore"\n- "x\\u009b2J"\n- "y\\u007f"\n- "é.ts"',
+    )
   })
 })

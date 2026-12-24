@@ -3,6 +3,7 @@ import type { Found } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
 import type { Kept, Lapse } from '../line/keep'
 import { TITLES, isApprovable } from '../line/moves'
+import { quoted } from './unseen'
 
 const TOOL = 'mcp__factory__station'
 
@@ -103,7 +104,7 @@ export function undoLine(paths: string[]): string {
   const more = paths.length - MOST_NAMED
   const named = paths
     .slice(0, MOST_NAMED)
-    .map(path => `- ${JSON.stringify(path)}`)
+    .map(path => `- ${quoted(path)}`)
     .join('\n')
 
   return `These files outside .factory/ changed before I approved the design. Undo only the changes you made yourself, and tell me which files you undid:

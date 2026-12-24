@@ -25,8 +25,8 @@ export async function atTable(
     isHeld?: () => boolean
     /** Whether a row the factory adds to the conversation is refused. */
     refusesNotes?: boolean
-    /** Whether another hook drops the factory's prompts. */
-    drops?: boolean
+    /** Whether the factory's prompts are dropped, by a hook or by Escape. */
+    drops?: boolean | (() => boolean | Promise<boolean>)
   } = {},
 ) {
   const good = line
@@ -63,10 +63,14 @@ export async function atTable(
           .join(''),
       )
 
-  on('prompt.submit', (_$, e) => {
+  on('prompt.submit', async (_$, e) => {
     if (world.isHeld?.()) throw new Error('it would wait on the turn')
 
-    if (world.drops) return { drop: 'not now' }
+    const { drops } = world
+
+    if (typeof drops === 'function' ? await drops() : drops) {
+      return { drop: 'not now' }
+    }
 
     prompts.push(e.text)
     return { text: e.text, context: e.context }

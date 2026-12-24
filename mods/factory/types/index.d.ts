@@ -70,11 +70,23 @@ export type Outcome = {
  */
 export type Pressed = {
   working?: {
-    action: 'approve' | 'accept' | 'fix' | 'undo'
+    action: 'approve' | 'accept' | 'fix' | 'undo' | 'again'
     station: Station
     by: string
   }
   answer?: Omit<Outcome, 'short'> & { mark: string; turn: number }
+}
+/**
+ * What Claude was last asked by an act of the person's: to go on at the
+ * station, or by a button. `asked` until a turn begins, and `missed` where
+ * none did; `typed` is what the person can type then.
+ */
+export type Going = {
+  id: string
+  what: 'station' | 'fix' | 'undo'
+  station: Station
+  typed: string
+  is: 'asked' | 'begun' | 'missed'
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
@@ -192,7 +204,10 @@ declare module 'claude-code' {
       // What the last check of a design's contrast could not look at, of the
       // version named; null where it saw all.
       unchecked: { text: string; systemVersion: number } | null
+      // When files were last accepted by a button, which Approve then replaces.
+      accepted: number
       pressed: Pressed
+      going: Going | null // of the line as it is
       // Claude's turns in the main conversation: those begun, and whether one
       // is running.
       turn: { count: number; isRunning: boolean }

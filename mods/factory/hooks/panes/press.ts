@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Pressed, Station, Strays } from '../../types'
+import type { Line, Outcome, Pressed, Station, Strays } from '../../types'
 import { actOnPress, straysTold } from '../line/act'
-import type { Pressable, Sent } from '../line/act'
+import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
+import { lookForBegun, noteBegun } from '../line/going'
 import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
-import { PRESSED_TOO_SOON, tooSoonFor } from '../line/readied'
+import { noteAccepted, pressedTooSoon } from '../line/readied'
 
 const PRESSED = { plugin: 'factory', key: 'pressed' } as const
 const TURN = { plugin: 'factory', key: 'turn' } as const
@@ -55,7 +56,10 @@ async function straysNow($: EngineInterface): Promise<Strays> {
   return value ?? { paths: [], isWatchOff: false }
 }
 
-async function carryOut($: EngineInterface, action: Pressable): Promise<Sent> {
+async function carryOut(
+  $: EngineInterface,
+  action: Pressable,
+): Promise<Outcome & { ms?: number }> {
   // A press says nothing of who made it, and only the person has a surface to
   // press on, except in a session Claude itself drives.
   if (await isChildSession($)) {
@@ -65,11 +69,15 @@ async function carryOut($: EngineInterface, action: Pressable): Promise<Sent> {
   }
 
   // The button of what comes next may be drawn under a second click.
-  if (action.do === 'approve' && (await tooSoonFor($)) > 0) {
-    return { is: 'soon', text: PRESSED_TOO_SOON }
-  }
+  const soon = action.do === 'approve' ? await pressedTooSoon($) : undefined
 
-  return actOnPress($, action)
+  if (soon) return { is: 'soon', ...soon }
+
+  const outcome = await actOnPress($, action)
+
+  if (action.do === 'accept' && outcome.is === 'done') await noteAccepted($)
+
+  return outcome
 }
 
 /** Takes back an answer that is no longer true, once `ms` have gone by. */
@@ -96,7 +104,7 @@ export async function press(
 
   try {
     const { value: turn } = await $.state.get(TURN)
-    const { is, text, short, problems, isGoing } = await carryOut($, action)
+    const { is, text, short, problems, ms } = await carryOut($, action)
     const line = await lineNow($)
     // Those are shown by themselves, for as long as they are there.
     const isShown = straysTold(await straysNow($)) === text
@@ -115,11 +123,7 @@ export async function press(
         : {},
     )
 
-    if (is === 'soon') dropAfter($, Math.max(1, await tooSoonFor($)), version)
-
-    void isGoing
-      ?.then(isStarted => (isStarted ? undefined : dropAnswer($)))
-      .catch(() => undefined)
+    if (ms !== undefined) dropAfter($, ms, version)
   } catch (error) {
     await $.state.set(PRESSED, {}).catch(() => undefined)
     throw error
@@ -131,6 +135,7 @@ export async function noteTurnStart($: EngineInterface): Promise<void> {
   const { value } = await $.state.get(TURN)
 
   await $.state.set(TURN, { count: (value?.count ?? 0) + 1, isRunning: true })
+  await noteBegun($)
 }
 
 /**
@@ -143,6 +148,7 @@ export async function noteTurnOver($: EngineInterface): Promise<void> {
   const count = turn?.count ?? 0
 
   await $.state.set(TURN, { count, isRunning: false })
+  await lookForBegun($)
 
   const { value } = await $.state.get(PRESSED)
 

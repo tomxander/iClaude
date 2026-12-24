@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Outcome, Place, Station, Strays } from '../../types'
+import type { Going, Line, Outcome, Place, Station, Strays } from '../../types'
 import {
   checkStation,
   noteUnchecked,
@@ -15,6 +15,7 @@ import {
   stationPrompt,
   undoLine,
 } from '../guide/text'
+import { forgetGoing, noteAsked, noteMissed } from './going'
 import {
   dropApprovals,
   endLine,
@@ -52,6 +53,7 @@ export type Pressable =
   | { do: 'accept'; seen: string[] }
   | { do: 'fix'; seen: Seen; problems: string[] }
   | { do: 'undo'; seen: string[] }
+  | { do: 'again'; seen: Seen }
 
 /** Tries at a move that others keep getting ahead of. */
 const MOST_TRIES = 5
@@ -59,6 +61,12 @@ const MOST_TRIES = 5
 const EXAMPLE = '/factory a tip calculator for groups of friends'
 
 const NO_LINE = `There is no factory line in this project. Start one with your app idea, like this: ${EXAMPLE}`
+
+/** What the person can type for Claude to go on at the station. */
+export const GO_ON = 'go on with the factory line'
+
+/** How long the answer to a command waits to hear that its prompt is refused. */
+const HEARS_WITHIN_MS = 500
 
 const notStarted = (typed: string) =>
   `Claude did not start by itself. Type: ${typed}`
@@ -159,19 +167,24 @@ type Prompt = {
   note: string // for Claude, and not seen typed
   alone: string // sent in place of `text` where the note is not taken
   consent: string // the person's act
-  typed: string // what they can type where Claude does not start
+  station: Station
+  asked: Pick<Going, 'what' | 'typed'>
 }
+
+const BY_BUTTON = "The person's press of a button in the factory pane"
 
 /**
  * Sends a prompt that answers what the person just did, with a note to Claude
  * that they do not see typed. `isGoing` is not to be waited for before the act
  * is answered: in the Claude app a prompt sent while a command is answered is
- * refused, so it is sent again after. Where Claude does not start, they are told.
+ * refused, so it is sent again after. Where Claude does not start, they are
+ * told, and the pane says so. `isRefused` is what became of the first try.
  */
 async function send(
   $: EngineInterface,
-  { text, note, alone, consent, typed }: Prompt,
-): Promise<{ isGoing: Promise<boolean> }> {
+  { text, note, alone, consent, station, asked }: Prompt,
+): Promise<{ isGoing: Promise<boolean>; isRefused: Promise<boolean> }> {
+  const id = await noteAsked($, station, asked)
   const isNoted = await $.session
     .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
     .then(
@@ -181,10 +194,8 @@ async function send(
   const sent = isNoted ? text : alone
   const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
-  const isGoing = $.prompt
-    .submit({ text: sent, consent })
-    .then(isSent)
-    .catch(
+  const first = $.prompt.submit({ text: sent, consent }).then(isSent)
+  const isGoing = first.catch(
       () =>
         new Promise<boolean>(resolve => {
           $.clock.after(1, () => {
@@ -201,26 +212,34 @@ async function send(
     .then(async isStarted => {
       if (isStarted) return
 
-      const content = [{ type: 'text' as const, text: notStarted(typed) }]
+      const content = [{ type: 'text' as const, text: notStarted(asked.typed) }]
 
+      await noteMissed($, id)
       await $.session.append({ message: { type: 'system', content } })
     })
     .catch(() => undefined)
 
-  return { isGoing }
+  return {
+    isGoing,
+    isRefused: first.then(
+      isTaken => !isTaken,
+      () => false,
+    ),
+  }
 }
 
 /**
  * Has Claude go on at the station. The instructions are a note, and the person
  * sees one short prompt; where the note is not taken, the prompt carries it
- * all. Answers what was there of a design, as Claude was told.
+ * all. Answers what was there of a design, as Claude was told; and for a
+ * command, what to say where the prompt is refused at once.
  */
 async function setGoing(
   $: EngineInterface,
   line: Line,
   home: string,
-  act: string,
-): Promise<Found | undefined> {
+  act: { typed: string } | 'pressed',
+): Promise<{ found?: Found; missed?: string }> {
   const found =
     line.station === 'design'
       ? await readDesign($, home).then(
@@ -230,15 +249,24 @@ async function setGoing(
       : undefined
   const note = stationPrompt(line, home, found)
 
-  await send($, {
+  const { isRefused } = await send($, {
     text: stationLine(line),
     note,
     alone: note,
-    consent: `The person's own /factory ${act}`,
-    typed: 'go on with the factory line',
+    consent:
+      act === 'pressed' ? BY_BUTTON : `The person's own /factory ${act.typed}`,
+    station: line.station,
+    asked: { what: 'station', typed: GO_ON },
   })
+  // A button's waits for the turn to end, and the pane tells what became of it.
+  const isMissed =
+    act !== 'pressed' &&
+    (await new Promise<boolean>(resolve => {
+      void isRefused.then(resolve)
+      $.clock.after(HEARS_WITHIN_MS, () => resolve(false))
+    }))
 
-  return found
+  return { found, ...(isMissed && { missed: `${notStarted(GO_ON)}.` }) }
 }
 
 /** What to type, where the person's idea begins as a command does. */
@@ -278,9 +306,9 @@ async function start(
     if (await writeLine($, place.home, line, kept.version)) {
       await resetBaseline($, place).catch(() => undefined)
       await forgetCritique($).catch(() => undefined)
-      await setGoing($, line, place.home, 'start')
+      const { missed } = await setGoing($, line, place.home, { typed: 'start' })
 
-      return `The factory line "${line.name}" has started, at Brief. Claude may ask you a few questions, then writes .factory/brief.md for you to approve. App code waits until you have approved the brief and then the design. Type /factory to see where it is.`
+      return `The factory line "${line.name}" has started, at Brief. ${missed ?? 'Claude may ask you a few questions, then writes .factory/brief.md for you to approve.'} App code waits until you have approved the brief and then the design. Type /factory to see where it is.`
     }
   }
 
@@ -416,19 +444,24 @@ async function approve(
     }
   }
 
-  const found = await setGoing($, moved.line, home, 'approve')
+  const { found, missed } = await setGoing(
+    $,
+    moved.line,
+    home,
+    seen ? 'pressed' : { typed: 'approve' },
+  )
 
   if (station === 'design') {
     return {
       is: 'done',
-      text: `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${notes}`,
+      text: `Design is approved. The line is at Build${missed ? `. ${missed}` : ', and Claude starts building now.'} The design files are frozen; /factory back design reopens them.${notes}`,
       short: 'Design approved. Claude starts building.',
     }
   }
 
   return {
     is: 'done',
-    text: `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${notes}`,
+    text: `Brief is approved. The line is at Design. ${missed ?? DESIGN_BEGINS[found ?? 'nothing']}${notes}`,
     short: 'Brief approved. Claude starts on the design.',
   }
 }
@@ -446,9 +479,11 @@ async function back(
     kept.line.station === to &&
     kept.line.status[to] === 'working'
   ) {
-    await setGoing($, kept.line, place.home, `back ${to}`)
+    const { missed } = await setGoing($, kept.line, place.home, {
+      typed: `back ${to}`,
+    })
 
-    return `${TITLES[to]} goes on from where it was, with its files as they are.`
+    return missed ?? `${TITLES[to]} goes on from where it was, with its files as they are.`
   }
 
   const moved = await moveLine($, place, withoutLine, async line => {
@@ -473,11 +508,14 @@ async function back(
   }
   if (line.station === 'brief') await forgetCritique($).catch(() => undefined)
 
-  await setGoing($, line, place.home, `back ${line.station}`)
-
-  return isApprovable(line.station)
+  const { missed } = await setGoing($, line, place.home, {
+    typed: `back ${line.station}`,
+  })
+  const isBack = isApprovable(line.station)
     ? `The line is back at ${title}, with its files as they were. App code waits until you approve ${line.station === 'brief' ? 'the brief and then the design' : 'the design'}.`
     : `The line is back at ${title}.`
+
+  return missed ? `${isBack} ${missed}` : isBack
 }
 
 /** Keeps the files that changed; of a button, only those it was drawn with. */
@@ -511,6 +549,8 @@ async function accept(
   }
 
   await resetBaseline($, place)
+  // They are kept now, so nobody is to undo them.
+  await forgetGoing($, 'undo').catch(() => undefined)
 
   return {
     is: 'done',
@@ -525,7 +565,7 @@ async function fix(
   place: Place,
   seen: Seen,
   problems: string[],
-): Promise<Sent> {
+): Promise<Outcome> {
   const kept = await readLine($, place)
 
   if (kept.kind !== 'line') return refused(withoutLine(kept))
@@ -539,7 +579,9 @@ async function fix(
   return sendFor($, place, kept, {
     is: 'fixing',
     text: `${cantYet(`The ${station}`)}. Fix this:\n${numbered(problems)}`,
-    typed: `fix the ${station}`,
+    // To be shown again where Claude does not start.
+    problems,
+    asked: { what: 'fix', typed: `fix the ${station}` },
   })
 }
 
@@ -548,7 +590,7 @@ async function undo(
   $: EngineInterface,
   place: Place,
   seen: string[],
-): Promise<Sent> {
+): Promise<Outcome> {
   const kept = await readLine($, place)
 
   if (kept.kind !== 'line') return refused(withoutLine(kept))
@@ -564,43 +606,54 @@ async function undo(
   return sendFor($, place, kept, {
     is: 'undoing',
     text: undoLine(strays.paths),
-    typed: 'undo your changes outside .factory/',
+    asked: { what: 'undo', typed: 'undo your changes outside .factory/' },
   })
 }
 
-/** What a button came to; `isGoing` where Claude was asked, once it is known. */
-export type Sent = Outcome & { isGoing?: Promise<boolean> }
+/** Asks Claude once more to go on, where it was asked and did not start. */
+async function again(
+  $: EngineInterface,
+  { home }: Place,
+  kept: Kept & { kind: 'line' },
+): Promise<Outcome> {
+  const { value } = await $.state.get({ plugin: 'factory', key: 'going' })
+
+  // A second press comes when Claude has been asked already.
+  if (value?.is === 'missed') await setGoing($, kept.line, home, 'pressed')
+
+  return { is: 'done', text: 'Claude goes on from here.' }
+}
 
 /** Sends what a button asks of Claude, with where the line is beside it. */
 async function sendFor(
   $: EngineInterface,
   { home }: Place,
-  kept: Kept,
-  { typed, ...outcome }: Outcome & { typed: string },
-): Promise<Sent> {
+  kept: Kept & { kind: 'line' },
+  { asked, ...outcome }: Outcome & Pick<Prompt, 'asked'>,
+): Promise<Outcome> {
   const { text } = outcome
   const where = standingText(kept, home) ?? ''
   const { isGoing } = await send($, {
     text,
     note: where,
     alone: `${where}\n\n${text}`,
-    consent: "The person's press of a button in the factory pane",
-    typed,
+    consent: BY_BUTTON,
+    station: kept.line.station,
+    asked,
   })
 
-  return {
-    ...outcome,
-    // What to do is not lost with the prompt: they may type it.
-    isGoing: isGoing.then(async isStarted => {
-      if (!isStarted) {
-        await $.session.append({
-          message: { type: 'user', content: [{ type: 'text', text }] },
-        })
-      }
+  // What to do is not lost with the prompt: they may type it.
+  void isGoing
+    .then(async isStarted => {
+      if (isStarted) return
 
-      return isStarted
-    }),
-  }
+      await $.session.append({
+        message: { type: 'user', content: [{ type: 'text', text }] },
+      })
+    })
+    .catch(() => undefined)
+
+  return outcome
 }
 
 /** What a single word that is no command is answered with. */
@@ -667,7 +720,7 @@ export async function act(
 export async function actOnPress(
   $: EngineInterface,
   action: Pressable,
-): Promise<Sent> {
+): Promise<Outcome> {
   try {
     const place = await placeOf($)
 
@@ -680,6 +733,14 @@ export async function actOnPress(
         return await fix($, place, action.seen, action.problems)
       case 'undo':
         return await undo($, place, action.seen)
+      case 'again': {
+        const kept = await readLine($, place)
+
+        if (kept.kind !== 'line') return refused(withoutLine(kept))
+        if (isUnseen(kept.line, action.seen)) return refused(movedOn(kept.line))
+
+        return await again($, place, kept)
+      }
     }
   } catch {
     return refused(FAILED)

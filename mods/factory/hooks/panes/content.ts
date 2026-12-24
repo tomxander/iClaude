@@ -1,6 +1,7 @@
-import type { Line, Outcome, Pressed, Station, Strays } from '../../types'
+import type { Going, Line, Outcome, Pressed, Station, Strays } from '../../types'
 import { HOW_TO_LOOK } from '../guide/text'
 import {
+  GO_ON,
   cantYet,
   countOf,
   howToGoOn,
@@ -20,6 +21,7 @@ export type Shown = {
   unchecked: string | undefined
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
+  going: Going | undefined // what Claude was last asked here
 }
 
 /** One text of the pane. */
@@ -38,7 +40,7 @@ export type Row = {
   has?: string
 }
 
-export type Press = 'fix' | 'approve' | 'accept' | 'undo'
+export type Press = 'fix' | 'approve' | 'accept' | 'undo' | 'again'
 
 /** All that the pane says of a line, however much room there is. */
 export type Content = {
@@ -48,6 +50,8 @@ export type Content = {
   buttons: { press: Press; label: string; isMain?: true }[] // in order
   hint?: string // the command, for where no button can be pressed
 }
+
+const NOT_STARTED = 'Claude did not start'
 
 /** Names and reasons shown before the rest are only counted. */
 const MOST_SHOWN = 12
@@ -99,12 +103,27 @@ const strayItems = (paths: string[]): Item[] => [
 
 /** Where the line is and what the person can do now, the first thing first. */
 export function contentOf(shown: Shown, isShort: boolean): Content {
-  const { kept, strays, unchecked, isRunning } = shown
+  const { kept, strays, unchecked, isRunning, going } = shown
   const { line, lapse } = kept
   const { station } = line
   const answer = answerIn(shown)
   const said: Item[][] = answer?.is === 'done' ? [[{ text: answer.text }]] : []
   const plain = { isTrouble: false, buttons: [] }
+  const missed = going?.is === 'missed' ? going.what : undefined
+  const missedItem: Item[] =
+    going && missed
+      ? [{ text: `${NOT_STARTED}. Type: ${going.typed}`, isWarning: true }]
+      : []
+
+  if (missed === 'station' && !isReady(shown) && !isHeldBack(shown)) {
+    return {
+      heading: NOT_STARTED,
+      isTrouble: true,
+      body: [],
+      buttons: [{ press: 'again', label: 'Have Claude go on', isMain: true }],
+      hint: `Or type: ${GO_ON}`,
+    }
+  }
 
   if (!isApprovable(station)) {
     return {
@@ -112,9 +131,11 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
       heading:
         station !== 'build'
           ? `The line is at ${TITLES[station]}`
-          : isRunning
-            ? 'Claude is building the app'
-            : 'The design is approved. The app is being built.',
+          : going?.is === 'asked'
+            ? 'The design is approved. The app is next.'
+            : isRunning
+              ? 'Claude is building the app'
+              : 'The design is approved. The app is being built.',
       body: [...said, [{ text: TO_REOPEN }]],
     }
   }
@@ -122,7 +143,7 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
   const goOn = howToGoOn(station).map(text => ({ text }))
 
   if (isHeldBack(shown)) {
-    const isUndoing = answer?.is === 'undoing'
+    const isUndoing = answer?.is === 'undoing' && missed !== 'undo'
 
     return {
       heading: isUndoing
@@ -130,6 +151,7 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
         : 'App files changed too early',
       isTrouble: !isUndoing,
       body: [
+        ...(missed === undefined || missed === 'fix' ? [] : [missedItem]),
         strayItems(strays.paths),
         ...(answer?.is === 'refused'
           ? [[{ text: answer.text, isWarning: true as const }]]
@@ -168,7 +190,8 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
     ...(unchecked === undefined ? [] : [[{ text: unchecked, isWarning: true as const }]]),
   ]
 
-  switch (answer?.is) {
+  // The reasons stand again where Claude did not start on them.
+  switch (answer?.is === 'fixing' && missed === 'fix' ? 'unfit' : answer?.is) {
     case 'fixing':
       return {
         ...plain,
@@ -180,8 +203,9 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
         heading: cantYet(`The ${station}`),
         isTrouble: true,
         body: [
+          ...(missed === 'fix' ? [missedItem] : []),
           some(
-            (answer.problems ?? []).map((problem, at) => ({
+            (answer?.problems ?? []).map((problem, at) => ({
               text: `${at + 1}. ${problem}`,
             })),
             'to fix',
@@ -198,7 +222,7 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
       return {
         heading: `The ${station} is not approved yet`,
         isTrouble: true,
-        body: [[{ text: answer.text }], ...notes],
+        body: [[{ text: answer!.text }], ...notes],
         buttons: [approve],
       }
   }
@@ -226,11 +250,17 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
   }
 }
 
-/** The command that does what the first button does; none where Claude is to. */
+/** What to type for what the first button does; none where Claude is to fix. */
 export function commandFor({ buttons: [first] }: Content): string | undefined {
-  return first?.press === 'approve' || first?.press === 'accept'
-    ? `/factory ${first.press}`
-    : undefined
+  switch (first?.press) {
+    case 'approve':
+    case 'accept':
+      return `/factory ${first.press}`
+    case 'again':
+      return `Type: ${GO_ON}`
+    default:
+      return undefined
+  }
 }
 
 /** What the pane says while a press is carried out, of what was pressed. */
@@ -240,6 +270,7 @@ export function workingOn({ working }: Pressed): string {
       return 'Keeping these files…'
     case 'fix':
     case 'undo':
+    case 'again':
       return 'Asking Claude…'
     default:
       // Its screens are looked at in a browser.

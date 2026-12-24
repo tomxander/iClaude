@@ -11,6 +11,17 @@ describe('the pane in few rows', () => {
     expect(rowsOf('ten-of-it. and', 10)).toBe(2)
   })
 
+  test('a wide character takes two columns, a mark on another none', () => {
+    expect(rowsOf('日本語'.repeat(20), 40)).toBe(3)
+    // One column is left over in each row.
+    expect(rowsOf('日本語'.repeat(20), 41)).toBe(3)
+    expect(rowsOf('日本語'.repeat(20), 39)).toBe(4)
+    expect(rowsOf('ＡＢＣ 한국어', 13)).toBe(1)
+    expect(rowsOf('ＡＢＣ 한국어', 12)).toBe(2)
+    expect(rowsOf('e\u0301e\u0301e\u0301', 3)).toBe(1)
+    expect(rowsOf('🍲🍲', 3)).toBe(2)
+  })
+
   test('buttons go in the first row while they fit, and one always', () => {
     expect(inFirstRow([22, 26], 50, 2)).toBe(2)
     expect(inFirstRow([22, 26], 49, 2)).toBe(1)

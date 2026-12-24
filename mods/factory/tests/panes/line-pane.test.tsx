@@ -783,6 +783,199 @@ describe('the line pane: having Claude do it', () => {
   })
 })
 
+describe('the line pane: Claude did not start', () => {
+  const GO_ON = 'go on with the factory line'
+
+  for (const [name, line, next] of [
+    ['design', briefReady(), 'Go on with the design.'],
+    ['app', designReady(), 'Go on with the app.'],
+  ] as const) {
+    test(`on the ${name}: the pane says so, and a button asks again`, async ($, on) => {
+      const world = { drops: true }
+      const { prompts, clock } = await atTable(on, line, world)
+      const ui = await mounted($)
+
+      await ui.press({ key: 'approve' })
+      await clock.settle()
+
+      const text = await read(ui)
+
+      expect(text).toMatch(/!\s+Claude did not start/)
+      expect(text).toContain(`Or type: ${GO_ON}`)
+      expect(text).not.toMatch(/Claude starts|being built|has stopped/)
+      expect((await ui.findAll({ type: 'Button' })).map(each => each.text)).toEqual([
+        'Have Claude go on',
+      ])
+
+      world.drops = false
+      await Promise.allSettled([ui.press({ key: 'again' }), ui.press({ key: 'again' })])
+      await clock.settle()
+      expect(prompts).toEqual([next])
+      expect(await read(ui)).not.toContain('did not start')
+      expect(await has(ui, 'again')).toBe(false)
+    })
+  }
+
+  test('a prompt cancelled in the queue is told of then, not before', async ($, on) => {
+    let cancel = () => {}
+    const cancelled = new Promise<boolean>(resolve => {
+      cancel = () => resolve(true)
+    })
+    const { clock } = await atTable(on, designReady(), { drops: () => cancelled })
+    const ui = await mounted($)
+
+    await startTurn($)
+    await ui.press({ key: 'approve' })
+    expect(await read(ui)).toContain('Design approved. Claude starts building.')
+    // What runs is another turn.
+    expect(await read(ui)).not.toMatch(/Claude is building|being built/)
+
+    cancel()
+    await endTurn($)
+    await until(clock, async () => (await read(ui)).includes('did not start'))
+    expect(await read(ui)).toMatch(/!\s+Claude did not start/)
+    expect(await read(ui)).not.toMatch(/Claude starts|being built/)
+  })
+
+  test('so is one of a typed command, taken into the queue and never run', async ($, on) => {
+    const { clock } = await atTable(on, designReady())
+    const ui = await mounted($)
+
+    await startTurn($)
+    await factory($, 'approve')
+    await endTurn($)
+    expect(await read(ui)).not.toContain('did not start')
+    await clock.advance(1000)
+    expect(await read(ui)).toMatch(/!\s+Claude did not start/)
+  })
+
+  test('one that runs right after the turn is not', async ($, on) => {
+    const { clock } = await atTable(on, designReady())
+    const ui = await mounted($)
+
+    await startTurn($)
+    await factory($, 'approve')
+    await endTurn($)
+    await startTurn($)
+    await clock.advance(1000)
+    expect(await read(ui)).toContain('Claude is building the app')
+    await endTurn($)
+    await clock.advance(1000)
+    expect(await read(ui)).toContain('The app is being built.')
+  })
+
+  test('it is over once a turn starts, and with the line', async ($, on) => {
+    await atTable(on, designReady(), { drops: true })
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+    expect(await read(ui)).toContain('Claude did not start')
+    await startTurn($)
+    expect(await read(ui)).toContain('Claude is building the app')
+    await endTurn($)
+
+    await factory($, 'end')
+    expect(await read(ui)).not.toContain('did not start')
+  })
+
+  test('the button asks nothing once the line has moved on', async ($, on) => {
+    const world = { drops: true }
+    const { kept, prompts } = await atTable(on, designReady(), world)
+    const ui = await mounted($)
+    await ui.press({ key: 'approve' })
+    world.drops = false
+    kept.set('line:/work', JSON.stringify(atDesign()))
+
+    await ui.press({ key: 'again' })
+    expect(prompts).toEqual([])
+  })
+
+  test('to fix: the reasons and their button stay', async ($, on) => {
+    const world = { drops: true }
+    const { files, clock, prompts } = await atTable(on, designReady(), world)
+    files['/work/.factory/design/flows.md'] = ''
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+    await ui.press({ key: 'fix' })
+    await clock.settle()
+
+    expect(await read(ui)).toMatch(
+      /The design can’t be approved yet\s+!\s+Claude did not start\. Type: fix the design\s+1\. .*flows\.md/,
+    )
+    world.drops = false
+    await ui.press({ key: 'fix' })
+    expect(prompts[0]).toContain('flows.md')
+    expect(await read(ui)).toContain('Claude is fixing the design')
+    expect(await read(ui)).not.toContain('did not start')
+  })
+
+  test('to undo: the files and their buttons stay, till they are accepted', async ($, on) => {
+    const { files, clock } = await atTable(on, designReady(), { drops: true })
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+
+    await ui.press({ key: 'undo' })
+    await clock.settle()
+    expect(await read(ui)).toMatch(
+      /App files changed too early\s+!\s+Claude did not start\. Type: undo your changes outside \.factory\//,
+    )
+    expect(await has(ui, 'undo')).toBe(true)
+
+    await ui.press({ key: 'accept' })
+    files['/work/b.ts'] = 'x'
+    await factory($, 'status')
+    expect(await read(ui)).toContain('b.ts')
+    expect(await read(ui)).not.toContain('did not start')
+  })
+
+  test('the widget says what to type', async ($, on) => {
+    const { clock } = await atTable(on, designReady(), { drops: true })
+    await factory($, 'approve')
+    // Sent again once the command is answered.
+    await clock.advance(1)
+    const ui = await mounted($, 'desktop', { placement: 'widget' })
+
+    expect(await read(ui)).toContain('Claude did not start')
+    expect(await read(ui)).toContain(`Type: ${GO_ON}`)
+  })
+})
+
+describe('the line pane: Approve where Accept was', () => {
+  test('a second press right after Accept approves nothing', async ($, on) => {
+    const { files, line, clock } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+
+    await ui.press({ key: 'accept' })
+    await ui.press({ key: 'approve' })
+    expect(line()?.station).toBe('design')
+    expect(await read(ui)).toContain(
+      'You accepted files just now. Have a look first, then press Approve again.',
+    )
+
+    await clock.advance(3000)
+    expect(await read(ui)).toContain('The design is ready for you')
+    await ui.press({ key: 'approve' })
+    expect(line()?.station).toBe('build')
+  })
+
+  test('typed, the two follow each other as they are sent', async ($, on) => {
+    const { files, line } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+
+    await factory($, 'accept')
+    await factory($, 'approve', { kind: 'bridge' })
+    expect(line()?.station).toBe('build')
+  })
+})
+
 describe('the line pane: at Build', () => {
   test('Claude is building only while a turn runs', async ($, on) => {
     await atTable(on, atBuild())
@@ -883,6 +1076,38 @@ describe('the line pane: in little room above the prompt', () => {
     // A count that has no room is no reason to scroll.
     expect(text).not.toContain('↓')
     expect(text).not.toContain('3 screens')
+  })
+
+  test('a reason in wide characters stands whole only where its rows fit', async ($, on) => {
+    const { files } = await atTable(on, designReady())
+    files['/work/.factory/design/flows.md'] = `## ${'日本語'.repeat(28)}\nnothing\n`
+    const first = await inline($, 38, 12)
+    await first.press({ key: 'approve' })
+    await first.unmount()
+
+    // It takes 8 rows, beside 3 above it, the button and the sign.
+    for (const [rows, wrap] of [[11, 'end'], [12, 'end'], [13, 'wrap']] as const) {
+      const ui = await inline($, 38, rows)
+      const { text } = (await ui.find({ type: 'Box', key: 'above' }))!
+
+      expect((await ui.find({ type: 'Text', text: /日本語/ }))?.props?.wrap).toBe(wrap)
+      expect(text).toContain('Have Claude fix this')
+      expect(text).toContain('↓ More below')
+      await ui.unmount()
+    }
+  })
+
+  test('that Claude did not start, the button and the words are all seen', async ($, on) => {
+    await atTable(on, designReady(), { drops: true })
+    const ui = await inline($, 38, 6)
+
+    await ui.press({ key: 'approve' })
+    const text = await read(ui)
+
+    expect(text).toContain('Claude did not start')
+    expect(text).toContain('Have Claude go on')
+    expect(text).toContain('Or type: go on with the factory line')
+    expect(text).not.toContain('↓')
   })
 
   test('files are named above the button', async ($, on) => {
