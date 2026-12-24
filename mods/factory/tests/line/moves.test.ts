@@ -47,6 +47,14 @@ describe('line moves', () => {
     expect(lineOf(startLine('Café menu')).name).toBe('café-menu')
   })
 
+  test('a name is at most 40 characters, with no trailing hyphen', () => {
+    const long = lineOf(startLine(`${'a'.repeat(50)} app`)).name
+    const cut = lineOf(startLine(`${'b'.repeat(39)} cooks`)).name
+
+    expect(long).toBe('a'.repeat(40))
+    expect(cut).toBe('b'.repeat(39))
+  })
+
   test('an idea with no letters or digits is named app', () => {
     expect(lineOf(startLine('?! ...')).name).toBe('app')
   })
@@ -133,12 +141,14 @@ describe('line moves', () => {
 
   test('a move leaves the line it was given unchanged', () => {
     const line = lineOf(readyStation(atDesign()))
-    const before = JSON.stringify(line)
+    const working = atDesign()
+    const before = JSON.stringify([line, working])
 
+    readyStation(working)
     approveStation(line)
     backTo(line, 'brief')
     reviseStation(line)
 
-    expect(JSON.stringify(line)).toBe(before)
+    expect(JSON.stringify([line, working])).toBe(before)
   })
 })

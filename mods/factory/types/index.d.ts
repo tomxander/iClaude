@@ -6,7 +6,7 @@ export type Line = {
   idea: string
   station: Station
   status: Record<Station, Status>
-  systemVersion: number // starts at 1 when Design is first ready
+  systemVersion: number // starts at 1 when Design is first ready; 0 until then
 }
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
 export type StateName = 'default' | 'empty' | 'loading' | 'error'

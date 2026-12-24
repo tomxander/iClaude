@@ -21,15 +21,21 @@ const TITLES: Record<Station, string> = {
 const isStation = (name: string): name is Station =>
   (STATIONS as readonly string[]).includes(name)
 
-const nameOf = (idea: string) =>
-  idea
+const NAME_LENGTH = 40
+
+const nameOf = (idea: string) => {
+  const words = idea
     .normalize('NFC')
     .toLowerCase()
     .replace(/['’]/g, '')
     .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(word => /[\p{L}\p{N}]/u.test(word))
     .slice(0, 4)
-    .join('-') || 'app'
+    .join('-')
+  const capped = Array.from(words).slice(0, NAME_LENGTH).join('')
+
+  return capped.replace(/-$/, '') || 'app'
+}
 
 const withStatus = (line: Line, station: Station, status: Status): Line => ({
   ...line,
