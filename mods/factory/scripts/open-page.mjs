@@ -1,0 +1,206 @@
+// Opens a mockup in Chrome and reads one state of it.
+
+import { realpath } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+
+import { startChrome } from './chrome.mjs'
+import { Failure, within } from './failure.mjs'
+import { contentOf, guard } from './guard.mjs'
+import { drawings } from './page/drawings.mjs'
+import { fields } from './page/fields.mjs'
+import { inks } from './page/inks.mjs'
+import { lines } from './page/lines.mjs'
+import { ground, measure } from './page/measure.mjs'
+import { heightOf, prepare, stretch, unname } from './page/prepare.mjs'
+import { turns } from './page/turns.mjs'
+import { STYLES } from './paint/index.mjs'
+
+export const HEIGHTS = { 390: 844, 1440: 900 }
+
+/** How long web fonts may hold the page up. */
+const LOAD_MS = 6_000
+const FONTS_MS = 3_000
+const TALLEST_PNG = 4_000
+/** An Image of the pane holds 2 MiB, which is this much in base64. */
+const MOST_PNG = 2_790_000
+
+/** Runs a function of page/ beside the page, out of its reach. */
+async function call(send, contextId, run, given) {
+  const { result, exceptionDetails } = await send('Runtime.evaluate', {
+    contextId,
+    expression: `(${run})(${given.map(each => JSON.stringify(each)).join(', ')})`,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+
+  if (exceptionDetails) {
+    throw new Error(
+      exceptionDetails.exception?.description?.split('\n')[0] ??
+        'the page could not be read',
+    )
+  }
+
+  return result.value
+}
+
+/** Loads the mockup and answers `run`, which calls a function in it. */
+async function load(link, session, { address, width }) {
+  const send = (name, params) => link.send(name, params, session)
+  const loaded = new Promise(done => link.on('Page.loadEventFired', done))
+
+  await send('Emulation.setScriptExecutionDisabled', { value: true })
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
+  await send('Page.enable')
+  await send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height: HEIGHTS[width],
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await send('Emulation.setEmulatedMedia', {
+    media: 'screen',
+    features: [
+      { name: 'prefers-color-scheme', value: 'light' },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ],
+  })
+
+  const { frameId, errorText } = await send('Page.navigate', { url: address })
+
+  if (errorText) {
+    throw new Failure(`the mockup could not be opened: ${errorText}`)
+  }
+  if ((await within(loaded, LOAD_MS, 'late')) === 'late') {
+    await send('Page.stopLoading')
+  }
+
+  const { frameTree } = await send('Page.getFrameTree')
+
+  if (frameTree.frame.url !== address) {
+    throw new Failure('the mockup leads on to another page by itself')
+  }
+
+  const { executionContextId } = await send('Page.createIsolatedWorld', {
+    frameId,
+    worldName: 'factory',
+  })
+
+  return (what, ...given) => call(send, executionContextId, what, given)
+}
+
+/** What the page tells of itself beside Chrome's record of it. */
+async function settle(run) {
+  const told = {}
+  const add = more => {
+    for (const [mark, facts] of Object.entries(more)) {
+      told[mark] = { ...told[mark], ...facts }
+    }
+  }
+
+  // The turns go first: from then on all is upright.
+  for (const each of [turns, drawings, fields, inks, lines]) add(await run(each))
+
+  return { told, ...(await run(ground)) }
+}
+
+/** The paint list, drawn up beside this thread for its clock to go on. */
+function drawUp(workerData, ask) {
+  const worker = new Worker(new URL('./draw-up.mjs', import.meta.url), {
+    workerData,
+  })
+
+  return new Promise((done, fail) => {
+    worker.on('error', fail)
+    worker.on('message', ({ asked, painted }) => {
+      if (painted !== undefined) done(painted)
+      else ask(asked).then(told => worker.postMessage(told), fail)
+    })
+  })
+}
+
+/** A picture of the page from its top, as tall as an Image can take it. */
+async function screenshot(send, width, h) {
+  for (const part of [1, 0.5, 0.25]) {
+    const height = Math.ceil(Math.min(h, TALLEST_PNG) * part)
+    const { data } = await send('Page.captureScreenshot', {
+      format: 'png',
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width, height, scale: 1 },
+    })
+
+    if (data.length <= MOST_PNG) return data
+  }
+
+  return undefined
+}
+
+/** Where the mockup and its design really are. */
+async function placesOf(file) {
+  const main = await realpath(file).catch(() => {
+    throw new Failure(`${file} is not there`)
+  })
+  const design = await realpath(dirname(dirname(resolve(file))))
+
+  if (dirname(dirname(main)) !== design) {
+    throw new Failure('the mockup is a link to a file outside the design')
+  }
+
+  return { main, design }
+}
+
+/**
+ * Opens a state of a mockup and answers all there is to draw it up from, with
+ * `ask` for what turns out to be missing.
+ */
+export async function open({ browser, file, width, state, isPng }) {
+  const { main, design } = await placesOf(file)
+  const address = pathToFileURL(resolve(file)).href
+  const body = await contentOf(main)
+  const link = await startChrome(browser)
+  const { targetInfos } = await link.send('Target.getTargets')
+  const page = targetInfos.find(({ type }) => type === 'page')
+  const { sessionId: session } = await link.send('Target.attachToTarget', {
+    targetId: page.targetId,
+    flatten: true,
+  })
+
+  guard(link, session, { address, body, design, main })
+
+  const run = await load(link, session, { address, width })
+
+  await run(unname)
+  if ((await run(prepare, state)).isMissing) {
+    throw new Failure(`it has no <section data-state="${state}">`)
+  }
+  await within(run('() => document.fonts.ready.then(() => true)'), FONTS_MS)
+  await run(stretch)
+
+  const h = await run(heightOf)
+  const send = (name, params) => link.send(name, params, session)
+  // First, since reading the page changes it.
+  const png = isPng ? await screenshot(send, width, h) : undefined
+  const settled = await settle(run)
+  const snapshot = await link.sendRaw(
+    'DOMSnapshot.captureSnapshot',
+    { computedStyles: STYLES },
+    session,
+  )
+
+  return {
+    page: { snapshot, settled, size: { w: width, h } },
+    png,
+    ask: asked => run(measure, asked),
+  }
+}
+
+/** One state of a mockup at a width, as the JSON of a `Capture`. */
+export async function read(asked) {
+  const { page, png, ask } = await open(asked)
+  const painted = await drawUp(page, ask)
+  const head = JSON.stringify({ ...page.size, ...(png && { png }) })
+
+  // Put together as text: the list may be long.
+  return `${head.slice(0, -1)},${painted.slice(1)}`
+}

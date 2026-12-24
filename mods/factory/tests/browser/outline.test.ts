@@ -35,6 +35,15 @@ describe('outline', () => {
     expect(outline(PAGE, 'empty')).toEqual(['# Nobody yet'])
   })
 
+  test('a label around its field is only its own words', () => {
+    expect(
+      outline(
+        '<section data-state="default"><label>Tip <select><option>10%</option><option selected>12%</option></select></label><label>Note <textarea>Thanks</textarea></label><label><button>Go</button> Send</label></section>',
+        'default',
+      ),
+    ).toEqual(['Tip: 12%', 'Note: Thanks', '[Go]'])
+  })
+
   test('nothing where the state or the page is missing', () => {
     expect(outline(PAGE, 'error')).toEqual([])
     expect(outline('', 'default')).toEqual([])

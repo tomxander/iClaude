@@ -1,86 +1,30 @@
 import type { Capture, Paint } from '../../types'
+import { meet, turned } from './backdrop'
+import type { Point, Words } from './backdrop'
+import { Unreadable } from './colour'
 
-type Rgb = [number, number, number]
-type Colour = { rgb: Rgb; alpha: number }
-type Box = Extract<Paint, { k: 'box' }>
+export { contrastOf } from './colour'
+
 type Text = Extract<Paint, { k: 'text' }>
-type Turn = NonNullable<Paint['turn']>
+type Clip = NonNullable<Paint['clip']>
 
-const WHITE: Rgb = [255, 255, 255]
+/** What the contrast check finds on a picture of a screen. */
+export type Found = {
+  problems: string[]
+  // The words it could not measure, for what is behind them is a picture.
+  unmeasured: string[]
+}
+
 const SHOWN = 40
 
-/** `50%` of `of`, a plain number as it is, `none` as nothing. */
-const amount = (part: string, of: number) =>
-  part === 'none'
-    ? 0
-    : part.endsWith('%')
-      ? (Number(part.slice(0, -1)) / 100) * of
-      : Number(part)
+/** The most places of a line that are looked at. */
+const MOST_PLACES = 60
 
-const clamp = (value: number, most: number) =>
-  Math.min(Math.max(value, 0), most)
+/** Half of what a line across the letters may take without being their ground. */
+const HAIR = 1.5
 
-/** A hex, `rgb()`, `rgba()` or `color(srgb …)` colour, else nothing. */
-function parseColour(css: string): Colour | undefined {
-  const text = css.trim().toLowerCase()
-  const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.exec(text)?.[1]
-
-  if (hex) {
-    const long = hex.length < 5 ? hex.replace(/./g, '$&$&') : hex
-    const [r = 0, g = 0, b = 0, a = 255] = long
-      .match(/../g)!
-      .map(pair => parseInt(pair, 16))
-
-    return { rgb: [r, g, b], alpha: a / 255 }
-  }
-
-  if (text === 'transparent') return { rgb: [0, 0, 0], alpha: 0 }
-
-  const call = /^(rgba?\(|color\(\s*srgb\s)([^()]*)\)$/.exec(text)
-
-  if (!call) return undefined
-
-  const parts = call[2]!.split(/[\s,/]+/).filter(part => part !== '')
-  const isSrgb = call[1]!.startsWith('color')
-  const [r, g, b] = parts
-    .slice(0, 3)
-    .map(part => clamp(isSrgb ? amount(part, 1) * 255 : amount(part, 255), 255))
-  const alpha = clamp(amount(parts[3] ?? '1', 1), 1)
-
-  if (parts.length < 3 || parts.length > 4) return undefined
-  if ([r!, g!, b!, alpha].some(Number.isNaN)) return undefined
-
-  return { rgb: [r!, g!, b!], alpha }
-}
-
-const over = ({ rgb, alpha }: Colour, under: Rgb): Rgb =>
-  under.map((low, i) => rgb[i]! * alpha + low * (1 - alpha)) as Rgb
-
-const luminance = (rgb: Rgb) => {
-  const [r, g, b] = rgb.map(value => {
-    const c = value / 255
-
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  }) as Rgb
-
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-const ratioOf = (text: Colour, under: Rgb) => {
-  const [low, high] = [luminance(over(text, under)), luminance(under)].sort(
-    (a, b) => a - b,
-  )
-
-  return (high! + 0.05) / (low! + 0.05)
-}
-
-/** The WCAG contrast of `fg` on `bg`; NaN where a colour cannot be read. */
-export function contrastOf(fg: string, bg: string): number {
-  const text = parseColour(fg)
-  const under = parseColour(bg)
-
-  return text && under ? ratioOf(text, over(under, WHITE)) : NaN
-}
+/** Bullets, dots, dashes and slashes: nobody has to read them. */
+const DECORATION = /^[\s•·∙◦‣⁃●○■□▪▫….\-–—―_/\\|¦]+$/
 
 const neededFor = (sizePx: number, weight: number) =>
   sizePx >= 24 || (sizePx >= 18.66 && weight >= 700) ? 3 : 4.5
@@ -93,135 +37,156 @@ export function passesAA(
   return ratio >= neededFor(sizePx, weight)
 }
 
-class Unreadable extends Error {
-  constructor(readonly colour: string) {
-    super(colour)
-  }
+/** One line of words, `top` and `low` being about where its letters are. */
+type Line = Words & {
+  s: string
+  size: number
+  weight: number
+  x: number
+  w: number
+  spacing?: number
+  top: number
+  low: number
+  clip?: Clip
 }
 
-const colourOf = (css: string) => {
-  const colour = parseColour(css)
-  if (!colour) throw new Unreadable(css)
-
-  return colour
-}
-
-const isOpaque = (box: Box) =>
-  (box.fill !== undefined && colourOf(box.fill).alpha === 1) ||
-  (box.gradient !== undefined &&
-    box.gradient.stops.every(stop => colourOf(stop).alpha === 1))
-
-type Point = { x: number; y: number }
-
-const isWithin = (
-  { x, y }: Point,
-  area: { x: number; y: number; w: number; h: number },
-) =>
-  x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h
-
-/** Where on the page a point of a turned thing is. */
-const turned = ({ x, y }: Point, [a, b, c, d, e, f]: Turn): Point => ({
-  x: a * x + c * y + e,
-  y: b * x + d * y + f,
+const lineOf = (text: Text, at: number): Line => ({
+  ...text,
+  at,
+  s: text.whole ?? text.s,
+  top: text.y - text.size * 0.6,
+  low: text.y,
 })
 
-/** The point of a turned thing that is at this place on the page. */
-const turnedBack = ({ x, y }: Point, [a, b, c, d, e, f]: Turn): Point => {
-  const scale = a * d - b * c
+/** Every line of words in the list, those in drawings too. */
+const linesOf = ({ paint }: Capture): Line[] =>
+  paint.flatMap((each, at) => {
+    if (each.k === 'text') return [lineOf(each, at)]
+    if (each.k !== 'svg') return []
 
-  return {
-    x: (d * (x - e) - c * (y - f)) / scale,
-    y: (a * (y - f) - b * (x - e)) / scale,
-  }
-}
+    const { clip, turn, fade } = each
 
-/** A text's `y` is its baseline: this is about the middle of its letters. */
-const isUnder = (box: Exclude<Paint, Text>, text: Text) => {
-  const middle = { x: text.x + text.w / 2, y: text.y - text.size * 0.3 }
-  const onPage = text.turn ? turned(middle, text.turn) : middle
-  const point = box.turn ? turnedBack(onPage, box.turn) : onPage
-
-  return isWithin(point, box) && (!box.clip || isWithin(point, box.clip))
-}
+    return (each.labels ?? []).map(label => ({
+      ...label,
+      // Beneath its words the drawing itself lies too.
+      at: at + 1,
+      top: label.y + label.h * 0.25,
+      low: label.y + label.h * 0.75,
+      clip,
+      turn,
+      fade,
+    }))
+  })
 
 /**
- * The colours a text may lie on: one, or one per gradient stop, with
- * see-through paint blended down to the page. Nothing over an image or an
- * inline SVG, whose colours are not read.
+ * Places on the page along the letters of a line that can be seen: its middle,
+ * from the first letter to the last. None where too little of it shows to read.
  */
-function backdrops(capture: Capture, at: number, text: Text) {
-  const stack: Box[] = []
+function placesOf(line: Line, page: { w: number; h: number }): Point[] {
+  const { size, clip, turn } = line
+  // After the last letter comes its spacing, with nothing to read.
+  const end = line.x + line.w - Math.max(line.spacing ?? 0, 0)
+  let [left, right] = [line.x, end]
+  let { top, low } = line
 
-  for (let i = at - 1; i >= 0; i--) {
-    const box = capture.paint[i]!
-
-    if (box.k === 'text' || !isUnder(box, text)) continue
-    if (box.k === 'svg' || box.isImage) return undefined
-
-    stack.unshift(box)
-
-    if (isOpaque(box)) break
+  if (clip) {
+    left = Math.max(left, clip.x)
+    right = Math.min(right, clip.x + clip.w)
+    top = Math.max(top, clip.y)
+    low = Math.min(low, clip.y + clip.h)
+  }
+  if (!turn) {
+    left = Math.max(left, 0)
+    right = Math.min(right, page.w)
   }
 
-  let colours: Rgb[] = [over(colourOf(capture.bg), WHITE)]
+  const isSliver =
+    right - left < Math.min(size * 0.3, line.w) || low - top < size * 0.15
 
-  for (const box of stack) {
-    if (box.fill !== undefined) {
-      const fill = colourOf(box.fill)
-      colours = colours.map(under => over(fill, under))
-    }
+  if (isSliver) return []
 
-    if (box.gradient) {
-      const stops = box.gradient.stops.map(colourOf)
-      const mixed = colours.flatMap(under =>
-        stops.map(stop => over(stop, under)),
-      )
-      colours = [...new Map(mixed.map(rgb => [rgb.join(), rgb])).values()]
+  const edge = Math.min(size * 0.12, (right - left) / 2)
+  const [from, to] = [left + edge, right - edge]
+  const steps = Math.min(Math.ceil((to - from) / (size * 0.5 || 1)), MOST_PLACES)
+
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const point = { x: from + ((to - from) * i) / (steps || 1), y: (top + low) / 2 }
+
+    return turn ? turned(point, turn) : point
+  }).filter(({ x, y }) => x >= 0 && y >= 0 && x <= page.w && y <= page.h)
+}
+
+/** The worst contrast along a line, or that some of it could not be known. */
+function worstOf(capture: Capture, line: Line) {
+  let worst = Infinity
+  let isUnknown = false
+
+  for (const { x, y } of placesOf(line, capture)) {
+    // Two places a hair to each side: a thin rule is only ever at one.
+    const met = [-HAIR, HAIR]
+      .map(off => meet(capture, line, { x: x + off, y: y + off }))
+      .filter(each => each !== 'hidden')
+
+    if (met.includes('unknown')) isUnknown = true
+    else {
+      const ratios = met.map(each => (each === 'unknown' ? 0 : each.ratio))
+      if (ratios.length > 0) worst = Math.min(worst, Math.max(...ratios))
     }
   }
 
-  return colours
+  return { worst, isUnknown }
 }
 
 /**
  * Each text of a screen that fails AA on what is beneath it, once however many
  * lines it takes. `where` says more of which picture of the screen it is.
  */
-export function contrastProblems(
+export function contrastIn(
   screen: string,
   capture: Capture,
   where = '',
-): string[] {
-  const problems = new Set<string>()
+): Found {
+  const failed = new Map<string, { named: string; need: number; ratio: number }>()
+  const unreadable = new Set<string>()
+  const unmeasured = new Set<string>()
 
-  capture.paint.forEach((text, at) => {
-    if (text.k !== 'text' || text.s.trim() === '') return
+  for (const line of linesOf(capture)) {
+    if (line.s.trim() === '' || DECORATION.test(line.s)) continue
 
-    const named = `screens/${screen}.html${where}: the text "${Array.from(text.whole ?? text.s).slice(0, SHOWN).join('')}"`
+    const words = Array.from(line.s).slice(0, SHOWN).join('')
+    const named = `screens/${screen}.html${where}: the text "${words}"`
 
     try {
-      const colour = colourOf(text.color)
-      const under = backdrops(capture, at, text)
+      const { worst, isUnknown } = worstOf(capture, line)
 
-      if (!under) return
-
-      const worst = Math.min(...under.map(rgb => ratioOf(colour, rgb)))
-
-      if (!passesAA(worst, text.size, text.weight)) {
-        // Cut, not rounded: 4.497 must not read as 4.50.
-        const shown = (Math.floor(worst * 100) / 100).toFixed(2)
-        problems.add(
-          `${named} has contrast ${shown}:1 and needs ${neededFor(text.size, text.weight)}:1.`,
-        )
-      }
+      if (!passesAA(worst, line.size, line.weight)) {
+        const need = neededFor(line.size, line.weight)
+        const key = `${named} needs ${need}`
+        failed.set(key, {
+          named,
+          need,
+          ratio: Math.min(worst, failed.get(key)?.ratio ?? worst),
+        })
+      } else if (isUnknown) unmeasured.add(words)
     } catch (error) {
       if (!(error instanceof Unreadable)) throw error
 
-      problems.add(
+      unreadable.add(
         `${named} cannot be measured for contrast because of the colour "${error.colour}"; use a hex, rgb() or color(srgb …) colour.`,
       )
     }
-  })
+  }
 
-  return [...problems]
+  return {
+    problems: [
+      ...[...failed.values()].map(({ named, need, ratio }) => {
+        // Cut, not rounded: 4.497 must not read as 4.50.
+        const shown = (Math.floor(ratio * 100) / 100).toFixed(2)
+
+        return `${named} has contrast ${shown}:1 and needs ${need}:1.`
+      }),
+      ...unreadable,
+    ],
+    unmeasured: [...unmeasured],
+  }
 }

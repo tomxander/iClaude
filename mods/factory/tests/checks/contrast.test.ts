@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import {
+  contrastIn,
   contrastOf,
-  contrastProblems,
   passesAA,
 } from '../../hooks/checks/contrast'
 import type { Capture, Paint } from '../../types'
@@ -42,7 +42,10 @@ const capture = (paint: Paint[], bg = 'rgb(255, 255, 255)'): Capture => ({
 })
 
 const found = (paint: Paint[], bg?: string) =>
-  contrastProblems('home', capture(paint, bg))
+  contrastIn('home', capture(paint, bg)).problems
+
+const unmeasured = (paint: Paint[], bg?: string) =>
+  contrastIn('home', capture(paint, bg)).unmeasured
 
 const near = (actual: number, expected: number) =>
   expect(Math.abs(actual - expected) < 0.01).toBe(true)
@@ -99,7 +102,7 @@ describe('contrast', () => {
     expect(found([box({ fill: '#000' }), veil, text('#fff')])).toEqual([])
   })
 
-  test('a gradient is judged at its worst stop', () => {
+  test('a gradient whose stops have no places is judged at the worst of them', () => {
     const fade = box({
       gradient: { angle: 90, stops: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'] },
     })
@@ -107,11 +110,13 @@ describe('contrast', () => {
     expect(found([fade, text('#fff')])[0]).toMatch(/1\.00:1/)
   })
 
-  test('a text over an image is left alone', () => {
+  test('a text over an image is not refused but named', () => {
     const photo = box({ isImage: true })
     const veil = box({ fill: 'rgba(0, 0, 0, 0.2)' })
 
     expect(found([photo, veil, text('#fff')])).toEqual([])
+    expect(unmeasured([photo, veil, text('#fff')])).toEqual(['Hello'])
+    expect(unmeasured([photo, box({ fill: '#fff' }), text('#fff')])).toEqual([])
     expect(found([photo, box({ fill: '#fff' }), text('#fff')]).length).toBe(1)
   })
 
@@ -124,7 +129,7 @@ describe('contrast', () => {
     )
   })
 
-  test('a text over an inline SVG is left alone, unless a fill covers it', () => {
+  test('a text over an inline SVG is named, unless a fill covers it', () => {
     const art: Paint = {
       k: 'svg',
       x: 0,
@@ -137,6 +142,7 @@ describe('contrast', () => {
     }
 
     expect(found([art, text('#fff')])).toEqual([])
+    expect(unmeasured([art, text('#fff')])).toEqual(['Hello'])
     expect(
       found([art, box({ fill: 'rgba(0,0,0,0.2)' }), text('#000')]),
     ).toEqual([])
@@ -150,7 +156,7 @@ describe('contrast', () => {
       whole: 'Warm the oil over a low heat',
     })) as Paint[]
 
-    expect(contrastProblems('home', capture(lines), ', state "empty"')).toEqual([
+    expect(contrastIn('home', capture(lines), ', state "empty"').problems).toEqual([
       'screens/home.html, state "empty": the text "Warm the oil over a low heat" has contrast 2.32:1 and needs 4.5:1.',
     ])
   })
@@ -172,5 +178,157 @@ describe('contrast', () => {
     // Now on the page at (200, 40).
     expect(found([stamp, { ...text('#000'), x: 170, y: 45, w: 60 } as Paint])).toHaveLength(1)
     expect(found([stamp, { ...text('#000'), x: 10, y: 205, w: 60 } as Paint])).toEqual([])
+  })
+
+  test('a faded element is blended whole, then faded', () => {
+    const button = (fill: string, fade: [number, number][]) => [
+      box({ fill, fade }),
+      { ...text('#fff'), fade } as Paint,
+    ]
+
+    // 4.92 and 4.95 in a browser; each colour faded by itself gives less.
+    expect(found(button('#1d4ed8', [[1, 0.85]]))).toEqual([])
+    expect(found(button('#1f6f43', [[1, 0.9]]))).toEqual([])
+    expect(found(button('#1d4ed8', [[1, 0.5]]))[0]).toMatch(/2\.3\d:1/)
+    // White faded on white, with nothing of its own behind it.
+    expect(found([{ ...text('#000'), fade: [[1, 0.3]] } as Paint])[0]).toMatch(/2\.\d\d:1/)
+  })
+
+  test('a faded element within another fades twice', () => {
+    const outer: [number, number][] = [[1, 0.8]]
+    const inner: [number, number][] = [[1, 0.8], [2, 0.5]]
+    const paint = [
+      box({ fill: '#000', fade: outer }),
+      { ...text('#fff'), fade: inner } as Paint,
+    ]
+
+    // Half white on black is 127.5; at .8 on white, 153 on 51.
+    near(contrastOf('rgb(153, 153, 153)', 'rgb(51, 51, 51)'), 4.43)
+    expect(found(paint)[0]).toMatch(/4\.4\d:1/)
+  })
+
+  test('a text cut off is measured where it shows', () => {
+    const clip = { x: 0, y: 0, w: 60, h: 100, corners: [0, 0, 0, 0] as [number, number, number, number] }
+    const chip = box({ x: 0, w: 300, fill: '#1e2a26', clip })
+    const words = { ...text('#fff'), w: 280, clip } as Paint
+
+    expect(found([chip, words])).toEqual([])
+    // Past the edge of the page, and wholly cut off.
+    expect(found([box({ x: 300, w: 400, fill: '#000' }), { ...text('#fff'), x: 310, w: 380 } as Paint])).toEqual([])
+    expect(found([{ ...text('#fff'), x: 100, clip } as Paint])).toEqual([])
+  })
+
+  test('the last letter counts, the space after it does not', () => {
+    // White turns too pale to read on under the last 6 px of 100.
+    const ends = box({ x: 10, w: 100, fill: '#ffffff' })
+    const dark = box({ x: 10, w: 94, fill: '#000000' })
+
+    expect(found([ends, dark, text('#ffffff')])).toHaveLength(1)
+    expect(found([ends, dark, { ...text('#ffffff'), spacing: 8 } as Paint])).toEqual([])
+  })
+
+  test('a text of two lines is named once, with the worse ratio', () => {
+    const whole = 'Two lines of words'
+
+    expect(
+      found([
+        { ...text('#999999', { s: 'Two lines' }), whole } as Paint,
+        { ...text('#aaaaaa', { s: 'of words' }), y: 70, whole } as Paint,
+      ]),
+    ).toEqual([
+      'screens/home.html: the text "Two lines of words" has contrast 2.32:1 and needs 4.5:1.',
+    ])
+  })
+
+  test('each part of a line counts, but not a sliver without a letter', () => {
+    const bar = box({ w: 40, fill: '#111' })
+
+    // The middle of the words is on the page, their start on the bar.
+    expect(found([bar, { ...text('#111'), w: 200 } as Paint])[0]).toMatch(/1\.00:1/)
+    expect(found([box({ w: 12, fill: '#111' }), { ...text('#111'), w: 200 } as Paint])).toEqual([])
+    // A rule of a px through the letters is not what they lie on.
+    expect(found([box({ y: 45, h: 1, fill: '#111' }), text('#111')])).toEqual([])
+  })
+
+  test('a gradient is judged where the words are', () => {
+    const scrim = (y: number) => [
+      box({
+        h: 300,
+        gradient: {
+          angle: 0,
+          stops: ['rgb(30, 42, 38)', 'rgb(30, 42, 38)', 'rgba(30, 42, 38, 0)'],
+          at: [0, 0.4, 1],
+        },
+      }),
+      { ...text('#fff'), y } as Paint,
+    ]
+
+    expect(found(scrim(290))).toEqual([])
+    expect(found(scrim(30))[0]).toMatch(/1\.\d\d:1/)
+
+    const ring = box({
+      w: 200,
+      gradient: {
+        angle: 0,
+        stops: ['#000', '#fff'],
+        at: [0.5, 1],
+        radial: { x: 100, y: 45, rx: 100, ry: 100 },
+      },
+    })
+    expect(found([ring, { ...text('#fff'), x: 70, w: 60 } as Paint])).toEqual([])
+    expect(found([ring, { ...text('#fff'), x: 10, w: 60 } as Paint])).toHaveLength(1)
+  })
+
+  test('words filled with a gradient are judged along it', () => {
+    const words = (stops: string[]) => ({
+      ...text('#777'),
+      gradient: { angle: 90, stops, at: [0, 1], over: { x: 10, y: 0, w: 100, h: 60 } },
+    }) as Paint
+
+    expect(found([words(['#111', '#eee'])])).toHaveLength(1)
+    expect(found([words(['#111', '#444'])])).toEqual([])
+  })
+
+  test('signs that only decorate are not held to it', () => {
+    for (const s of ['•', '·', '…', '– –', '/', '. . . .']) {
+      expect(found([text('#eee', { s })]), s).toEqual([])
+    }
+    for (const s of ['×', '→', '*', '3', '-5']) {
+      expect(found([text('#eee', { s })]), s).toHaveLength(1)
+    }
+  })
+
+  test('words under an opaque layer are not seen', () => {
+    const sheet = box({ fill: '#fff' })
+
+    expect(found([text('#eee'), sheet])).toEqual([])
+    expect(found([text('#eee'), box({ x: 50, fill: '#fff' })])).toHaveLength(1)
+    expect(found([text('#eee'), box({ fill: 'rgba(0, 0, 0, 0.5)' })])).toHaveLength(1)
+    expect(found([text('#eee'), box({ fill: '#fff', fade: [[1, 0.5]] })])).toHaveLength(1)
+  })
+
+  test('where a drawing paints nothing, what is beneath it counts', () => {
+    // A ring of 100 px in cells of 25: only the middle four are bare.
+    const ring = (labels: { s: string; color: string }[] = []): Paint => ({
+      k: 'svg',
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      viewBox: '0 0 100 100',
+      attrs: {},
+      inner: '<circle/>',
+      inked: { cell: 25, across: 4, marks: '1111100110011111' },
+      labels: labels.map(each => ({ ...each, x: 30, y: 40, w: 40, h: 20, size: 16, weight: 400 })),
+    })
+    const middle = (color: string) => ({ ...text(color), x: 30, y: 55, w: 40 }) as Paint
+
+    expect(found([ring(), middle('#eee')])).toHaveLength(1)
+    expect(found([ring(), middle('#111')])).toEqual([])
+    expect(unmeasured([ring(), middle('#111')])).toEqual([])
+    expect(unmeasured([ring(), { ...middle('#111'), x: 2, w: 96 } as Paint])).toEqual(['Hello'])
+    // Its own words are measured alike.
+    expect(found([ring([{ s: 'Pale', color: '#eee' }])])[0]).toContain('"Pale"')
+    expect(found([ring([{ s: 'Ink', color: '#111' }])])).toEqual([])
   })
 })

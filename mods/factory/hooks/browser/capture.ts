@@ -4,6 +4,7 @@ import type { Capture, Paint, StateName } from '../../types'
 import { NAME_FORM, SCREEN_NAME } from '../docs/brief'
 import { isRecord } from '../line/keep'
 import { statOf } from '../line/place'
+import type { Folder } from './mockups'
 
 const KEPT = { plugin: 'factory', key: 'browser' } as const
 
@@ -107,6 +108,12 @@ function captureFrom(text: string): Capture | undefined {
     : undefined
 }
 
+/** Why there is no picture; `isMachine` where no other would do better. */
+export type Failed = { failed: string; isMachine?: true }
+
+/** What the script exits with where no browser came to run. */
+const NO_START = 2
+
 /**
  * Reads one state of a mockup as a browser draws it, at a width. Never throws:
  * `failed` says why there is no picture, in words that end a sentence.
@@ -119,14 +126,16 @@ export async function capture(
     width,
     state,
     png,
+    folder = 'screens',
   }: {
     root: string
     screen: string
     width: 390 | 1440
     state: StateName
     png: boolean
+    folder?: Folder
   },
-): Promise<Capture | { failed: string }> {
+): Promise<Capture | Failed> {
   if (!SCREEN_NAME.test(screen)) {
     return { failed: `"${screen}" is no screen name; use ${NAME_FORM}` }
   }
@@ -134,14 +143,14 @@ export async function capture(
   try {
     const browser = await findBrowser($)
 
-    if (browser === undefined) return { failed: NO_BROWSER }
+    if (browser === undefined) return { failed: NO_BROWSER, isMachine: true }
 
     const ran = await $.process.run(
       [
         'node',
         `${$.plugin.root}/scripts/capture.mjs`,
         browser,
-        `${root}/.factory/design/screens/${screen}.html`,
+        `${root}/.factory/design/${folder}/${screen}.html`,
         String(width),
         state,
         png ? 'png' : 'nopng',
@@ -152,7 +161,10 @@ export async function capture(
     if (ran.exitCode !== 0) {
       const last = ran.stderr.trim().split(/\r?\n/).pop()?.trim()
 
-      return { failed: last || 'the browser script gave no reason' }
+      return {
+        failed: last || 'the browser script gave no reason',
+        ...(ran.exitCode === NO_START && { isMachine: true }),
+      }
     }
     if (ran.isStdoutTruncated) {
       return { failed: 'there is too much on the screen to read' }
@@ -166,10 +178,11 @@ export async function capture(
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error)
 
-    return {
-      failed: /ENOENT|not found|cannot start/i.test(why)
-        ? 'Node 22 or newer is needed to take pictures and could not be started'
-        : why,
-    }
+    return /ENOENT|not found|cannot start/i.test(why)
+      ? {
+          failed: 'Node is needed to take pictures and could not be started',
+          isMachine: true,
+        }
+      : { failed: why }
   }
 }

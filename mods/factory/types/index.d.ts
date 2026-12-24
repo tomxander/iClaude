@@ -60,6 +60,29 @@ export type Placed = {
   // a CSS matrix (a to f) it is drawn through, `clip` too: x, y, w and h are
   // those before it. A mere shift is in x and y already.
   turn?: [number, number, number, number, number, number]
+  // Each faded element it is in, outermost first, itself included: a number
+  // that stands for the element, and its opacity. What shares one is painted
+  // at full strength together and then faded as one, `clip` and `turn` done.
+  // Paints that share one follow each other in the list.
+  fade?: [group: number, opacity: number][]
+}
+export type Gradient = {
+  angle: number
+  stops: string[] // bare colours
+  at?: number[] // where each stop is, 0 to 1 along the line; else evenly
+  radial?: { x: number; y: number; rx: number; ry: number } // no `angle`
+}
+export type Stroke = 'solid' | 'dashed' | 'dotted' | 'double'
+/** Words in a drawing: where they are, `y` being the top. */
+export type Label = {
+  s: string
+  x: number
+  y: number
+  w: number
+  h: number
+  size: number
+  weight: number
+  color: string
 }
 export type Paint =
   | (Placed & {
@@ -70,15 +93,10 @@ export type Paint =
       h: number
       r: number
       fill?: string
-      gradient?: {
-        angle: number
-        stops: string[] // bare colours
-        at?: number[] // where each stop is, 0 to 1 along the line; else evenly
-        radial?: { x: number; y: number; rx: number; ry: number } // no `angle`
-      }
+      gradient?: Gradient
       border: [number, string][] // top, right, bottom, left; or none
       corners?: Corners // where they are not all `r`
-      dash?: 'dashed' | 'dotted' // the border's style where not solid
+      strokes?: [Stroke, Stroke, Stroke, Stroke] // the border's, else solid
       isImage?: true
     })
   | (Placed & {
@@ -91,9 +109,16 @@ export type Paint =
       size: number
       weight: number
       family: string
+      // The words are filled with it and not with `color`, its middle; it is
+      // laid out over that rectangle.
+      gradient?: Gradient & { over: { x: number; y: number; w: number; h: number } }
       spacing?: number // letter spacing in px
+      wordSpacing?: number
+      variant?: string // of `font-variant`: small-caps, tabular-nums
       isItalic?: true
-      decoration?: string // of `text-decoration`: underline, line-through
+      // Of `text-decoration`, where plain: underline, line-through. One with a
+      // place, a colour or a width of its own is a box beside the text.
+      decoration?: string
       whole?: string // the start of the text this is one line of
     })
   | (Placed & {
@@ -105,6 +130,10 @@ export type Paint =
       viewBox: string
       attrs: Record<string, string>
       inner: string
+      // Where it paints, letters aside, in square cells of `cell` px, row by
+      // row with `across` to a row: `1` where it may. Only where text needs it.
+      inked?: { cell: number; across: number; marks: string }
+      labels?: Label[] // the words in it, which `inner` has too
     })
 export type Capture = {
   w: number
@@ -142,9 +171,9 @@ declare module 'claude-code' {
       capture: Capture | 'none' | 'working'
       // The browser found, as a path; unset until one is.
       browser: string
-      // The contrast problems of each screen looked at, by the print of what
+      // What the contrast check found on each screen looked at, by the print of what
       // the screen is made of. Only screens whose every picture was read.
-      looks: Record<string, string[]>
+      looks: Record<string, { problems: string[]; unmeasured: string[] }>
     }
   }
 }

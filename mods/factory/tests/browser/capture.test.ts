@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { capture, findBrowser } from '../../hooks/browser/capture'
+import { mockupPrints } from '../../hooks/browser/mockups'
 import { CHROME, engineWithBrowser, pictureOf } from '../fixtures/browser'
 import type { Ran, Shot } from '../fixtures/browser'
 
@@ -104,6 +105,48 @@ describe('capture', () => {
     ])
     // Longer than the script allows itself, for it to clean up after itself.
     expect(runs[0]!.timeoutMs! > 25_000).toBe(true)
+  })
+
+  test('a variant is drawn from its own folder', async () => {
+    const { $, runs } = withChrome(() => JSON.stringify(pictureOf()))
+
+    await capture($, { ...asked, screen: 'home-a', folder: 'variants' })
+    expect(runs[0]!.shot.argv[3]).toBe('/work/.factory/design/variants/home-a.html')
+  })
+
+  test('the print of a mockup is its own and that of what it may load', async () => {
+    const files: Record<string, string> = {
+      '/work/.factory/design/tokens.css': 'a',
+      '/work/.factory/design/system.md': 'a',
+      '/work/.factory/design/screens/home.html': 'a',
+      '/work/.factory/design/screens/split.html': 'a',
+      '/work/.factory/design/variants/home-a.html': 'b',
+    }
+    const $ = engineWithBrowser(files)
+    const now = async () => [
+      ...(await mockupPrints($, '/work', ['home', 'split'])).values(),
+      ...(await mockupPrints($, '/work', ['home-a'], 'variants')).values(),
+    ]
+    const isKept = (a: string[], b: string[]) => a.map((each, i) => each === b[i])
+    const first = await now()
+
+    expect(new Set(first).size).toBe(3)
+    files['/work/.factory/design/system.md'] = 'b'
+    files['/work/.factory/design/screens/split.html'] = 'b'
+    expect(isKept(first, await now())).toEqual([true, false, true])
+    files['/work/.factory/design/tokens.css'] = 'b'
+    expect(isKept(first, await now())).toEqual([false, false, false])
+  })
+
+  test('a fault of the machine is told from one of the page', async () => {
+    const answer = async (ran: Ran) => capture(withChrome(() => ran).$, asked)
+
+    expect(await answer({ exitCode: 1, stderr: 'odd' })).toEqual({ failed: 'odd' })
+    expect(await answer({ exitCode: 2, stderr: 'no start' })).toEqual({
+      failed: 'no start',
+      isMachine: true,
+    })
+    expect(await answer(new Error('spawn node ENOENT'))).toMatchObject({ isMachine: true })
   })
 
   test('a script that exits 1 gives the last line of its stderr', async () => {

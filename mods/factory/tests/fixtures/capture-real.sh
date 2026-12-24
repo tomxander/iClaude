@@ -24,7 +24,10 @@ check() { # <what> <command...>
   if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; failed=1; fi
 }
 capture() { node "$script" "$browser" "$@"; }
-is_clean() { [ -z "$(ls -A "$TMPDIR")" ] && ! pgrep -f "user-data-dir=$TMPDIR" >/dev/null; }
+# In the background, for `$!` to be the script itself and not a shell around it.
+start() { node "$script" "$browser" "$@" >/dev/null 2>&1 & }
+is_ended() { ! pgrep -f "user-data-dir=$TMPDIR" >/dev/null; }
+is_clean() { [ -z "$(ls -A "$TMPDIR")" ] && is_ended; }
 
 cp -r "$here/mockups/design" "$work/design"
 recipe="$work/design/screens/recipe.html"
@@ -68,12 +71,53 @@ check 'no script ran, and none is copied' bash -c "! grep -qE 'RAN|<script|onloa
 capture "$recipe" 390 error nopng >/dev/null 2>"$work/why"
 check "a missing state is told: $(tail -1 "$work/why")" grep -q 'data-state="error"' "$work/why"
 
-capture "$recipe" 390 default nopng >/dev/null 2>&1 &
+node "$script" /bin/false "$recipe" 390 default nopng >/dev/null 2>"$work/why"
+status=$?
+check "a browser that does not start is the machine's fault: $(tail -1 "$work/why")" test $status = 2
+check 'nothing is left behind by any of these' is_clean
+
+# Stopped at every stage of its start.
+for wait in 0.05 0.1 0.15 0.2 0.3 0.45 0.7; do
+  start "$recipe" 390 default nopng
+  stopped=$!
+  sleep $wait
+  kill -TERM "$stopped" 2>/dev/null
+  wait "$stopped" 2>/dev/null
+  check "nothing is left behind when stopped after $wait s" is_clean
+done
+
+# Killed outright: Chrome goes by itself, and the next run takes the folder.
+start "$recipe" 390 default nopng
+killed=$!
+until ls "$TMPDIR"/factory-chrome-*/profile/Default >/dev/null 2>&1; do sleep 0.02; done
+kill -KILL "$killed"
+wait "$killed" 2>/dev/null
+sleep 1.5
+check 'Chrome ends when the script is killed' is_ended
+mkdir "$TMPDIR/factory-chrome-nobody" "$TMPDIR/factory-chrome-aaaaaa" "$TMPDIR/factory-chrome-bbbbbb"
+echo "{\"host\":\"$(hostname)\",\"pids\":[$$]}" >"$TMPDIR/factory-chrome-bbbbbb/owner.json"
+capture "$recipe" 390 default nopng >/dev/null 2>&1
+check 'the next run takes what it left, and no folder in use or of others' \
+  test "$(ls "$TMPDIR" | tr '\n' ' ')" = 'factory-chrome-aaaaaa factory-chrome-bbbbbb factory-chrome-nobody '
+rm -rf "$TMPDIR"/factory-chrome-*
+
+# A page with far too much on it.
+node -e '
+  const words = "word ".repeat(3_900_000)
+  console.log(`<section data-state="default"><p style="width:300px">${words}</p></section>`)
+' >"$work/design/screens/long.html"
+start "$work/design/screens/long.html" 390 default nopng
 stopped=$!
-sleep 0.4
-kill -TERM "$stopped"
+sleep 9
+began=$(date +%s%N)
+kill -TERM "$stopped" 2>/dev/null
 wait "$stopped" 2>/dev/null
-sleep 0.3
+took=$((($(date +%s%N) - began) / 1000000))
+check "a page with too much on it stops when told, in $took ms" test "$took" -lt 5000
+began=$(date +%s)
+capture "$work/design/screens/long.html" 390 default nopng >/dev/null 2>"$work/why"
+took=$(($(date +%s) - began))
+check "and by itself in time, after $took s: $(tail -1 "$work/why" | cut -c1-80)" test "$took" -le 30
 check 'nothing is left behind' is_clean
 
 exit $failed

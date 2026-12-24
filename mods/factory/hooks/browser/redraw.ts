@@ -1,6 +1,8 @@
-import type { Capture, Corners, Paint } from '../../types'
+import type { Capture, Corners, Gradient, Paint, Stroke } from '../../types'
 import { cleanDrawing, colourFrom, escaped, tag } from './clean'
-import type { Attributes } from './clean'
+import type { Attributes, Budget } from './clean'
+import { asLongAsFits, faded, styleShared } from './fit'
+import type { Drawn, Shared } from './fit'
 
 type Box = Extract<Paint, { k: 'box' }>
 type Text = Extract<Paint, { k: 'text' }>
@@ -13,8 +15,8 @@ const SECTION = 2400
 /** The most characters of a drawing; the surface refuses one past 131,072. */
 const MOST = 120_000
 
-/** Text smaller than this goes first when a drawing is too long. */
-const SMALL_PRINT = 11
+/** How many elements a drawing may draw again by reference, in all. */
+const MOST_REPEATS = 5_000
 
 const FURTHEST = 1_000_000
 
@@ -35,18 +37,31 @@ const rectOf = (rect: Rect): Rect => ({
   h: size(rect.h),
 })
 
-/** Shapes to refer to, such as gradients, each with an id of its own. */
+/** Shapes to refer to, such as gradients; two alike are one. */
 class Definitions {
-  readonly made: string[] = []
-
-  constructor(private readonly prefix: string) {}
+  /** What each is, by its id. */
+  readonly made = new Map<string, string>()
+  private readonly ids = new Map<string, string>()
+  private used = new Set<string>()
 
   /** Adds what `draw` makes for an id, and answers the reference to it. */
   add(draw: (id: string) => string): string {
-    const id = `${this.prefix}-${this.made.length}`
-    this.made.push(draw(id))
+    const alike = draw('')
+    const id = this.ids.get(alike) ?? `factory-${this.ids.size}`
+
+    this.ids.set(alike, id)
+    this.made.set(id, draw(id))
+    this.used.add(id)
 
     return `url(#${id})`
+  }
+
+  /** The ids asked for since this was last called. */
+  taken(): string[] {
+    const ids = [...this.used]
+    this.used = new Set()
+
+    return ids
   }
 }
 
@@ -85,10 +100,10 @@ function shape(rect: Rect, r: number, corners?: Corners, more: Attributes = {}) 
       })
 }
 
-/** The gradient of a box as a reference; its stops at their places. */
+/** A gradient over a rectangle as a reference; its stops at their places. */
 function gradientFill(
   { x, y, w, h }: Rect,
-  gradient: NonNullable<Box['gradient']>,
+  gradient: Gradient,
   definitions: Definitions,
 ): string | undefined {
   const stops = Array.isArray(gradient.stops) ? gradient.stops : []
@@ -143,61 +158,128 @@ function gradientFill(
   )
 }
 
-/** The borders of a box, drawn inside its edge as CSS does. */
-function bordersOf(box: Box, rect: Rect, corners: Corners | undefined, definitions: Definitions) {
-  const sides = (Array.isArray(box.border) ? box.border : []).map(
-    side => [size(side?.[0]), colourFrom(side?.[1])] as const,
+type Side = { width: number; colour?: string; stroke: Stroke }
+
+const STROKES: readonly unknown[] = ['dashed', 'dotted', 'double']
+
+const sidesOf = (box: Box): Side[] =>
+  (Array.isArray(box.border) ? box.border : []).map((side, i) => {
+    const width = size(side?.[0])
+    const stroke = Array.isArray(box.strokes) ? box.strokes[i] : undefined
+    const isKnown =
+      STROKES.includes(stroke) && (stroke !== 'double' || width >= 3)
+
+    return {
+      width,
+      colour: colourFrom(side?.[1]),
+      stroke: isKnown ? stroke! : 'solid',
+    }
+  })
+
+/** How the line of a side is broken up, none where it is whole. */
+const dashOf = ({ width, stroke }: Side): Attributes =>
+  stroke === 'dashed'
+    ? { 'stroke-dasharray': `${num(width * 3)} ${num(width * 2)}` }
+    : stroke === 'dotted'
+      ? { 'stroke-dasharray': `0 ${num(width * 2)}`, 'stroke-linecap': 'round' }
+      : {}
+
+/** A line all round, `inset` from the edge and `width` wide. */
+function ring(
+  { x, y, w, h }: Rect,
+  r: number,
+  corners: Corners | undefined,
+  inset: number,
+  width: number,
+  stroke: Attributes,
+): string {
+  const half = inset + width / 2
+  const inner = (radius: number) => num(Math.max(radius - half, 0))
+
+  return shape(
+    {
+      x: num(x + half),
+      y: num(y + half),
+      w: size(w - 2 * half),
+      h: size(h - 2 * half),
+    },
+    inner(r),
+    corners?.map(inner) as Corners | undefined,
+    { fill: 'none', ...stroke, 'stroke-width': width },
   )
+}
+
+/** One side alone: a strip along the edge, two, or a broken line in it. */
+function drawSide(side: Side, at: number, { x, y, w, h }: Rect): string {
+  const { width, colour, stroke } = side
+  const isAcross = at % 2 === 0
+  // A strip of the side, so far from the edge.
+  const strip = (inset: number, deep: number): Rect => {
+    const far = at === 1 || at === 2
+
+    return isAcross
+      ? { x, y: num(far ? y + h - inset - deep : y + inset), w, h: num(deep) }
+      : { x: num(far ? x + w - inset - deep : x + inset), y, w: num(deep), h }
+  }
+
+  if (!colour || width === 0 || w === 0 || h === 0) return ''
+  if (stroke === 'dashed' || stroke === 'dotted') {
+    const line = strip(0, width)
+    const half = width / 2
+    const round = stroke === 'dotted' ? half : 0
+
+    return tag('path', {
+      d: isAcross
+        ? `M${num(x + round)} ${num(line.y + half)}H${num(x + w - round)}`
+        : `M${num(line.x + half)} ${num(y + round)}V${num(y + h - round)}`,
+      stroke: colour,
+      'stroke-width': width,
+      ...dashOf(side),
+    })
+  }
+
+  const strips =
+    stroke === 'double'
+      ? [strip(0, width / 3), strip((width * 2) / 3, width / 3)]
+      : [strip(0, width)]
+
+  return strips.map(each => shape(each, 0, undefined, { fill: colour })).join('')
+}
+
+/** The borders of a box, drawn inside its edge as CSS does. */
+function bordersOf(
+  box: Box,
+  rect: Rect,
+  corners: Corners | undefined,
+  definitions: Definitions,
+) {
+  const sides = sidesOf(box)
   const [first] = sides
-  const { x, y, w, h } = rect
   const r = size(box.r)
 
   if (sides.length !== 4 || !first) return ''
 
-  if (sides.every(([width, colour]) => width === first[0] && colour === first[1])) {
-    const [width, colour] = first
+  const isAlike = sides.every(
+    ({ width, colour, stroke }) =>
+      width === first.width &&
+      colour === first.colour &&
+      stroke === first.stroke,
+  )
+
+  if (isAlike) {
+    const { width, colour, stroke } = first
 
     if (width === 0 || !colour) return ''
 
-    const half = width / 2
-    const inset = (radius: number) => num(Math.max(radius - half, 0))
-    const dash =
-      box.dash === 'dashed'
-        ? `${num(width * 3)} ${num(width * 2)}`
-        : box.dash === 'dotted'
-          ? `0 ${num(width * 2)}`
-          : undefined
+    const line = (inset: number, wide: number) =>
+      ring(rect, r, corners, inset, wide, { stroke: colour, ...dashOf(first) })
 
-    return shape(
-      {
-        x: num(x + half),
-        y: num(y + half),
-        w: size(w - width),
-        h: size(h - width),
-      },
-      inset(r),
-      corners?.map(inset) as Corners | undefined,
-      {
-        fill: 'none',
-        stroke: colour,
-        'stroke-width': width,
-        'stroke-dasharray': dash,
-        'stroke-linecap': box.dash === 'dotted' ? 'round' : undefined,
-      },
-    )
+    return stroke === 'double'
+      ? line(0, num(width / 3)) + line((width * 2) / 3, num(width / 3))
+      : line(0, width)
   }
 
-  const [top, side, low, start] = sides as [typeof first, typeof first, typeof first, typeof first]
-  const strips: [Rect, string | undefined][] = [
-    [{ x, y, w, h: top[0] }, top[1]],
-    [{ x: num(x + w - side[0]), y, w: side[0], h }, side[1]],
-    [{ x, y: num(y + h - low[0]), w, h: low[0] }, low[1]],
-    [{ x, y, w: start[0], h }, start[1]],
-  ]
-  const drawn = strips
-    .filter(([strip, colour]) => colour && strip.w > 0 && strip.h > 0)
-    .map(([strip, colour]) => shape(strip, 0, undefined, { fill: colour }))
-    .join('')
+  const drawn = sides.map((side, at) => drawSide(side, at, rect)).join('')
 
   if (drawn === '' || (r === 0 && !corners?.some(Boolean))) return drawn
 
@@ -208,24 +290,27 @@ function bordersOf(box: Box, rect: Rect, corners: Corners | undefined, definitio
   return tag('g', { 'clip-path': edge }, drawn)
 }
 
+/** Where a picture stands that cannot be shown. */
+function placeholder(rect: Rect, r = 0, corners?: Corners): string {
+  const { x, y, w, h } = rect
+  const [right, low] = [num(x + w), num(y + h)]
+
+  return (
+    shape(rect, r, corners, { fill: '#d4d4d4' }) +
+    tag('path', {
+      d: `M${x} ${y}L${right} ${low}M${right} ${y}L${x} ${low}`,
+      stroke: '#a3a3a3',
+      fill: 'none',
+    })
+  )
+}
+
 function drawBox(box: Box, definitions: Definitions): string {
   const rect = rectOf(box)
   const corners = cornersOf(box.corners)
   const r = size(box.r)
-  const { x, y, w, h } = rect
 
-  if (box.isImage) {
-    const [right, low] = [num(x + w), num(y + h)]
-
-    return (
-      shape(rect, r, corners, { fill: '#d4d4d4' }) +
-      tag('path', {
-        d: `M${x} ${y}L${right} ${low}M${right} ${y}L${x} ${low}`,
-        stroke: '#a3a3a3',
-        fill: 'none',
-      })
-    )
-  }
+  if (box.isImage) return placeholder(rect, r, corners)
 
   const fills = [
     colourFrom(box.fill),
@@ -247,18 +332,47 @@ const decorationOf = (value: unknown) =>
     .filter(word => /^(underline|overline|line-through)$/.test(word))
     .join(' ') || undefined
 
-function drawText(text: Text): string {
+/** The words of `font-variant` worth keeping. */
+const variantOf = (value: unknown) =>
+  String(value ?? '')
+    .split(' ')
+    .filter(word =>
+      /^((all-)?(small|petite)-caps|unicase|titling-caps|(lining|oldstyle|tabular|proportional)-nums|(diagonal|stacked)-fractions|ordinal|slashed-zero)$/.test(
+        word,
+      ),
+    )
+    .join(' ') || undefined
+
+/** What a text is written in, which texts beside each other mostly share. */
+const styleOf = (text: Text): Attributes => ({
+  fill: colourFrom(text.color) ?? 'none',
+  'font-size': size(text.size),
+  'font-weight': num(text.weight) || 400,
+  'font-family': String(text.family).replace(/[^\p{L}\p{N}\s,"'._-]/gu, ''),
+})
+
+function drawText(
+  text: Text,
+  definitions: Definitions,
+  shared: Shared,
+): string {
+  const { gradient } = text
+  const fill =
+    gradient?.over && gradientFill(rectOf(gradient.over), gradient, definitions)
+  const style = { ...styleOf(text), ...(fill && { fill }) }
+
   return tag(
     'text',
     {
       x: num(text.x),
       y: num(text.y),
-      fill: colourFrom(text.color) ?? 'none',
-      'font-size': size(text.size),
-      'font-weight': num(text.weight) || 400,
-      'font-family': String(text.family).replace(/[^\p{L}\p{N}\s,"'._-]/gu, ''),
+      ...Object.fromEntries(
+        Object.entries(style).filter(([name, value]) => shared?.[name] !== value),
+      ),
       'font-style': text.isItalic ? 'italic' : undefined,
+      'font-variant': variantOf(text.variant),
       'letter-spacing': num(text.spacing) || undefined,
+      'word-spacing': num(text.wordSpacing) || undefined,
       'text-decoration': decorationOf(text.decoration),
       // The width it had in the browser, whatever font is found here.
       textLength: size(text.w) || undefined,
@@ -267,13 +381,36 @@ function drawText(text: Text): string {
   )
 }
 
-function drawSvg(svg: Svg): string {
-  const { x, y, w, h } = rectOf(svg)
+/** What a drawing starts from, where the texts around it share a style. */
+const PLAIN: Attributes = {
+  fill: '#000',
+  'font-size': 16,
+  'font-weight': 400,
+  'font-family': 'serif',
+}
+
+function drawSvg(
+  svg: Svg,
+  prefix: string,
+  budget: Budget,
+  shared: Shared,
+): string {
+  const rect = rectOf(svg)
+  const { x, y, w, h } = rect
   const viewBox = String(svg.viewBox)
     .trim()
     .split(/[\s,]+/)
     .map(Number)
-  const { attributes, inner } = cleanDrawing(svg.attrs, String(svg.inner))
+  const clean = cleanDrawing(svg.attrs, String(svg.inner), prefix, budget)
+
+  if (!clean) return placeholder(rect)
+
+  const { attributes, inner } = clean
+  const plain = !shared
+    ? {}
+    : inner.includes('<text')
+      ? PLAIN
+      : { fill: PLAIN.fill }
 
   return tag(
     'svg',
@@ -286,6 +423,7 @@ function drawSvg(svg: Svg): string {
         viewBox.length === 4 && viewBox.every(Number.isFinite)
           ? viewBox.join(' ')
           : `0 0 ${w} ${h}`,
+      ...plain,
       ...attributes,
     },
     inner,
@@ -293,13 +431,12 @@ function drawSvg(svg: Svg): string {
 }
 
 /** A thing as drawn, with what a parent cuts off and how it is turned. */
-function draw(paint: Paint, definitions: Definitions): string {
-  let drawn =
-    paint.k === 'box'
-      ? drawBox(paint, definitions)
-      : paint.k === 'text'
-        ? drawText(paint)
-        : drawSvg(paint)
+function placed(
+  paint: Paint,
+  inner: string,
+  definitions: Definitions,
+): string {
+  let drawn = inner
 
   if (drawn === '') return ''
 
@@ -324,33 +461,6 @@ function draw(paint: Paint, definitions: Definitions): string {
   return drawn
 }
 
-type Drawn = { paint: Paint; markup: string }
-
-const lengthOf = (items: Drawn[]) =>
-  items.reduce((sum, { markup }) => sum + markup.length, 0)
-
-/** As much as fits: without small print, then icons, then what comes last. */
-function fitting(items: Drawn[], room: number): Drawn[] {
-  let kept = items
-
-  for (const isSpared of [
-    ({ paint }: Drawn) => paint.k !== 'text' || !(paint.size < SMALL_PRINT),
-    ({ paint }: Drawn) => paint.k !== 'svg',
-  ]) {
-    if (lengthOf(kept) <= room) return kept
-    kept = kept.filter(isSpared)
-  }
-
-  let left = room
-
-  return kept.filter(({ markup }) => {
-    if (markup.length > room) return false
-    left -= markup.length
-
-    return left >= 0
-  })
-}
-
 /** Whether a thing shows between two heights of the page. */
 function isBetween(paint: Paint, from: number, to: number): boolean {
   // Where a turn takes it is not worked out: the drawing cuts it off.
@@ -372,26 +482,43 @@ function isBetween(paint: Paint, from: number, to: number): boolean {
 export function redraw(
   capture: Capture,
   section: number,
-): { svg: string; sections: number } {
+): {
+  svg: string
+  sections: number
+  // How much did not fit, where something did not.
+  leftOut?: { drawings: number; texts: number; boxes: number }
+} {
   const w = Math.max(size(capture.w), 1)
   const h = Math.max(size(capture.h), 1)
   const sections = Math.max(Math.ceil(h / SECTION), 1)
   const at = Math.min(Math.max(Math.trunc(num(section)), 0), sections - 1)
   const top = at * SECTION
   const height = Math.min(h - top, SECTION)
-  const items = capture.paint
-    .filter(paint => isBetween(paint, top, top + height))
+  const paints = capture.paint.filter(paint =>
+    isBetween(paint, top, top + height),
+  )
+  const shared = styleShared(
+    paints.flatMap(paint => (paint.k === 'text' ? [styleOf(paint)] : [])),
+  )
+  const definitions = new Definitions()
+  const budget: Budget = { left: MOST_REPEATS }
+  const items = paints
     .map((paint, i): Drawn => {
-      const definitions = new Definitions(`factory-${i}`)
-      const drawn = draw(paint, definitions)
-      const { made } = definitions
+      const inner =
+        paint.k === 'box'
+          ? drawBox(paint, definitions)
+          : paint.k === 'text'
+            ? drawText(paint, definitions, shared)
+            : drawSvg(paint, `factory-d${i}`, budget, shared)
 
       return {
         paint,
-        markup: made.length > 0 ? tag('defs', {}, made.join('')) + drawn : drawn,
+        markup: placed(paint, inner, definitions),
+        uses: definitions.taken(),
       }
     })
-  const page = (inner: string) =>
+    .filter(({ markup }) => markup !== '')
+  const page = (defs: string, inner: string) =>
     tag(
       'svg',
       {
@@ -400,21 +527,23 @@ export function redraw(
         height,
         viewBox: `0 ${top} ${w} ${height}`,
       },
-      tag('rect', {
-        y: top || undefined,
-        width: w,
-        height,
-        fill: colourFrom(capture.bg) ?? '#fff',
-      }) + inner,
+      (defs && tag('defs', {}, defs)) +
+        tag('rect', {
+          y: top || undefined,
+          width: w,
+          height,
+          fill: colourFrom(capture.bg) ?? '#fff',
+        }) +
+        (shared && inner ? tag('g', shared, inner) : inner),
     )
-  const room = MOST - page('').length
+  const room = MOST - page(' ', ' ').length
+  const { kept, leftOut } = asLongAsFits(items, definitions.made, room)
+  const used = new Set(kept.flatMap(({ uses }) => uses))
+  const defs = [...definitions.made].filter(([id]) => used.has(id))
 
   return {
-    svg: page(
-      fitting(items, room)
-        .map(({ markup }) => markup)
-        .join(''),
-    ),
+    svg: page(defs.map(([, each]) => each).join(''), faded(kept)),
     sections,
+    ...(leftOut && { leftOut }),
   }
 }

@@ -4,6 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="0;url=OUTSIDE/refresh">
+<meta http-equiv="refresh" content="0;url=about:blank">
 <link rel="preconnect" href="OUTSIDE">
 <link rel="prefetch" href="OUTSIDE/prefetch">
 <link rel="stylesheet" href="file://DESIGN/tokens.css">
@@ -20,7 +21,11 @@ p { font-family: x; background: url(OUTSIDE/background.png); }
 <body onload="document.body.innerHTML = 'RAN'">
 <section data-state="default">
 <p class="probe">Probe</p>
-<form><input name="style"><input name="getAttribute"><input name="childNodes"></form>
+<form style="transform: rotate(1deg); position: sticky; top: 0; background: rgb(4, 5, 6)">
+<input name="style"><input name="getAttribute"><input name="childNodes"><input name="getBoundingClientRect"><input name="setAttribute"><input name="hasAttribute" id="parentElement"><input name="offsetHeight" type="radio" checked>
+</form>
+<form name="querySelectorAll"></form><img name="createElement" alt=""><img name="body" alt="">
+<iframe srcdoc="<meta http-equiv=refresh content='0;url=OUTSIDE/srcdoc'>"></iframe>
 <img src="OUTSIDE/image.png" alt="" onerror="document.body.innerHTML = 'RAN'">
 <iframe src="OUTSIDE/frame"></iframe>
 <svg width="50" height="50" onload="alert(1)">

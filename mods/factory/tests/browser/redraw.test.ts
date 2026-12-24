@@ -159,9 +159,24 @@ describe('redraw', () => {
     expect(drawn(box({ border: all, r: 8 }))).toContain(
       '<rect x="10.5" y="20.5" width="99" height="49" rx="7.5" fill="none" stroke="rgb(5, 5, 5)" stroke-width="1"/>',
     )
-    expect(drawn(box({ border: all, dash: 'dashed' }))).toMatch(
+    expect(drawn(box({ border: all, strokes: ['dashed', 'dashed', 'dashed', 'dashed'] }))).toMatch(
       /stroke-dasharray="/,
     )
+    // Two lines of a third each, and a dotted line along one side.
+    const thick: Box['border'] = [6, 6, 6, 6].map(w => [w, 'rgb(5, 5, 5)'])
+    expect(
+      drawn(box({ border: thick, strokes: ['double', 'double', 'double', 'double'] })).match(
+        /stroke-width="2"/g,
+      ),
+    ).toHaveLength(2)
+    expect(
+      drawn(box({ border: left, strokes: ['solid', 'solid', 'solid', 'dotted'] })),
+    ).toMatch(/<path d="M12 \d+V\d+" [^>]*stroke-dasharray="0 8"/)
+    expect(
+      drawn(box({ border: left, strokes: ['solid', 'solid', 'solid', 'double'] })).match(
+        /fill="rgb\(7, 7, 7\)"/g,
+      ),
+    ).toHaveLength(2)
     expect(drawn(box({ border: left }))).toContain(
       '<rect x="10" y="20" width="4" height="50" fill="rgb(7, 7, 7)"/>',
     )
@@ -199,6 +214,39 @@ describe('redraw', () => {
     expect(svg).toContain('font-style="italic"')
     expect(svg).toContain('text-decoration="underline line-through"')
     expect(svg).toContain('transform="matrix(0 1 -1 0 5 6)"')
+  })
+
+  test('what is faded together is one group, nested ones too', () => {
+    const svg = drawn(
+      box({ fill: '#111', fade: [[1, 0.8]] }),
+      text({ s: 'one', fade: [[1, 0.8]] }),
+      text({ s: 'two', fade: [[1, 0.8], [2, 0.5]] }),
+      text({ s: 'three' }),
+    )
+
+    expect(svg.match(/opacity="0\.8"/g)).toHaveLength(1)
+    expect(svg).toMatch(
+      /<g opacity="0\.8"><rect.*one<\/text>.*<g opacity="0\.5">.*two<\/text>.*<\/g><\/g>.*three/,
+    )
+    expect(isWellFormed(svg)).toBe(true)
+  })
+
+  test('letters: their figures, capitals, and a gradient to fill them', () => {
+    const svg = drawn(
+      text({
+        variant: 'small-caps tabular-nums',
+        wordSpacing: 3,
+        gradient: {
+          angle: 90,
+          stops: ['rgb(1, 1, 1)', 'rgb(2, 2, 2)'],
+          over: { x: 10, y: 0, w: 60, h: 40 },
+        },
+      }),
+    )
+
+    expect(svg).toContain('font-variant="small-caps tabular-nums"')
+    expect(svg).toContain('word-spacing="3"')
+    expect(svg).toMatch(/<linearGradient id="([\w-]+)".*<text[^>]*fill="url\(#\1\)"/)
   })
 
   test('an image is a grey box with a cross', () => {
@@ -266,7 +314,35 @@ describe('redraw: what a page may not bring along', () => {
     const inner =
       '<defs><linearGradient id="a"><stop offset="0" stop-color="rgb(1, 1, 1)"/></linearGradient></defs><rect width="9" height="9" fill="url(#a)"/><text x="1" y="2">A &amp; &lt;B</text>'
 
-    expect(drawn(icon(inner))).toContain(inner)
+    // With names of their own, which no other drawing has.
+    expect(drawn(icon(inner)).replace(/factory-\w+-a\b/g, 'a')).toContain(inner)
+    const two = drawn(icon(inner), icon(inner, { x: 40 }))
+    const ids = [...two.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  test('drawings that repeat others without end are not drawn', () => {
+    const bomb = (name: string, reference: string) =>
+      Array.from(
+        { length: 9 },
+        (_, i) =>
+          `<${name} id="m${i}">${`<rect width="9" height="9" ${reference}="url(#m${i + 1})"/>`.repeat(10)}</${name}>`,
+      ).join('') + `<rect width="9" height="9" ${reference}="url(#m0)"/>`
+
+    for (const inner of [
+      bomb('mask', 'mask'),
+      bomb('pattern', 'fill'),
+      bomb('clipPath', 'clip-path'),
+      '<mask id="a"><rect mask="url(#a)"/></mask><rect mask="url(#a)"/>',
+    ]) {
+      const svg = drawn(icon(inner))
+      expect(svg, inner.slice(0, 40)).not.toMatch(/<mask|<pattern|m1/)
+      expect(svg).toContain('#d4d4d4')
+    }
+    // A mask that fades by a gradient is ordinary.
+    const fade =
+      '<linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><mask id="m"><rect width="9" height="9" fill="url(#g)"/></mask><rect width="9" height="9" mask="url(#m)"/>'
+    expect(drawn(icon(fade))).toMatch(/<mask .*mask="url/)
   })
 
   test('colours, numbers and view boxes are only what they should be', () => {
@@ -290,7 +366,8 @@ describe('redraw: what a page may not bring along', () => {
         },
       }),
       box({
-        dash: evil as never,
+        strokes: evil as never,
+        fade: evil as never,
         corners: [evil, 1, 1, 1] as never,
         clip: evil as never,
         fill: '#fff',
@@ -298,6 +375,9 @@ describe('redraw: what a page may not bring along', () => {
       text({
         color: 'url(https://e.vil)',
         decoration: evil,
+        variant: evil,
+        gradient: evil as never,
+        fade: [[1, evil]] as never,
         size: evil as never,
         weight: evil as never,
         turn: [evil] as never,
@@ -342,23 +422,51 @@ describe('redraw: long screens', () => {
     expect(isWellFormed(svg)).toBe(true)
   })
 
-  test('small print goes first, then icons, then the end', () => {
-    const small = Array.from({ length: 900 }, () =>
-      text({ s: 'small', size: 10 }),
+  test('what texts share is written once', () => {
+    const family = '"Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", sans-serif'
+    const rows = Array.from({ length: 480 }, (_, i) =>
+      text({ s: `Row ${i}`, family, y: i * 4, weight: i % 8 ? 400 : 700 }),
     )
+    const { svg, leftOut } = redraw(page(rows, { h: 2400 }), 0)
+
+    expect(svg.match(/Ubuntu/g)).toHaveLength(1)
+    expect(svg.length < 50_000).toBe(true)
+    expect(leftOut).toBe(undefined)
+    expect(svg.match(/font-weight="700"/g)).toHaveLength(60)
+  })
+
+  test('the smallest drawings go first, then small print, and it says so', () => {
+    const small = Array.from({ length: 1200 }, () => text({ s: 'small', size: 10 }))
     const row = Array.from({ length: 300 }, () => text({ s: 'row' }))
-    const big = icon(`<path d="M${'1 '.repeat(30_000)}"/>`)
-    const bigger = icon(`<path d="M${'1 '.repeat(59_000)}"/>`)
+    const path = (length: number) => `<path d="M${'1 '.repeat(length)}"/>`
+    const chart = icon(path(20_000), { w: 600, h: 300 })
+    const dot = icon(path(36_000))
+    const rail = box({ w: 200, h: 2000, fill: '#111' })
 
-    const one = drawn(...small, ...row, big)
-    expect(one).not.toContain('small')
-    expect(one).toContain('<path d="M1 ')
+    const one = redraw(page([dot, ...row, chart, rail]), 0)
+    expect(one.svg).toContain('width="600"')
+    expect(one.svg).not.toContain('width="24"')
+    expect(one.leftOut).toEqual({ drawings: 1, texts: 0, boxes: 0 })
 
-    const two = drawn(...small, ...row, bigger)
-    expect(two).not.toContain('<path d="M1 ')
-    expect(two.match(/>row</g)).toHaveLength(300)
+    const two = redraw(page([...small, ...row, icon(path(59_990), { w: 600, h: 300 }), rail]), 0)
+    expect(two.svg).not.toContain('width="600"')
+    expect(two.svg.match(/>row</g)).toHaveLength(300)
+    expect(two.svg).toContain('height="2000"')
 
     // One thing alone past the limit is left out, not cut in half.
-    expect(drawn(text({ s: 'x'.repeat(200_000) }), text())).toContain('Hello')
+    const three = redraw(page([text({ s: 'x'.repeat(200_000) }), text()]), 0)
+    expect(three.svg).toContain('Hello')
+    expect(three.leftOut).toEqual({ drawings: 0, texts: 1, boxes: 0 })
+  })
+
+  test('too many texts lose the lowest, never a box', () => {
+    const texts = Array.from({ length: 3000 }, (_, i) => text({ s: `Row ${i}`, y: i / 2 }))
+    // A side bar painted last, as one stuck to the edge is.
+    const { svg, leftOut } = redraw(page([...texts, box({ w: 77 }), box({ w: 78, fill: '#111' }), text({ s: 'Menu', y: 20 })], { h: 2400 }), 0)
+
+    expect(svg).toContain('width="78"')
+    expect(svg).toContain('Menu')
+    expect(svg).not.toContain('Row 2999')
+    expect(leftOut!.texts > 0).toBe(true)
   })
 })

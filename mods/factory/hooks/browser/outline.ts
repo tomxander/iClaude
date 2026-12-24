@@ -87,6 +87,25 @@ function chosen(pieces: Piece[], at: number): string {
   return shown ? textFrom(pieces, shown.i, 'option') : ''
 }
 
+/** What a label may be around, whose text is not the label's. */
+const FIELD = /^(select|textarea|button)$/
+
+/** The words of a label without those of the fields in it. */
+function labelFrom(pieces: Piece[], at: number): string {
+  let field = ''
+  const words: string[] = []
+
+  for (const { close, name, text } of pieces.slice(at + 1)) {
+    if (field) {
+      if (close && name === field) field = ''
+    } else if (close && name === 'label') break
+    else if (!close && FIELD.test(name)) field = name
+    else words.push(text)
+  }
+
+  return tidy(words.join(''))
+}
+
 /** The label of each field by the id it names, and of the one it is around. */
 function labelsOf(pieces: Piece[]) {
   const byId = new Map<string, string>()
@@ -95,7 +114,7 @@ function labelsOf(pieces: Piece[]) {
 
   pieces.forEach(({ close, name, attributes }, at) => {
     if (name === 'label') {
-      label = close ? '' : textFrom(pieces, at, 'label')
+      label = close ? '' : labelFrom(pieces, at)
       const id = attributes.get('for')
       if (!close && id) byId.set(id, label)
     } else if (label !== '') around.set(at, label)
@@ -130,7 +149,8 @@ export function outline(html: string, state: StateName): string[] {
     if (heading) {
       lines.push(`${'#'.repeat(Number(heading))} ${textFrom(pieces, at, name)}`)
     } else if (name === 'button') {
-      lines.push(`[${label || textFrom(pieces, at, name) || 'Button'}]`)
+      const named = attributes.get('aria-label')
+      lines.push(`[${named || textFrom(pieces, at, name) || label || 'Button'}]`)
     } else if (name === 'select') field(chosen(pieces, at))
     else if (name === 'textarea') {
       field(textFrom(pieces, at, name) || (attributes.get('placeholder') ?? ''))

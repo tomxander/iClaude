@@ -85,6 +85,17 @@ function cleanAttributes(given: Iterable<[string, string]>): Attributes {
   return kept
 }
 
+/** With the drawing's own names for its ids, and for what refers to them. */
+const prefixed = (attributes: Attributes, prefix: string): Attributes =>
+  Object.fromEntries(
+    Object.entries(attributes).map(([name, value]) => [
+      name,
+      name === 'id'
+        ? `${prefix}-${value}`
+        : String(value).replace(/^url\(#/, `url(#${prefix}-`),
+    ]),
+  )
+
 const NAMED: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -110,15 +121,82 @@ const PIECES =
 
 const ATTRIBUTE = /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
+/** How many elements drawings may still have drawn again by reference. */
+export type Budget = { left: number }
+
+/** An element with an id: from where to where of what is written it goes. */
+type Named = { from: number; to: number }
+
+const REFERENCE = /="url\(#([\w.-]+)\)"/g
+
+/**
+ * How many elements the references in a drawing come to, each followed as
+ * often as it is drawn: a few masks within masks are millions. Endless where
+ * one leads back to itself.
+ */
+function repeatsIn(written: string[], named: Map<string, Named>): number {
+  const known = new Map<string, number>()
+
+  const within = (from: number, to: number): number => {
+    let sum = 0
+
+    for (const piece of written.slice(from, to)) {
+      for (const [, id] of piece.matchAll(REFERENCE)) sum += weigh(id!)
+    }
+
+    return sum
+  }
+  const weigh = (id: string): number => {
+    const element = named.get(id)
+
+    if (!element) return 0
+    if (!known.has(id)) {
+      // For whoever comes back to it while it is being weighed.
+      known.set(id, Infinity)
+      known.set(
+        id,
+        element.to - element.from + within(element.from, element.to),
+      )
+    }
+
+    return known.get(id)!
+  }
+
+  return within(0, written.length)
+}
+
 /**
  * An inline SVG written out anew from the shapes and values above, well formed
  * whatever came in: a tag left open is closed, one that closes nothing goes.
+ * Its ids get `prefix`, for two drawings not to share one. Undefined where it
+ * repeats itself more than `budget` has left.
  */
 export function cleanDrawing(
   attrs: Record<string, string>,
   inner: string,
-): { attributes: Attributes; inner: string } {
-  const written: string[] = []
+  prefix: string,
+  budget: Budget,
+): { attributes: Attributes; inner: string } | undefined {
+  // The drawing's own tag comes first, for what it refers to.
+  const own = prefixed(
+    cleanAttributes(
+      Object.entries(attrs ?? {})
+        .filter(([name]) => !/^(x|y|width|height|viewBox|id)$/.test(name))
+        .map(([name, value]) => [name, String(value)]),
+    ),
+    prefix,
+  )
+  const written: string[] = [tag('svg', own)]
+  const named = new Map<string, Named>()
+  const starts: number[] = []
+  const ids: (string | undefined)[] = []
+  const closeOne = () => {
+    written.push(`</${open.pop()}>`)
+
+    const id = ids.pop()
+    const from = starts.pop()!
+    if (id && !named.has(id)) named.set(id, { from, to: written.length })
+  }
   const open: string[] = []
   // The element being left out, and how deep in others of its name.
   let left: { name: string; depth: number } | undefined
@@ -141,7 +219,7 @@ export function cleanDrawing(
       const at = open.lastIndexOf(name)
 
       if (at < 0) continue
-      while (open.length > at) written.push(`</${open.pop()}>`)
+      while (open.length > at) closeOne()
       continue
     }
 
@@ -150,26 +228,33 @@ export function cleanDrawing(
       continue
     }
 
-    const attributes = cleanAttributes(
-      [...rest!.matchAll(ATTRIBUTE)].map(([, key, double, single]) => [
-        key!,
-        unescaped(double ?? single ?? ''),
-      ]),
+    const attributes = prefixed(
+      cleanAttributes(
+        [...rest!.matchAll(ATTRIBUTE)].map(([, key, double, single]) => [
+          key!,
+          unescaped(double ?? single ?? ''),
+        ]),
+      ),
+      prefix,
     )
     const alone = tag(name, attributes)
+    const id = attributes.id === undefined ? undefined : String(attributes.id)
 
     written.push(self ? alone : `${alone.slice(0, -2)}>`)
-    if (!self) open.push(name)
+    if (!self) {
+      open.push(name)
+      ids.push(id)
+      starts.push(written.length - 1)
+    } else if (id && !named.has(id)) {
+      named.set(id, { from: written.length - 1, to: written.length })
+    }
   }
 
-  while (open.length > 0) written.push(`</${open.pop()}>`)
+  while (open.length > 0) closeOne()
 
-  return {
-    attributes: cleanAttributes(
-      Object.entries(attrs ?? {})
-        .filter(([name]) => !/^(x|y|width|height|viewBox|id)$/.test(name))
-        .map(([name, value]) => [name, String(value)]),
-    ),
-    inner: written.join(''),
-  }
+  budget.left -= repeatsIn(written, named)
+
+  return budget.left < 0
+    ? undefined
+    : { attributes: own, inner: written.slice(1).join('') }
 }

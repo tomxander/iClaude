@@ -129,6 +129,69 @@ describe('the drawn check: ready', () => {
   })
 })
 
+describe('the drawn check: what is not known', () => {
+  const PHOTO = {
+    ...pictureOf([{ s: 'On a photo' }]),
+  }
+  PHOTO.paint.unshift({ k: 'box', x: 0, y: 0, w: 390, h: 400, r: 0, border: [], isImage: true })
+
+  test('texts that could not be measured are named, kept too', async ($, on) => {
+    const { clock } = await drawn(on, atDesign(), ({ screen }) =>
+      screen === 'home' ? JSON.stringify(PHOTO) : picture(),
+    )
+    const told =
+      '1 text on a picture or drawing was not measured: "On a photo" (home).'
+
+    expect(await station($, ready)).toMatch(/Design is ready/)
+    await clock.advance(5000)
+    expect(await factory($, 'approve')).toContain(told)
+  })
+
+  test('a screen that fails by itself takes no other with it', async ($, on) => {
+    const { shots } = await drawn(on, atDesign(), ({ screen }) =>
+      screen === 'split'
+        ? { exitCode: 1, stderr: 'the page took too long' }
+        : picture([{ s: 'Pale', color: GREY }]),
+    )
+
+    const text = await station($, ready)
+    expect(text).toMatch(/history\.html.*Pale.*home\.html.*Pale/s)
+    expect(text).toContain(
+      'could not be checked for screens/split.html: the page took too long.',
+    )
+    expect(shots.filter(({ screen }) => screen !== 'split')).toHaveLength(4)
+  })
+
+  test('a state that fails is told with its width', async ($, on) => {
+    await drawn(on, atDesign(), ({ state, width }) =>
+      state === 'empty' && width === 390
+        ? { exitCode: 1, stderr: 'odd' }
+        : picture(),
+    )
+
+    expect(await station($, ready)).toContain(
+      'could not be checked for screens/split.html (state "empty" at 390 px): odd.',
+    )
+  })
+
+  test('when the machine is at fault the rest is not tried, and said so', async ($, on) => {
+    let isFirst = true
+    const { shots } = await drawn(on, atDesign(), () => {
+      const ran = isFirst
+        ? { exitCode: 2, stderr: 'the browser did not start' }
+        : picture()
+      isFirst = false
+
+      return ran
+    })
+
+    const text = await station($, ready)
+    expect(text).toMatch(/could not be checked for [^:]*: the browser did not start\./)
+    expect(text).toMatch(/Not tried after that: screens\//)
+    expect(shots.length < 8).toBe(true)
+  })
+})
+
 describe('the drawn check: what was seen is kept', () => {
   test('approving an unchanged design takes no picture', async ($, on) => {
     const { shots, line, clock } = await drawn(on, atDesign(), () => picture())

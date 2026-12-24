@@ -1,0 +1,214 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { contrastIn } from '../../hooks/checks/contrast'
+import { redraw } from '../../hooks/browser/redraw'
+// @ts-expect-error A script beside the mod, without types of its own.
+import { STYLES, paintOf } from '../../scripts/paint/index.mjs'
+import type { Capture, Paint } from '../../types'
+// @ts-expect-error What tests/fixtures/record.mjs kept of parts.html.
+import kept from '../fixtures/parts.mjs'
+
+type Box = Extract<Paint, { k: 'box' }>
+type Text = Extract<Paint, { k: 'text' }>
+type Svg = Extract<Paint, { k: 'svg' }>
+
+const answer = async (asked: Record<string, string[]>) =>
+  Object.fromEntries(
+    Object.entries(asked).map(([kind, keys]) => [
+      kind,
+      keys.map(key => kept.answers[kind]?.[key]),
+    ]),
+  )
+
+const drawnUp = async (): Promise<Capture> => ({
+  ...kept.size,
+  ...(await paintOf(kept.snapshot, kept.settled, kept.size, answer)),
+})
+
+const textIn = ({ paint }: Capture, s: string) => {
+  const found = paint.find((each): each is Text => each.k === 'text' && each.s === s)
+  if (!found) throw new Error(`no text "${s}"`)
+
+  return found
+}
+
+/** The boxes that hold the start of a text, the lowest first. */
+const boxesAt = ({ paint }: Capture, { x, y }: Text) =>
+  paint.filter(
+    (each): each is Box =>
+      each.k === 'box' &&
+      each.x <= x + 1 &&
+      each.y <= y - 4 &&
+      each.x + each.w > x + 1 &&
+      each.y + each.h > y - 4,
+  )
+
+const under = (capture: Capture, s: string) => boxesAt(capture, textIn(capture, s))
+const placeOf = ({ paint }: Capture, each: Paint) => paint.indexOf(each)
+
+describe('paintOf: a page as Chrome laid it out', () => {
+  test('the record holds the styles that are asked for', () => {
+    // Else: node tests/fixtures/record.mjs
+    expect(kept.styles).toEqual(STYLES)
+  })
+
+  test('a faded element is a group, and its colours stay whole', async () => {
+    const page = await drawnUp()
+    const [outer] = textIn(page, 'Group').fade!
+
+    expect(outer![1]).toBe(0.8)
+    expect(under(page, 'Group')).toMatchObject([{ fill: 'rgb(0, 0, 0)', fade: [outer] }])
+    expect(textIn(page, 'Group').color).toBe('rgb(255, 255, 255)')
+    expect(textIn(page, 'Nested').fade).toMatchObject([outer, [textIn(page, 'Nested').fade![1]![0], 0.5]])
+  })
+
+  test('a url() background is a picture, of its own size where it has one', async () => {
+    const page = await drawnUp()
+
+    expect(under(page, 'On a picture')).toMatchObject([{ isImage: true, w: 200, h: 40 }])
+    expect(under(page, 'Beside an icon')).toMatchObject([{ fill: 'rgb(238, 238, 238)' }])
+    expect(page.paint.some(each => each.k === 'box' && each.isImage && each.w === 16 && each.x === 176)).toBe(true)
+  })
+
+  test('a gradient keeps its angle and the places of its stops', async () => {
+    const page = await drawnUp()
+
+    expect(under(page, 'Along')[0]!.gradient).toEqual({
+      angle: 90,
+      stops: ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'],
+      at: [0, 0.5],
+    })
+  })
+
+  test('what a parent cuts off, with its round corners', async () => {
+    const page = await drawnUp()
+    const words = textIn(page, 'Cut off by what it stands in, all of it')
+
+    expect(words.clip).toMatchObject({ x: 0, w: 200, h: 40, corners: [8, 8, 8, 8] })
+    expect(under(page, words.s).at(-1)!.clip).toEqual(words.clip)
+  })
+
+  test('a turned box and its text turn alike', async () => {
+    const page = await drawnUp()
+    const { turn } = textIn(page, 'Turned')
+
+    expect(turn!.slice(0, 2)).toEqual([0.99863, -0.05234])
+    expect(page.paint.filter(each => each.turn?.[1] === turn![1])).toHaveLength(2)
+  })
+
+  test('a text ends in dots where its box or its lines do', async () => {
+    const page = await drawnUp()
+    const words = page.paint.flatMap(each => (each.k === 'text' ? [each.s] : []))
+
+    expect(words.filter(s => s.endsWith('…'))).toEqual(['Ended in d…', 'two lines…'])
+    expect(words).not.toContain('it there may be')
+  })
+
+  test('a field shows its placeholder, inside its padding', async () => {
+    const page = await drawnUp()
+    const words = textIn(page, 'Placeholder')
+
+    expect(words.color).toBe('rgb(117, 117, 117)')
+    expect(under(page, 'Placeholder')).toHaveLength(1)
+    expect(words.x > under(page, 'Placeholder')[0]!.x).toBe(true)
+  })
+
+  test("CSS's own order: below, then as it comes, then by z-index", async () => {
+    const page = await drawnUp()
+    const [behind] = under(page, 'Behind')
+
+    expect(behind!.fill).toBe('rgb(17, 34, 51)')
+    expect(placeOf(page, behind!) < placeOf(page, textIn(page, 'Behind'))).toBe(true)
+
+    const order = ['None', 'One', 'Two'].map(s => placeOf(page, textIn(page, s)))
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+  })
+
+  test('what is closed is not there', async () => {
+    const words = (await drawnUp()).paint.flatMap(each => (each.k === 'text' ? [each.s] : []))
+
+    expect(words).toContain('Summary')
+    expect(words.join(' ')).not.toMatch(/Bare|Closed/)
+  })
+
+  test('shadows with an edge and outlines are drawn, blurred ones are not', async () => {
+    const page = await drawnUp()
+    const line = page.paint.find(
+      (each): each is Box => each.k === 'box' && each.border[0]?.[1] === 'rgb(7, 8, 9)',
+    )!
+
+    const inset = 'rgb(4, 5, 6)'
+    expect(under(page, 'Ringed')).toMatchObject([
+      { w: 204, h: 44, border: Array(4).fill([2, 'rgb(1, 2, 3)']) },
+      { w: 200, h: 40, border: [[0, inset], [0, inset], [3, inset], [0, inset]] },
+    ])
+    expect(line).toMatchObject({ w: 208, h: 48, r: 8 })
+    expect(placeOf(page, line) > placeOf(page, textIn(page, 'Outlined'))).toBe(true)
+  })
+
+  test('lines set in columns are each in their own', async () => {
+    const page = await drawnUp()
+
+    expect(textIn(page, 'First column').x).toBe(0)
+    expect(textIn(page, 'the second')).toMatchObject({ x: 110, y: textIn(page, 'First column').y })
+  })
+
+  test('small capitals, an underline of its own, and a hyphen', async () => {
+    const page = await drawnUp()
+    const offset = textIn(page, 'Offset')
+
+    expect(textIn(page, 'Caps 12').variant).toBe('small-caps tabular-nums')
+    expect(textIn(page, 'Plain').decoration).toBe('underline')
+    expect(offset.decoration).toBe(undefined)
+    expect(page.paint).toContainEqual({
+      k: 'box',
+      x: offset.x,
+      y: Math.round((offset.y + 4) * 10) / 10,
+      w: offset.w,
+      h: 3,
+      r: 0,
+      border: [],
+      fill: 'rgb(10, 11, 12)',
+    })
+    expect(textIn(page, 'Hyphen-').w > 50).toBe(true)
+  })
+
+  test('each side of a border has its own stroke', async () => {
+    const page = await drawnUp()
+
+    expect(under(page, 'Bordered')[0]!.strokes).toEqual(['double', 'double', 'double', 'dotted'])
+  })
+
+  test('a drawing has what it borrows, where it paints and its words', async () => {
+    const page = await drawnUp()
+    const ring = page.paint.find((each): each is Svg => each.k === 'svg')!
+
+    expect(ring.inner).toMatch(/^<defs><linearGradient id="lent">.*rgb\(19, 20, 21\)/)
+    expect(ring.labels).toMatchObject([{ s: 'In', size: 9, color: 'rgb(170, 187, 204)' }])
+    // The middle of the ring is bare, its edge is not.
+    const { cell, across, marks } = ring.inked!
+    const at = (x: number, y: number) =>
+      marks[Math.floor(y / cell) * across + Math.floor(x / cell)]
+    expect([at(30, 30), at(4, 30), at(30, 56)]).toEqual(['0', '1', '1'])
+  })
+
+  test('words filled with a gradient, and words that run down', async () => {
+    const page = await drawnUp()
+
+    expect(textIn(page, 'Filled').gradient).toMatchObject({
+      stops: ['rgb(22, 23, 24)', 'rgb(25, 26, 27)'],
+      over: { x: 0, w: 200 },
+    })
+    expect(textIn(page, 'Down').turn!.slice(0, 4)).toEqual([0, 1, -1, 0])
+  })
+
+  test('the check and the drawing take all of it', async () => {
+    const page = await drawnUp()
+    const { problems, unmeasured } = contrastIn('parts', page)
+
+    expect(unmeasured).toEqual(['On a picture'])
+    expect(problems.join('\n')).not.toMatch(/Group|Behind|Cut off|Turned|Mid|Filled|Down|Ringed/)
+    expect(problems.join('\n')).toMatch(/"Along".*"In"/s)
+    expect(redraw(page, 0).leftOut).toBe(undefined)
+  })
+})

@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- One of each thing scripts/paint/ has to get right. record.mjs keeps it as
+     Chrome lays it out, for the tests of the suite, which has no browser. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { font: 16px/20px Arial, sans-serif; color: #111; background: #fff; }
+section > * { margin-bottom: 10px; }
+.box { width: 200px; height: 40px; }
+</style>
+</head>
+<body>
+<section data-state="default">
+<div class="box" style="background: #000; color: #fff; opacity: .8">Group <b style="opacity: .5">Nested</b></div>
+<div class="box" style="background-image: url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)">On a picture</div>
+<div class="box" style="background: url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7) no-repeat right 8px center / 16px, #eee">Beside an icon</div>
+<div class="box" style="background: linear-gradient(90deg, #000 0%, #fff 50%)">Along</div>
+<div class="box" style="overflow: hidden; border-radius: 8px"><span style="display: inline-block; width: 300px; background: #123; color: #fff; white-space: nowrap">Cut off by what it stands in, all of it</span></div>
+<div class="box" style="transform: rotate(-3deg); background: #a11; color: #fff">Turned</div>
+<div style="width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Ended in dots by a narrow box</div>
+<div style="width: 100px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2">Clamped to two lines whatever more of it there may be</div>
+<input style="display: block; font: 16px Arial; width: 200px" placeholder="Placeholder">
+<div style="color: #fff"><span style="position: relative; display: inline-block">Behind<i style="position: absolute; inset: 0; z-index: -1; background: #123"></i></span></div>
+<div class="box" style="position: relative; isolation: isolate"><u style="position: absolute; z-index: 2; background: #222">Two</u><s style="position: absolute; background: #333">None</s><q style="position: absolute; z-index: 1; background: #444">One</q></div>
+<details><summary>Summary</summary>Bare words <p>Closed words</p></details>
+<div class="box" style="box-shadow: 0 0 0 2px #010203, 0 4px 9px #000, inset 0 -3px #040506">Ringed</div>
+<div class="box" style="outline: 2px solid #070809; outline-offset: 2px; border-radius: 4px">Outlined</div>
+<div style="columns: 2; column-gap: 10px; width: 210px">First column has some words and the second has the rest of them</div>
+<p><span style="font-variant: small-caps tabular-nums">Caps 12</span> <a style="text-decoration: underline 3px #0a0b0c; text-underline-offset: 4px">Offset</a> <u>Plain</u></p>
+<div class="box" style="border: 6px double #0d0e0f; border-left: 4px dotted #101112">Bordered</div>
+<svg width="0" height="0" style="position: absolute"><linearGradient id="lent"><stop stop-color="#131415"/></linearGradient></svg>
+<div style="position: relative; width: 60px"><svg style="display: block" width="60" height="60"><circle cx="30" cy="30" r="26" fill="none" stroke="url(#lent)" stroke-width="6"/><text x="22" y="20" font-size="9" fill="#abc">In</text></svg><b style="position: absolute; left: 20px; top: 20px">Mid</b></div>
+<h2 style="background: linear-gradient(90deg, #161718, #191a1b); -webkit-background-clip: text; color: transparent; width: 200px">Filled</h2>
+<p style="width: 60px; hyphens: manual">Hyphen&shy;ated</p>
+<p style="writing-mode: vertical-rl">Down</p>
+</section>
+</body>
+</html>
