@@ -7,13 +7,13 @@ import { atBrief, atBuild, atDesign } from '../fixtures/lines'
 const ROOT = '/work'
 
 const NONE: Kept = { kind: 'none' }
-const DAMAGED: Kept = { kind: 'damaged' }
+const DAMAGED: Kept = { kind: 'damaged', what: 'file' }
 const BRIEF: Kept = { kind: 'line', line: atBrief() }
 const DESIGN: Kept = { kind: 'line', line: atDesign() }
 const BUILD: Kept = { kind: 'line', line: atBuild() }
 
 const AT_BRIEF =
-  'The factory line is at Brief. App code starts once the person approves the brief and then the design. Until then, write only under .factory/.'
+  'The factory line is at Brief. App code starts once the person approves the brief and then the design, each with /factory approve. Until then, write only under .factory/.'
 const AT_DESIGN =
   'The factory line is at Design. App code starts once the person approves the design with /factory approve. Until then, write only under .factory/.'
 const UNREADABLE =
@@ -129,6 +129,33 @@ describe('paths', () => {
     }
     expect(at('.factory\\line.json', BUILD)).toMatch(/Only the factory/)
     expect(at('D:\\other\\app.ts', DESIGN)).toBe(undefined)
+  })
+
+  test('each kind of damage names a way out that works', () => {
+    const why = (what: 'record' | 'store' | 'approved') =>
+      refusal('src/a.ts', { kind: 'damaged', what })
+
+    expect(why('record')).toMatch(/run \/factory end/)
+    expect(why('store')).toMatch(/Try again/)
+    expect(why('store')).not.toMatch(/factory end/)
+    expect(why('approved')).toMatch(/Try again, or .* \/factory end/)
+  })
+
+  test('in a worktree both copies are guarded and one .factory/ is right', () => {
+    const copy = '/work/.claude/worktrees/one'
+    const at = (path: string, kept: Kept) =>
+      refusalFor(path, copy, copy, kept, ROOT)
+
+    expect(at('src/a.ts', DESIGN)).toBe(AT_DESIGN)
+    expect(at('/work/src/a.ts', DESIGN)).toBe(AT_DESIGN)
+    expect(at('/work/.factory/design/flows.md', DESIGN)).toBe(undefined)
+    expect(at('.factory/design/flows.md', DESIGN)).toBe(
+      "This is a worktree, and the factory's files are in the main checkout. Write /work/.factory/design/flows.md instead. If this session may not write there, leave the worktree first with ExitWorktree.",
+    )
+    expect(at('.factory/line.json', DESIGN)).toMatch(/Only the factory/)
+    expect(at('src/a.ts', BUILD)).toBe(undefined)
+    expect(at('.factory/design/flows.md', BUILD)).toBe(DESIGN_FROZEN)
+    expect(at('/work/.factory/design/flows.md', BUILD)).toBe(DESIGN_FROZEN)
   })
 
   test('elsewhere a backslash hides neither a protected name nor an escape', () => {

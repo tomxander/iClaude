@@ -1,10 +1,15 @@
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { Approvals, Line, Station, Status } from '../../types'
+import { statOf } from './place'
+import type { Place } from './place'
+
+/** What could not be read: `line.json`, or one of the factory's own records. */
+export type Damage = 'file' | 'record' | 'store' | 'approved'
 
 export type Kept =
   | { kind: 'none' }
-  | { kind: 'damaged' }
+  | { kind: 'damaged'; what: Damage }
   | { kind: 'line'; line: Line }
 
 /** The stations the person approves, in the order the line reaches them. */
@@ -41,9 +46,21 @@ const isName = (value: unknown): value is string =>
 /** The most one `$.fs.read` answers. */
 const READ_BYTES = 4 * 1024 * 1024
 
-const lineFile = (root: string) => `${root}/.factory/line.json`
+const lineFile = (folder: string) => `${folder}/.factory/line.json`
 
-const approvalsKey = (root: string) => `approvals:${root}`
+/** The text the factory last wrote to `line.json`: the line itself. */
+const lineKey = (home: string) => `line:${home}`
+
+const approvalsKey = (home: string) => `approvals:${home}`
+
+/** Set where a line ended and its `line.json` could not be removed. */
+const endedKey = (home: string) => `ended:${home}`
+
+const baselinesOf = (home: string) => `baseline:${home}\n`
+
+/** The files as they were when the line last had no strays, per folder. */
+export const baselineKey = (home: string, folder: string) =>
+  baselinesOf(home) + folder
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -149,24 +166,40 @@ async function unlessMissing<T>(
   try {
     return await work
   } catch (error) {
-    // Only `$.fs.stat` is bound to say a path is missing, and never of one it
-    // was refused.
-    const isMissing = await $.fs.stat(path).then(
-      () => false,
-      (why: unknown) => / failed: ENOENT$/.test(String(why)),
-    )
-
-    if (isMissing) return null
+    if ((await statOf($, path)) === null) return null
 
     throw error
   }
 }
 
-// A function declaration, as every function here that takes `$` must be: past
-// an import the engine follows `$` into nothing else.
-function textAt($: EngineInterface, path: string) {
-  return unlessMissing($, path, $.fs.read(path))
+const foldersOf = ({ home, root }: Place) => [...new Set([home, root])]
+
+/**
+ * The text of the project's `line.json`, or null where there is none. A
+ * worktree may hold the only one: a branch the main checkout is not on.
+ */
+async function fileText(
+  $: EngineInterface,
+  place: Place,
+): Promise<string | null> {
+  for (const folder of foldersOf(place)) {
+    const path = lineFile(folder)
+
+    try {
+      return await $.fs.read(path)
+    } catch (error) {
+      const found = await statOf($, path)
+
+      // A folder of that name is no line either.
+      if (found !== null && found.kind !== 'dir') throw error
+    }
+  }
+
+  return null
 }
+
+/** Names an editor or the system leaves beside a design's own files. */
+const isLitter = (name: string) => /^\.|~$|\.sw[op]$/.test(name)
 
 /** Every file under `folder`, as paths from `base`; none where it is missing. */
 async function filesUnder(
@@ -178,7 +211,7 @@ async function filesUnder(
   const entries: FsEntry[] =
     (await unlessMissing($, path, $.fs.list(path))) ?? []
   const found = await Promise.all(
-    entries.map(async ({ name, kind }) =>
+    entries.filter(({ name }) => !isLitter(name)).map(async ({ name, kind }) =>
       kind === 'dir'
         ? filesUnder($, base, `${folder}/${name}`)
         : [`${folder}/${name}`],
@@ -229,10 +262,10 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 /** SHA-256 over each file's path and the SHA-256 of its bytes. */
 export async function fingerprint(
   $: EngineInterface,
-  root: string,
+  home: string,
   station: Approvable,
 ): Promise<string> {
-  const base = `${root}/.factory`
+  const base = `${home}/.factory`
   const paths =
     station === 'brief' ? ['brief.md'] : await filesUnder($, base, 'design')
   const files: [string, string][] = []
@@ -248,93 +281,119 @@ export async function fingerprint(
 
 async function approvalsOf(
   $: EngineInterface,
-  root: string,
+  home: string,
 ): Promise<Approvals> {
-  const stored = await $.store.get(approvalsKey(root))
+  const stored = await $.store.get(approvalsKey(home))
 
   return isRecord(stored) ? (stored as Approvals) : {}
 }
 
-export async function readLine(
+/** The line as claimed, less any approval the person did not give. */
+async function checked(
   $: EngineInterface,
-  root: string,
+  home: string,
+  line: Line,
 ): Promise<Kept> {
-  // Anything that goes wrong reads as damaged: `none` would unlock everything.
+  let recorded: Approvals
+
   try {
-    const text = await textAt($, lineFile(root))
+    recorded = await approvalsOf($, home)
+  } catch {
+    return { kind: 'damaged', what: 'store' }
+  }
 
-    if (text === null) return { kind: 'none' }
-
-    const line = lineFrom(text)
-
-    if (!line) return { kind: 'damaged' }
-
-    const recorded = await approvalsOf($, root)
+  try {
     const current: Approvals = {}
 
     for (const station of APPROVABLE) {
       if (line.status[station] === 'approved') {
-        current[station] = await fingerprint($, root, station)
+        current[station] = await fingerprint($, home, station)
       }
     }
 
     return { kind: 'line', line: honoured(line, recorded, current) }
   } catch {
-    return { kind: 'damaged' }
+    return { kind: 'damaged', what: 'approved' }
   }
 }
 
-/** The text of `line.json`, or null where there is none. */
-export function lineText(
+/**
+ * The project's line: the factory's own record of it, else what `line.json`
+ * says, as in a fresh clone. Whatever goes wrong reads as damaged, for `none`
+ * would unlock everything.
+ */
+export async function readLine(
   $: EngineInterface,
-  root: string,
-): Promise<string | null> {
-  return textAt($, lineFile(root))
+  place: Place,
+): Promise<Kept> {
+  const { home } = place
+  let record: unknown
+
+  try {
+    record = await $.store.get(lineKey(home))
+  } catch {
+    return { kind: 'damaged', what: 'store' }
+  }
+
+  if (record !== undefined) {
+    const line = typeof record === 'string' ? lineFrom(record) : null
+
+    return line
+      ? checked($, home, line)
+      : { kind: 'damaged', what: 'record' }
+  }
+
+  let text: string | null
+
+  try {
+    text = await fileText($, place)
+  } catch {
+    text = ''
+  }
+
+  if (text === null) return { kind: 'none' }
+
+  try {
+    if ((await $.store.get(endedKey(home))) === true) return { kind: 'none' }
+  } catch {
+    return { kind: 'damaged', what: 'store' }
+  }
+
+  const line = lineFrom(text)
+
+  return line ? checked($, home, line) : { kind: 'damaged', what: 'file' }
 }
-
-/** What a move left in `line.json`: its text, or null where it ended the line. */
-type Written = { text: string | null }
-
-const written = new Map<string, Written>()
 
 /**
- * The last move made here, a new object for each: how a watcher tells the
- * factory's own change of `line.json` from a command's. Never the line itself,
- * which `readLine` reads from the disk.
+ * Keeps the line, and writes it to `line.json` for people to read and commit;
+ * that copy failing changes nothing.
  */
-export function writtenAt(root: string): Written | undefined {
-  return written.get(root)
-}
-
 export async function writeLine(
   $: EngineInterface,
-  root: string,
+  home: string,
   line: Line,
 ): Promise<void> {
   const text = `${JSON.stringify(line, null, 2)}\n`
 
-  written.set(root, { text })
-  await $.fs.write(lineFile(root), text)
-}
+  await $.store.set(lineKey(home), text)
 
-/** Writes `line.json` back as it was, which is no move. */
-export async function putBack(
-  $: EngineInterface,
-  root: string,
-  text: string,
-): Promise<void> {
-  await $.fs.write(lineFile(root), text)
+  // Past Design the app is being built, and no change to it is a stray.
+  if (line.station !== 'brief' && line.station !== 'design') {
+    await dropBaselines($, home)
+  }
+
+  await $.fs.write(lineFile(home), text).catch(() => undefined)
 }
 
 export async function recordApproval(
   $: EngineInterface,
-  root: string,
+  home: string,
   station: Approvable,
 ): Promise<void> {
-  const print = await fingerprint($, root, station)
+  const print = await fingerprint($, home, station)
 
-  await $.store.set(approvalsKey(root), {
-    ...(await approvalsOf($, root)),
+  await $.store.set(approvalsKey(home), {
+    ...(await approvalsOf($, home)),
     [station]: print,
   })
 }
@@ -342,24 +401,50 @@ export async function recordApproval(
 /** Forgets the approval of `from` and of every station after it. */
 export async function dropApprovals(
   $: EngineInterface,
-  root: string,
+  home: string,
   from: Approvable,
 ): Promise<void> {
-  const { brief } = await approvalsOf($, root)
+  const { brief } = await approvalsOf($, home)
 
   if (from === 'design' && brief !== undefined) {
-    await $.store.set(approvalsKey(root), { brief })
+    await $.store.set(approvalsKey(home), { brief })
   } else {
-    await $.store.delete(approvalsKey(root))
+    await $.store.delete(approvalsKey(home))
   }
 }
 
+/** Forgets the baselines of the project's every copy. */
+export async function dropBaselines(
+  $: EngineInterface,
+  home: string,
+): Promise<void> {
+  for (const key of await $.store.keys()) {
+    if (key.startsWith(baselinesOf(home))) await $.store.delete(key)
+  }
+}
+
+/** Ends the line, whatever state its files are in. */
 export async function endLine(
   $: EngineInterface,
-  root: string,
+  place: Place,
 ): Promise<void> {
+  const { home } = place
+
   // The approvals go first: a line left without them unlocks nothing.
-  await $.store.delete(approvalsKey(root))
-  written.set(root, { text: null })
-  await unlessMissing($, lineFile(root), $.fs.remove(lineFile(root)))
+  await $.store.delete(approvalsKey(home))
+  await dropBaselines($, home)
+  await $.store.delete(lineKey(home))
+  await $.store.delete(endedKey(home))
+
+  for (const folder of foldersOf(place)) {
+    await $.fs.remove(lineFile(folder)).catch(() => undefined)
+  }
+
+  const isGone = await fileText($, place).then(
+    text => text === null,
+    () => false,
+  )
+
+  // One that cannot be removed would read as a line again.
+  if (!isGone) await $.store.set(endedKey(home), true)
 }

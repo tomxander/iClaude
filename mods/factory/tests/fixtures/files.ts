@@ -2,9 +2,6 @@ import type { EngineInterface, FsEntry, FsStat, On } from 'claude-code'
 
 type Answer<T> = { value: T } | { deny: string }
 
-const missing = (path: string) => ({
-  deny: `no such file ${path} failed: ENOENT`,
-})
 
 export type Files = Record<string, string | Uint8Array>
 
@@ -46,6 +43,15 @@ function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
       ? path
       : real(`${links[link]}${path.slice(link.length)}`)
   }
+  const missing = (path: string) => {
+    const isPastFile = Object.keys(files).some(name =>
+      path.startsWith(`${name}/`),
+    )
+
+    return {
+      deny: `no such file ${path} failed: ${isPastFile ? 'ENOTDIR' : 'ENOENT'}`,
+    }
+  }
   const under = (path: string) =>
     Object.keys(files).filter(name => name.startsWith(`${path}/`))
   const isThere = (path: string) =>
@@ -77,6 +83,9 @@ function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
       }
     },
     write: (path: string, text: string): Answer<undefined> => {
+      const denied = missing(path)
+      if (denied.deny.endsWith('ENOTDIR')) return denied
+
       files[path] = text
 
       return { value: undefined }
@@ -169,8 +178,9 @@ const call =
   }
 
 /**
- * A `$` over the same memory, holding `fs` and `store` alone, for calling a
- * module's functions directly: a test cannot make the plugin's calls itself.
+ * A `$` over the same memory, holding `fs`, `store`, `state` and a session at
+ * `/work` alone, for calling a module's functions directly: a test cannot make
+ * the plugin's calls itself. Two over one store are two sessions.
  */
 export function engineOver(
   files: Files,
@@ -178,6 +188,7 @@ export function engineOver(
   disk?: Disk,
 ): EngineInterface {
   const fs = memoryFs(files, disk)
+  const state = new Map<string, unknown>()
 
   return {
     fs: {
@@ -190,12 +201,33 @@ export function engineOver(
     },
     store: {
       get: async (key: string) => store.get(key),
-      set: async (key: string, value: unknown) => {
-        store.set(key, structuredClone(value))
+      set: async (
+        key: string,
+        value: unknown,
+        options?: { ifVersion?: number },
+      ) => {
+        const isSet = options?.ifVersion !== 0 || !store.has(key)
+        if (isSet) store.set(key, structuredClone(value))
+
+        return { isSet, version: 1 }
       },
       delete: async (key: string) => {
         store.delete(key)
       },
+      keys: async () => [...store.keys()],
     },
+    state: {
+      get: async ({ key }: { key: string }) => ({
+        value: state.get(key),
+        version: 0,
+      }),
+      set: async ({ key }: { key: string }, value: unknown) => {
+        state.set(key, value)
+
+        return { isSet: true, version: 0 }
+      },
+    },
+    session: { root: async () => '/work' },
+    vcs: { detect: async () => null },
   } as unknown as EngineInterface
 }

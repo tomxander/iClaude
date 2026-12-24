@@ -10,9 +10,7 @@ export type Line = {
 }
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
 export type Strays = {
-  // App files the shell changed too soon, each with the fingerprint it had
-  // before: null for a file that was not there.
-  first: Record<string, string | null>
+  paths: string[] // app files changed before the design was approved
   isWatchOff: boolean // the project has too many files to watch
 }
 export type StateName = 'default' | 'empty' | 'loading' | 'error'
@@ -84,6 +82,9 @@ declare module 'claude-code' {
       state: StateName
       critique: Critique | null
       strays: Strays
+      // For the watch alone: the strays Claude has been told of, and notes on
+      // commands cut short, which the next command's result carries.
+      watch: { told: string[]; notes: string[] }
       capture: Capture | 'none' | 'working'
     }
   }

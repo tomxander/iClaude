@@ -1,10 +1,20 @@
 import type { EngineInterface } from 'claude-code'
 
 import { readLine } from '../line/keep'
-import type { Kept } from '../line/keep'
+import type { Damage, Kept } from '../line/keep'
+import { placeOf, readingsOf, resolved, slashed, statOf, within } from '../line/place'
+import { ensureBaselines } from './watch'
 
-const DAMAGED =
-  "The factory line's file .factory/line.json can't be read, so app code stays blocked. Restore it from git, or ask the person to run /factory end."
+const DAMAGED: Record<Damage, string> = {
+  file: "The factory line's file .factory/line.json can't be read, so app code stays blocked. Restore it from git, or ask the person to run /factory end.",
+  record:
+    "The factory's record of its line can't be read, so app code stays blocked. Ask the person to run /factory end.",
+  // Ending the line needs the same store, so only a retry can help.
+  store:
+    "The factory can't read its own records just now, so app code stays blocked. Try again; if it keeps failing, tell the person.",
+  approved:
+    "The approved files under .factory/ can't be read, so app code stays blocked. Try again, or ask the person to run /factory end.",
+}
 
 const LINE_FILE =
   ".factory/line.json is the factory's own file. Only the factory moves the line."
@@ -18,68 +28,16 @@ const DESIGN_FROZEN =
 /** Why app code waits, or undefined where the line lets it be written. */
 function blockOf(kept: Kept): string | undefined {
   if (kept.kind === 'none') return undefined
-  if (kept.kind === 'damaged') return DAMAGED
+  if (kept.kind === 'damaged') return DAMAGED[kept.what]
 
   switch (kept.line.station) {
     case 'brief':
-      return 'The factory line is at Brief. App code starts once the person approves the brief and then the design. Until then, write only under .factory/.'
+      return 'The factory line is at Brief. App code starts once the person approves the brief and then the design, each with /factory approve. Until then, write only under .factory/.'
     case 'design':
       return 'The factory line is at Design. App code starts once the person approves the design with /factory approve. Until then, write only under .factory/.'
     default:
       return undefined
   }
-}
-
-const isWindows = (path: string) => /^([A-Za-z]:|\\\\)/.test(path)
-
-/** An absolute path the engine gave, with `/` between its parts. */
-const slashed = (path: string) =>
-  isWindows(path) ? path.replaceAll('\\', '/') : path
-
-/**
- * The ways a path may be read: on Windows a backslash separates. Elsewhere it
- * is part of a name, and what it would separate is judged as well.
- */
-function readingsOf(path: string, root: string): string[] {
-  const separated = path.replaceAll('\\', '/')
-
-  if (!isWindows(root)) return [...new Set([path, separated])]
-
-  // Git Bash spells C:\work as /c/work.
-  return [separated.replace(/^\/([A-Za-z])(?=\/|$)/, '$1:')]
-}
-
-/**
- * The absolute path meant from `cwd`, `/` between its parts, with `.` and `..`
- * folded. `path` separates its parts by `/`; `cwd` is as the engine gives it.
- */
-function resolved(path: string, cwd: string): string {
-  const base = slashed(cwd)
-  const drive = /^[A-Za-z]:/.exec(base)?.[0] ?? ''
-  const isAbsolute = path.startsWith('/')
-  const hasDrive = drive !== '' && /^[A-Za-z]:/.test(path)
-  const full = hasDrive ? path : isAbsolute ? drive + path : `${base}/${path}`
-  const [start] = /^([A-Za-z]:)?/.exec(drive === '' ? '' : full) ?? ['']
-  const parts: string[] = []
-
-  for (const part of full.slice(start.length).split('/')) {
-    if (part === '..') parts.pop()
-    else if (part !== '' && part !== '.') parts.push(part)
-  }
-
-  // A network share keeps the two slashes that make it one.
-  const lead = isWindows(cwd) && full.startsWith('//') ? '//' : '/'
-
-  return start.toUpperCase() + lead + parts.join('/')
-}
-
-/** Where `path` is from `root`, or null where it is outside it. */
-function within(path: string, root: string): string | null {
-  const base = resolved(slashed(root), root).replace(/\/$/, '')
-
-  if (path === base) return ''
-
-  return path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null
 }
 
 const isKeptUnder = (inside: string | null) =>
@@ -90,7 +48,7 @@ function refusalAt(inside: string, kept: Kept): string | undefined {
   const name = inside.toLowerCase()
 
   if (name === '.factory/line.json') {
-    return kept.kind === 'damaged' ? DAMAGED : LINE_FILE
+    return kept.kind === 'damaged' ? DAMAGED[kept.what] : LINE_FILE
   }
 
   const block = blockOf(kept)
@@ -104,18 +62,43 @@ function refusalAt(inside: string, kept: Kept): string | undefined {
   return block === undefined && isDesign ? DESIGN_FROZEN : undefined
 }
 
-/** Why the line refuses a write to `path`, or undefined where it does not. */
+/** The same in a worktree's own copy, whose `.factory/` is not the line's. */
+function refusalInCopy(
+  inside: string,
+  kept: Kept,
+  home: string,
+): string | undefined {
+  const isFactory = /^\.factory\/(?!line\.json$)/i.test(inside)
+
+  return isFactory && blockOf(kept) !== undefined
+    ? `This is a worktree, and the factory's files are in the main checkout. Write ${home}/${inside} instead. If this session may not write there, leave the worktree first with ExitWorktree.`
+    : refusalAt(inside, kept)
+}
+
+/**
+ * Why the line refuses a write to `path`, or undefined where it does not. In
+ * a worktree, `root`, the project's own folder is `home`; both are guarded.
+ */
 export function refusalFor(
   path: string,
   cwd: string,
   root: string,
   kept: Kept,
+  home: string = root,
 ): string | undefined {
   if (kept.kind === 'none') return undefined
 
   for (const reading of readingsOf(path, root)) {
-    const inside = within(resolved(reading, cwd), root)
-    const refusal = inside === null ? undefined : refusalAt(inside, kept)
+    const full = resolved(reading, cwd)
+    // A worktree is often inside its main checkout, so it is asked first.
+    const inCopy = home === root ? null : within(full, root)
+    const inHome = inCopy === null ? within(full, home) : null
+    const refusal =
+      inCopy !== null
+        ? refusalInCopy(inCopy, kept, home)
+        : inHome !== null
+          ? refusalAt(inHome, kept)
+          : undefined
 
     if (refusal !== undefined) return refusal
   }
@@ -146,10 +129,7 @@ async function landingOf(
   let at = path
 
   for (;;) {
-    const found = await $.fs.stat(at, { resolve: true }).catch(why => {
-      if (/ failed: ENOENT$/.test(String(why))) return null
-      throw why
-    })
+    const found = await statOf($, at)
 
     if (found) {
       return found.realPath && [found.realPath, ...missing].join('/')
@@ -170,33 +150,42 @@ export async function refusedWrite(
   $: EngineInterface,
   path: unknown,
 ): Promise<string | undefined> {
-  const root = await $.session.root()
-  const kept = await readLine($, root)
+  const place = await placeOf($)
+  const kept = await readLine($, place)
 
   if (kept.kind === 'none') return undefined
   if (typeof path !== 'string') throw new Error('the call names no file')
 
+  const { root, isWorktree } = place
+  const block = blockOf(kept)
+
+  // Before anything is written, for the strays to be told by.
+  if (kept.kind === 'line' && block !== undefined) {
+    await ensureBaselines($, place).catch(() => undefined)
+  }
+
   const named = await meant($, path)
   const cwd = await $.session.cwd()
-  const refusal = refusalFor(named, cwd, root, kept)
+  const home = isWorktree ? place.home : root
+  const refusal = refusalFor(named, cwd, root, kept, home)
 
   if (refusal !== undefined) return refusal
 
   // The first reading is the one this disk opens.
   const target = resolved(readingsOf(named, root)[0]!, cwd)
   const landing = await landingOf($, target)
-  const realRoot = await landingOf($, resolved(slashed(root), root))
 
-  if (landing === undefined || realRoot === undefined) {
+  if (landing === undefined) {
     return `The factory can't tell where ${named} leads, so it was not written.`
   }
 
+  const realRoot = isWorktree ? root : place.home
   const isLedOut =
-    isKeptUnder(within(target, root)) &&
-    !isKeptUnder(within(resolved(slashed(landing), realRoot), realRoot))
+    isKeptUnder(within(target, home)) &&
+    !isKeptUnder(within(slashed(landing), place.home))
 
   return (
-    refusalFor(landing, realRoot, realRoot, kept) ??
-    (isLedOut ? blockOf(kept) : undefined)
+    refusalFor(landing, realRoot, realRoot, kept, place.home) ??
+    (isLedOut ? block : undefined)
   )
 }

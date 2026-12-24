@@ -9,7 +9,7 @@ import {
   recordApproval,
   writeLine,
 } from '../../hooks/line/keep'
-import type { Kept } from '../../hooks/line/keep'
+import type { Damage, Kept } from '../../hooks/line/keep'
 import { approveStation, readyStation, startLine } from '../../hooks/line/moves'
 import type { Moved } from '../../hooks/line/moves'
 import type { Line } from '../../types'
@@ -17,11 +17,14 @@ import { engineOver, filesIn } from '../fixtures/files'
 import type { Files } from '../fixtures/files'
 
 const ROOT = '/work'
+const PLACE = { root: ROOT, home: ROOT, isWorktree: false }
 const LINE = '/work/.factory/line.json'
 const BRIEF = '/work/.factory/brief.md'
 const TOKENS = '/work/.factory/design/tokens.css'
 const HOME = '/work/.factory/design/screens/home.html'
 const KEY = 'approvals:/work'
+
+const damaged = (what: Damage): Kept => ({ kind: 'damaged', what })
 
 const lineOf = (moved: Moved): Line => {
   if ('refused' in moved) throw new Error(moved.refused)
@@ -59,13 +62,13 @@ async function approvedProject() {
 
 describe('keeping the line', () => {
   test('a project with no line.json has no line', async () => {
-    expect(await readLine(engineOver(project()), ROOT)).toEqual({ kind: 'none' })
+    expect(await readLine(engineOver(project()), PLACE)).toEqual({ kind: 'none' })
   })
 
   test('a half-written line.json is damaged', async () => {
     const $ = engineOver({ [LINE]: '{"version":1,' })
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
+    expect(await readLine($, PLACE)).toEqual(damaged('file'))
   })
 
   test('a line.json that cannot be read is damaged, not absent', async () => {
@@ -74,7 +77,7 @@ describe('keeping the line', () => {
       throw new Error('read failed: EACCES')
     }
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
+    expect(await readLine($, PLACE)).toEqual(damaged('file'))
   })
 
   test('a line that cannot even be looked for is damaged, not absent', async () => {
@@ -83,7 +86,7 @@ describe('keeping the line', () => {
       throw new Error('stat refused')
     }
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
+    expect(await readLine($, PLACE)).toEqual(damaged('file'))
   })
 
   test('a store that cannot be read leaves the line damaged', async () => {
@@ -92,7 +95,7 @@ describe('keeping the line', () => {
       throw new Error('store is locked')
     }
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
+    expect(await readLine($, PLACE)).toEqual(damaged('store'))
   })
 
   test('an approved file that cannot be read leaves the line damaged', async () => {
@@ -103,27 +106,27 @@ describe('keeping the line', () => {
       return read(path, options)
     }) as typeof $.fs.read
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'damaged' })
+    expect(await readLine($, PLACE)).toEqual(damaged('approved'))
   })
 
   test('a written line reads back the same', async () => {
     const $ = engineOver({})
     await writeLine($, ROOT, atBrief())
 
-    expect(await readLine($, ROOT)).toEqual({ kind: 'line', line: atBrief() })
+    expect(await readLine($, PLACE)).toEqual({ kind: 'line', line: atBrief() })
   })
 
   test('approved work that has not changed stays approved', async () => {
     const { $ } = await approvedProject()
 
-    expect(keptLine(await readLine($, ROOT))).toEqual(atBuild())
+    expect(keptLine(await readLine($, PLACE))).toEqual(atBuild())
   })
 
   test('a brief claimed approved with no record waits at Brief', async () => {
     const $ = engineOver(project())
     await writeLine($, ROOT, atDesign())
 
-    const line = keptLine(await readLine($, ROOT))
+    const line = keptLine(await readLine($, PLACE))
 
     expect(line.station).toBe('brief')
     expect(line.status).toEqual({
@@ -140,7 +143,7 @@ describe('keeping the line', () => {
     const written = files[LINE]
     files[TOKENS] = ':root { --ink: #111; }\n'
 
-    const line = keptLine(await readLine($, ROOT))
+    const line = keptLine(await readLine($, PLACE))
 
     expect(line.station).toBe('design')
     expect(line.status.brief).toBe('approved')
@@ -153,12 +156,12 @@ describe('keeping the line', () => {
     const added = await approvedProject()
     added.files['/work/.factory/design/screens/new.html'] = ''
 
-    expect(keptLine(await readLine(added.$, ROOT)).station).toBe('design')
+    expect(keptLine(await readLine(added.$, PLACE)).station).toBe('design')
 
     const removed = await approvedProject()
     delete removed.files[HOME]
 
-    expect(keptLine(await readLine(removed.$, ROOT)).station).toBe('design')
+    expect(keptLine(await readLine(removed.$, PLACE)).station).toBe('design')
   })
 
   test('a broken brief approval wins over a broken design one', async () => {
@@ -166,7 +169,7 @@ describe('keeping the line', () => {
     files[BRIEF] = '# Another brief\n'
     files[TOKENS] = ''
 
-    expect(keptLine(await readLine($, ROOT)).station).toBe('brief')
+    expect(keptLine(await readLine($, PLACE)).station).toBe('brief')
   })
 
   test('approvals belong to the project they were given in', async () => {
@@ -175,9 +178,66 @@ describe('keeping the line', () => {
       Object.entries(files).map(([path, text]) => [`/other${path}`, text]),
     )
 
-    const kept = await readLine(engineOver(moved, store), '/other/work')
+    const kept = await readLine(engineOver(moved, store), {
+      ...PLACE,
+      root: '/other/work',
+      home: '/other/work',
+    })
 
+    // A copy of the folder has the file and no record: a clone's start.
     expect(keptLine(kept).station).toBe('brief')
+  })
+
+  test('the record is the line, whatever is done to its copy', async () => {
+    const { files, $ } = await approvedProject()
+
+    for (const text of ['{"version":1,', JSON.stringify(atBrief()), undefined]) {
+      if (text === undefined) delete files[LINE]
+      else files[LINE] = text
+
+      expect(keptLine(await readLine($, PLACE))).toEqual(atBuild())
+    }
+  })
+
+  test('.factory as a plain file is no line, and unlocks none', async () => {
+    const files: Files = { '/work/.factory': 'x' }
+    const $ = engineOver(files)
+    expect(await readLine($, PLACE)).toEqual({ kind: 'none' })
+
+    // The copy cannot be written, and the line stands without it.
+    await writeLine($, ROOT, atBrief())
+    expect(await readLine($, PLACE)).toEqual({ kind: 'line', line: atBrief() })
+  })
+
+  test('line.json as a folder is no line', async () => {
+    const $ = engineOver({ [`${LINE}/a`]: '' })
+
+    expect(await readLine($, PLACE)).toEqual({ kind: 'none' })
+  })
+
+  test('a record that is no line is damaged', async () => {
+    const store = new Map<string, unknown>([['line:/work', '{']])
+
+    expect(await readLine(engineOver({}, store), PLACE)).toEqual(
+      damaged('record'),
+    )
+  })
+
+  test('only the past-Design moves drop the baselines', async () => {
+    const store = new Map<string, unknown>([
+      ['baseline:/work\n/work', {}],
+      ['baseline:/work\n/wt', {}],
+      ['baseline:/work-two\n/work-two', {}],
+    ])
+    const $ = engineOver({}, store)
+
+    await writeLine($, ROOT, atDesign())
+    expect(store.size).toBe(4)
+    await writeLine($, ROOT, atBuild())
+    expect([...store.keys()].sort()).toEqual([
+      'baseline:/work-two\n/work-two',
+      'line:/work',
+    ])
   })
 })
 
@@ -310,6 +370,17 @@ describe('approvals', () => {
     )
   })
 
+  test('what an editor or the system leaves is not the design', async () => {
+    const { files, $ } = await approvedProject()
+
+    for (const name of ['.DS_Store', 'flows.md~', '.flows.md.swp', 'a.swo']) {
+      files[`/work/.factory/design/${name}`] = 'x'
+      files[`/work/.factory/design/screens/${name}`] = 'x'
+    }
+
+    expect(keptLine(await readLine($, PLACE))).toEqual(atBuild())
+  })
+
   test('dropping from Design keeps the brief; from Brief drops both', async () => {
     const { store, $ } = await approvedProject()
 
@@ -374,15 +445,46 @@ describe('approvals', () => {
   test('ending a line removes it and its approvals, not its files', async () => {
     const { files, store, $ } = await approvedProject()
 
-    await endLine($, ROOT)
+    await endLine($, PLACE)
 
     expect(files[LINE]).toBeUndefined()
     expect(files[BRIEF]).toBe('# Brief\n')
     expect(files[TOKENS]).toBeDefined()
-    expect(store.has(KEY)).toBe(false)
-    expect(await readLine($, ROOT)).toEqual({ kind: 'none' })
+    expect(store.size).toBe(0)
+    expect(await readLine($, PLACE)).toEqual({ kind: 'none' })
 
-    await endLine($, ROOT)
+    await endLine($, PLACE)
+  })
+
+  test('ending works where line.json cannot be removed', async () => {
+    for (const text of ['{"version":1,', JSON.stringify(atBrief())]) {
+      const store = new Map<string, unknown>()
+      const $ = engineOver({ [LINE]: text }, store)
+      $.fs.remove = (async () => {
+        throw new Error('remove failed: EACCES')
+      }) as typeof $.fs.remove
+
+      await endLine($, PLACE)
+      expect(await readLine($, PLACE)).toEqual({ kind: 'none' })
+
+      await writeLine($, ROOT, atBrief())
+      expect(await readLine($, PLACE)).toEqual({ kind: 'line', line: atBrief() })
+    }
+  })
+
+  test('ending works where .factory is a file, and in a worktree', async () => {
+    const wt = '/wt/.factory/line.json'
+    const files: Files = { '/work/.factory': 'x', [wt]: '{' }
+    const store = new Map<string, unknown>([['baseline:/work\n/wt', {}]])
+    const $ = engineOver(files, store)
+    const place = { root: '/wt', home: ROOT, isWorktree: true }
+
+    await writeLine($, ROOT, atBrief())
+    await endLine($, place)
+
+    expect(files[wt]).toBeUndefined()
+    expect(store.size).toBe(0)
+    expect(await readLine($, place)).toEqual({ kind: 'none' })
   })
 })
 
