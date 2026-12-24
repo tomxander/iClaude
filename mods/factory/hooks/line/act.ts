@@ -42,6 +42,7 @@ import {
 } from './going'
 import type { Asked } from './going'
 import {
+  closeField,
   dropApprovals,
   endLine,
   fingerprint,
@@ -729,6 +730,8 @@ export async function sendFor(
   const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
 
   if (isOnItsWay(going) || isWaiting(going)) return refused(STILL_ASKING)
+
+  if (!isAside(asked.what)) await closeField($).catch(() => undefined)
 
   const { text } = outcome
   const where = [standingText(kept, home) ?? '', ...(how ? [how] : [])].join(

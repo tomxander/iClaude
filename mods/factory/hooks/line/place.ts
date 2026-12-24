@@ -82,6 +82,9 @@ const under = (folder: string, path: string) =>
 /** The text the factory last wrote to `line.json`: the line itself. */
 export const lineKey = (home: string) => `line:${home}`
 
+/** A change of the person's own that is not checked yet, or not fit. */
+export const triedKey = (home: string) => `tried:${home}`
+
 /** The last critique of the line's design. */
 export const critiqueKey = (home: string) => `critique:${home}`
 

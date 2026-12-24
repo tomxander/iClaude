@@ -2,7 +2,6 @@ import type {
   Going,
   Judging,
   Line,
-  Outcome,
   PressAction,
   Pressed,
   Station,
@@ -33,6 +32,7 @@ export type Shown = {
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
   judging: Judging | undefined // the critique that is asked for or runs
+  isOwnTry: boolean // a change of the person's own has the design at work
   isElsewhere: boolean // the design may be at work by another session's doing
   undecided: string[] // the screens with variants not chosen between yet
   // Of the studio: the screen whose variant is on show, of which there is no
@@ -105,7 +105,7 @@ const isReady = ({ kept: { line } }: Shown) =>
   isApprovable(line.station) && line.status[line.station] === 'ready'
 
 /** What the last press came to, where that is still to be said. */
-function answerIn(shown: Shown): Omit<Outcome, 'short'> | undefined {
+function answerIn(shown: Shown): Pressed['answer'] {
   const answer = shown.pressed?.answer
 
   if (!answer || answer.mark !== markOf(shown.kept.line)) return undefined
@@ -208,11 +208,16 @@ function contentFor(
   const answer = answerIn(shown)
   const said: Item[][] =
     answer?.is === 'done'
-      ? [[{ text: answer.text }]]
+      ? [[{ text: answer.text, ...(answer.isWarning && { isWarning: true }) }]]
       : answer?.is === 'failed'
         ? [[{ text: answer.text, isWarning: true }]]
         : []
   const plain = { isTrouble: false, buttons: [] }
+
+  if (answer?.note !== undefined) {
+    said.push([{ text: answer.note, isWarning: true }])
+  }
+
   // That no browser is got, or nothing judged, is told of and holds up nothing.
   const missed =
     going?.is === 'missed' && !isAside(going.what) ? going.what : undefined
@@ -317,6 +322,8 @@ function contentFor(
     ...(unchecked === undefined ? [] : [[{ text: unchecked, isWarning: true as const }]]),
   ]
 
+  const isFewRows = isStudio && isShort
+
   // The reasons stand again where Claude did not start on them.
   switch (answer?.is === 'fixing' && missed === 'fix' ? 'unfit' : answer?.is) {
     case 'fixing':
@@ -334,8 +341,11 @@ function contentFor(
         isTrouble: true,
         body: [
           ...(missed === 'fix' ? [missedItem] : []),
-          // What was done all the same comes before what it led to.
-          ...(answer?.first === undefined ? [] : [[{ text: answer.first }]]),
+          // What was done all the same comes before what it led to; in few rows
+          // of the studio the list it stands in says it already.
+          ...(answer?.first === undefined || isFewRows
+            ? []
+            : [[{ text: answer.first }]]),
           some(
             (answer?.first === undefined
               ? (answer?.problems ?? [])
@@ -345,6 +355,7 @@ function contentFor(
             })),
             'to fix',
           ),
+          ...(answer?.note === undefined ? [] : said),
           ...notes,
         ],
         buttons: [
@@ -496,8 +507,17 @@ export function commandFor({ buttons: [first] }: Content): string | undefined {
 
 /** What the pane says while a press is carried out, of what was pressed. */
 export function workingOn({ working }: Pressed): string {
-  return working ? AT_IT[working.action](working.station) : ''
+  if (!working) return ''
+
+  const { action, station, isPressedMore } = working
+
+  return isPressedMore && AT_IT[action] !== ASKING
+    ? STILL_CHECKING
+    : AT_IT[action](station)
 }
+
+/** Of another press meanwhile, for it not to seem taken. */
+const STILL_CHECKING = 'Still checking the design. Press again once this is done.'
 
 const ASKING = () => 'Asking Claude…'
 

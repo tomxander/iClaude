@@ -6,11 +6,14 @@ import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
 import { beginTurn, lookForBegun } from '../line/begin'
 import { noteJudgeTurnOver } from '../line/critique'
-import { noteHand } from '../line/change-design'
+import { finishTried, isLeftOver, noteHand } from '../line/change-design'
+import { isAside } from '../line/going'
 import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
 import { noteAccepted, pressedTooSoon } from '../line/readied'
+import { ownTry } from '../line/tried'
 import { forgetVariants } from './pictures'
+import { showValue } from './system-tab'
 import { look } from './view'
 
 const PRESSED = { plugin: 'factory', key: 'pressed' } as const
@@ -30,7 +33,11 @@ export const markOf = ({ station, status, systemVersion }: Line): string =>
 export const isWorking = (held: Pressed | undefined): boolean =>
   held?.working?.by === LOAD
 
-/** Takes the pane for one press; false where another has it. */
+/**
+ * Takes the pane for one press; false where another has it, which the pane then
+ * says. What only looks at the design, or has it looked at, takes nothing back
+ * of what the last press came to.
+ */
 async function take(
   $: EngineInterface,
   action: Pressable['do'],
@@ -38,18 +45,24 @@ async function take(
 ): Promise<boolean> {
   for (;;) {
     const { value, version } = await $.state.get(PRESSED)
-
-    if (isWorking(value)) return false
-
+    const isTaken = isWorking(value)
+    const working = isTaken
+      ? { ...value!.working!, isPressedMore: true as const }
+      : { action, station, by: LOAD }
+    const answer = isLasting(value?.answer) ? value?.answer : undefined
     const { isSet } = await $.state.set(
       PRESSED,
-      { working: { action, station, by: LOAD } },
+      { working, ...((isTaken || isAside(action)) && answer && { answer }) },
       { ifVersion: version },
     )
 
-    if (isSet) return true
+    if (isSet) return !isTaken
   }
 }
+
+/** Whether it holds until something is done about it. */
+const isLasting = (answer: Pressed['answer']) =>
+  answer?.is === 'unfit' || answer?.isWarning === true
 
 async function lineNow($: EngineInterface): Promise<Line | undefined> {
   const kept = await readLine($, await placeOf($))
@@ -119,29 +132,81 @@ function dropAfter($: EngineInterface, ms: number, version: number): void {
 }
 
 /**
+ * What looks at every screen in a browser, which takes longer than a surface
+ * waits for the answer to a press. The pane says how it goes and what it came
+ * to, whether it is shown meanwhile or not.
+ */
+const isSlow = (action: Pressable): boolean =>
+  action.do === 'approve' || action.do === 'token' || action.do === 'use'
+
+/**
  * Carries out a press of the person's, one at a time, and leaves what it came
- * to for the pane to show.
+ * to for the pane to show. Answers whether it was taken, for what was typed not
+ * to be lost where it was not.
  */
 export async function press(
   $: EngineInterface,
   station: Station,
   action: Pressable,
-): Promise<void> {
-  if (!(await take($, action.do, station))) return
+): Promise<boolean> {
+  if (!(await take($, action.do, station))) return false
 
+  const done = settle($, action.do, () => carryOut($, action)).then(() =>
+    action.do === 'token' ? showValue($, action.name) : undefined,
+  )
+
+  if (isSlow(action)) void done.catch(() => undefined)
+  else await done
+
+  return true
+}
+
+/**
+ * Checks a change of the person's own that a session before this one, or one
+ * that was cut short, left at work: nobody else would, and it is not Claude's.
+ */
+export async function takeUp($: EngineInterface): Promise<void> {
+  if (await isChildSession($)) return
+
+  const place = await placeOf($)
+
+  if (!(await isLeftOver($, place))) return
+  if (!(await take($, 'token', 'design'))) return
+
+  await settle($, 'token', () => finishTried($, place))
+}
+
+/** Waits for what a press comes to, and leaves it for the pane to show. */
+async function settle(
+  $: EngineInterface,
+  action: Pressable['do'],
+  work: () => Promise<Outcome & { ms?: number }>,
+): Promise<void> {
   try {
+    const { is, text, short, problems, first, isWarning, ms } = await work()
+    // Counted now: a turn may have begun and ended while the check ran.
     const { value: turn } = await $.state.get(TURN)
-    const { is, text, short, problems, first, ms } = await carryOut($, action)
+    const { value: before } = await $.state.get(PRESSED)
     const line = await lineNow($)
     // Those are shown by themselves, for as long as they are there.
     const isShown = straysTold(await straysNow($)) === text
+    const isKept =
+      isAside(action) && before?.answer?.mark === (line && markOf(line))
     const { version } = await $.state.set(
       PRESSED,
-      line && !isShown
+      isKept && before?.answer
+        ? {
+            answer: {
+              ...before.answer,
+              ...(is === 'failed' && { note: text }),
+            },
+          }
+        : line && !isShown && text !== ''
         ? {
             answer: {
               is,
               text: short ?? text,
+              ...(isWarning && { isWarning }),
               ...(problems && { problems }),
               ...(first !== undefined && { first }),
               mark: markOf(line),
@@ -186,7 +251,30 @@ export async function noteTurnOver($: EngineInterface): Promise<void> {
 
   const { value } = await $.state.get(PRESSED)
 
-  if (value?.answer && (value.answer.is === 'soon' || count > value.answer.turn)) {
+  if (
+    value?.answer &&
+    (value.answer.is === 'soon' ||
+      (count > value.answer.turn && !(await isStillOwn($, value.answer))))
+  ) {
     await dropAnswer($)
   }
+}
+
+/**
+ * Whether it is why a change of the person's own keeps the design at work: that
+ * is no less so after a turn that had nothing to do with it.
+ */
+async function isStillOwn(
+  $: EngineInterface,
+  { is, first }: Pressed['answer'] & object,
+): Promise<boolean> {
+  if (is !== 'unfit' || first === undefined) return false
+
+  const place = await placeOf($)
+  const kept = await readLine($, place)
+
+  return (
+    kept.kind === 'line' &&
+    (await ownTry($, place.home, kept)) !== undefined
+  )
 }

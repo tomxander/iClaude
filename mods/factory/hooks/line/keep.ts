@@ -4,7 +4,14 @@ import type { Approvals, Line, Station, Status } from '../../types'
 import { forgetWithLine } from './going'
 import { APPROVABLE, STATIONS, isApprovable } from './moves'
 import type { Approvable } from './moves'
-import { critiqueKey, endedKey, lineFile, lineKey, statOf } from './place'
+import {
+  critiqueKey,
+  endedKey,
+  lineFile,
+  lineKey,
+  statOf,
+  triedKey,
+} from './place'
 import type { Place } from './place'
 
 /**
@@ -524,12 +531,22 @@ export async function dropAnswer($: EngineInterface): Promise<void> {
   })
 
   if (value?.answer) {
-    await $.state.set(
-      { plugin: 'factory', key: 'pressed' },
-      {},
-      { ifVersion: version },
-    )
+    const { answer: _, ...rest } = value
+    await $.state.set({ plugin: 'factory', key: 'pressed' }, rest, {
+      ifVersion: version,
+    })
   }
+}
+
+/**
+ * Closes the field of a value: once Claude has the design, or it is approved,
+ * what stands there is of a design that is no more.
+ */
+export async function closeField($: EngineInterface): Promise<void> {
+  const key = { plugin: 'factory', key: 'view' } as const
+  const { value } = await $.state.get(key)
+
+  if (value?.editing) await $.state.set(key, { ...value, editing: null })
 }
 
 /**
@@ -540,6 +557,7 @@ export async function dropAnswer($: EngineInterface): Promise<void> {
 async function showLine($: EngineInterface, line: Line | null): Promise<void> {
   await dropAnswer($).catch(() => undefined)
   await forgetWithLine($, line).catch(() => undefined)
+  if (line?.station !== 'design') await closeField($).catch(() => undefined)
   if (line === null) {
     await $.state
       .set({ plugin: 'factory', key: 'words' }, null)
@@ -648,6 +666,7 @@ async function endIn($: EngineInterface, home: string): Promise<void> {
   await $.store.delete(approvalsKey(home))
   await dropBaselines($, home)
   await $.store.delete(critiqueKey(home))
+  await $.store.delete(triedKey(home))
   await $.store.delete(lineKey(home))
   await $.fs.remove(lineFile(home)).catch(() => undefined)
 

@@ -76,6 +76,7 @@ export type Judging = Pick<Critique, 'print' | 'systemVersion'> & {
  * changed nothing, which is no word on an approval.
  */
 export type Outcome = {
+  isWarning?: true // of `done`: it says what the person should not miss
   is:
     | 'done'
     | 'unfit'
@@ -124,8 +125,13 @@ export type Pressed = {
     action: PressAction
     station: Station
     by: string
+    isPressedMore?: true // another came meanwhile, which was not taken
   }
-  answer?: Omit<Outcome, 'short'> & { mark: string; turn: number }
+  answer?: Omit<Outcome, 'short'> & {
+    mark: string
+    turn: number
+    note?: string // what a later press came to, that took nothing back of it
+  }
 }
 /**
  * What Claude was last asked by an act of the person's: to go on at the
@@ -181,10 +187,24 @@ export type SystemPart = 'colour' | 'type' | 'space' | 'shape' | 'components'
 export type Editing = {
   name: string
   text: string
+  at: string // the value the token had as the field was opened
   why?: string // why it was not taken
+  tries?: number // those not taken, each with a field of its own
 }
 /** A value the person gave a token in the studio, and the one before it. */
 export type TokenEdit = { name: string; from: string; to: string }
+/**
+ * A change of the person's own that took the design back to work, kept until
+ * the design is ready again: a session may end before the check is through.
+ * `version` is that of the line's record since; `print` is of the design with
+ * the change made, and missing until it is.
+ */
+export type Tried = {
+  version: number
+  print?: string
+  told: string // what was changed, as it was said
+  edits: TokenEdit[] // to be taken back
+}
 /** What the design studio shows; what is not there any more reads as the first. */
 export type View = {
   tab: 'screens' | 'flows' | 'system' | 'critique'

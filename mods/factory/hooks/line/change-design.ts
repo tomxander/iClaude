@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Outcome, Place, Was } from '../../types'
+import type { Line, Outcome, Place, TokenEdit, Was } from '../../types'
 import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
 import type { Checked } from '../checks/station-checks'
 import { screenNames } from '../docs/files'
@@ -18,6 +18,7 @@ import { critiqueOf, putCritique } from './critique'
 import { isAside, isClaudeAtWork, isWaiting } from './going'
 import { fingerprint, readLine } from './keep'
 import type { Kept } from './keep'
+import { forgetTried, noteTried, ownTry } from './tried'
 import { TITLES, readyStation, reviseStation } from './moves'
 import type { Approvable } from './moves'
 import { placeOf } from './place'
@@ -26,6 +27,9 @@ import { noteReady } from './readied'
 export type LineKept = Kept & { kind: 'line' }
 
 type Found = { kept: LineKept } | { refused: string }
+
+/** The person's own changes that this load of the code has checked. */
+const finished = new Set<string>()
 
 /** Nothing was done, and `text` says why. */
 export const failed = (text: string): Outcome => ({ is: 'failed', text })
@@ -206,6 +210,10 @@ export type Change = {
   after?: () => Promise<string | undefined>
   /** Why it can't be made while Claude is at work, where that says more. */
   busy?: string
+  /** What to say in place of that the design is checked, as a warning. */
+  warning?: string
+  /** What there is to be taken back of it, beside what was before. */
+  edit?: TokenEdit
   /** It leaves the design as it is, so one that is ready stays so. */
   isNone?: true
 }
@@ -220,8 +228,9 @@ export async function changeDesign(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-  { make, now, before, after, busy = BUSY, isNone }: Change,
+  { make, now, before, after, busy = BUSY, warning, edit, isNone }: Change,
 ): Promise<Outcome> {
+  const { home } = place
   const found = await asSeen($, place, seen)
 
   if ('refused' in found) return failed(found.refused)
@@ -233,22 +242,50 @@ export async function changeDesign(
     key: 'going',
   })
 
+  const isOwn = (await ownTry($, home, found.kept)) !== undefined
+
   // What Claude is at work on, or is about to be, is not changed under it.
-  if (isWaiting(going) || (!wasReady && (await isClaudeAtWork($)))) {
+  if (
+    isWaiting(going) ||
+    (!wasReady && !isOwn && (await isClaudeAtWork($)))
+  ) {
     return failed(busy)
   }
 
-  const isAnothers = await isElsewhere($, line)
+  const isAnothers = !isOwn && (await isElsewhere($, line))
+  let { version } = found.kept
 
   if (wasReady && !isNone) {
     const revised = await atWork($, place, seen)
 
     if ('refused' in revised) return failed(revised.refused)
+
+    version = revised.kept.version
   }
+
+  const note = async (print?: string) => {
+    if (isNone || isAnothers) return
+
+    await noteTried($, home, {
+      version,
+      told: now,
+      edits: [
+        ...((await $.state.get({ plugin: 'factory', key: 'edits' })).value ??
+          []),
+        // At first it is not made yet, and holds only where it was after all.
+        ...(edit && print === undefined ? [edit] : []),
+      ],
+      ...(print !== undefined && { print }),
+    }).catch(() => undefined)
+  }
+
+  // Before the files change: this session may end at any moment from here.
+  await note()
 
   try {
     await make()
   } catch (error) {
+    if (wasReady) await forgetTried($, home).catch(() => undefined)
     // Nothing changed, so it is ready as before, at the version it had.
     if (wasReady && !isNone) {
       await moveLine($, place, withoutLine, each =>
@@ -278,33 +315,114 @@ export async function changeDesign(
       }
     }
 
-    const handed = await makeReady(
-      $,
-      place,
-      'design',
-      withoutLine,
-      each => !isUnseen(each, seen),
-    )
+    const print = await fingerprint($, home, 'design').catch(() => undefined)
 
-    switch (handed.is) {
-      case 'unfit':
-        return {
-          is: 'unfit',
-          first: told,
-          text: `${told} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
-          problems: handed.problems,
-        }
-      case 'refused':
-        return { is: 'done', text: `${told} ${handed.text}` }
-      case 'ready':
-        return {
-          is: 'done',
-          text: handed.unchecked
-            ? `${told} The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.`
-            : `${told} The design is checked and waits for your approval.`,
-        }
-    }
+    await note(print)
+    finished.add(`${version} ${print}`)
+
+    return await handOver($, place, seen, told, warning)
   } catch {
     return failed(`${told} ${NOT_CHECKED}`)
+  }
+}
+
+/** Checks the design after a change that `told` says, and answers with both. */
+async function handOver(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+  told: string,
+  warning?: string,
+): Promise<Outcome> {
+  const handed = await makeReady(
+    $,
+    place,
+    'design',
+    withoutLine,
+    each => !isUnseen(each, seen),
+  )
+
+  switch (handed.is) {
+    case 'unfit':
+      return {
+        is: 'unfit',
+        first: told,
+        text: `${told} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
+        problems: handed.problems,
+      }
+    case 'refused': {
+      const kept = await readLine($, place)
+
+      // Another session may have checked the same change first.
+      if (kept.kind !== 'line' || kept.line.status.design !== 'ready') {
+        return { is: 'done', text: `${told} ${handed.text}` }
+      }
+
+      return {
+        is: 'done',
+        text: `${told} The design is checked and waits for your approval.`,
+      }
+    }
+    case 'ready': {
+      await forgetTried($, place.home).catch(() => undefined)
+
+      const unchecked =
+        'The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.'
+
+      // What is known to be hard to read is not passed off as checked.
+      if (warning !== undefined) {
+        return { is: 'done', isWarning: true, text: `${told} ${warning}` }
+      }
+
+      return {
+        is: 'done',
+        text: handed.unchecked
+          ? `${told} ${unchecked}`
+          : `${told} The design is checked and waits for your approval.`,
+      }
+    }
+  }
+}
+
+/** Whether a change was left unchecked, or its reasons with another session. */
+export async function isLeftOver(
+  $: EngineInterface,
+  place: Place,
+): Promise<boolean> {
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return false
+
+  const tried = await ownTry($, place.home, kept)
+
+  return tried !== undefined && !finished.has(`${tried.version} ${tried.print}`)
+}
+
+/**
+ * Checks once more a change whose check nobody saw the end of, for the design
+ * to be ready or its reasons to be read. The change can be put back still.
+ */
+export async function finishTried(
+  $: EngineInterface,
+  place: Place,
+): Promise<Outcome> {
+  const kept = await readLine($, place)
+  const tried =
+    kept.kind === 'line' ? await ownTry($, place.home, kept) : undefined
+
+  if (kept.kind !== 'line' || !tried) return { is: 'done', text: '' }
+
+  const key = { plugin: 'factory', key: 'edits' } as const
+  const { value: edits = [] } = await $.state.get(key)
+
+  if (edits.length === 0) await $.state.set(key, tried.edits)
+  finished.add(`${tried.version} ${tried.print}`)
+
+  const { station, systemVersion } = kept.line
+
+  try {
+    return await handOver($, place, { station, systemVersion }, tried.told)
+  } catch {
+    return failed(`${tried.told} ${NOT_CHECKED}`)
   }
 }

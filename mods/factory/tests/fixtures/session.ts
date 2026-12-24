@@ -134,6 +134,7 @@ export async function session(
     /** Each file read as text. */
     reads,
     kept,
+    versionOf: (key: string) => held.read(key).version,
     /** Writes a store key as another session does: its version moves. */
     writeKept: (key: string, value: unknown) => held.write(key, value),
     /** The paths git was asked of. */

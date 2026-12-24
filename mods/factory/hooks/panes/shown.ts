@@ -7,6 +7,7 @@ import { variantsIn } from '../line/design-acts'
 import { judgingNow } from '../line/critique'
 import { isClaudeAtWork } from '../line/going'
 import type { Kept } from '../line/keep'
+import { ownTry } from '../line/tried'
 import type { Shown } from './content'
 
 /**
@@ -34,6 +35,8 @@ export async function shownOf(
   })
 
   const { station, status } = kept.line
+  // The person's own change has it at work, and nobody else.
+  const isOwnTry = (await ownTry($, home, kept)) !== undefined
 
   return {
     kept,
@@ -46,11 +49,13 @@ export async function shownOf(
         : undefined,
     pressed,
     isRunning: await isClaudeAtWork($),
-    isElsewhere: station === 'design' && (await isElsewhere($, kept.line)),
+    isElsewhere:
+      station === 'design' && !isOwnTry && (await isElsewhere($, kept.line)),
     undecided:
       station === 'design' && status.design === 'ready'
         ? await variantsIn($, home)
         : [],
+    isOwnTry,
     judging: await judgingNow($),
     going: going?.station === kept.line.station ? going : undefined,
   }

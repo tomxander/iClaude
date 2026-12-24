@@ -44,7 +44,12 @@ export async function look(
       { ifVersion: version },
     )
 
-    if (isSet) return
+    if (isSet) break
+  }
+
+  // What is new to them is not begun in its middle.
+  if (isLeft || isOther) {
+    await $.ui.scroll({ in: 'studio', to: 'start' }).catch(() => undefined)
   }
 }
 

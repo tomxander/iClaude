@@ -25,7 +25,7 @@ export const isWished = (
   (going.is === 'asked' || (going.is === 'begun' && isRunning))
 
 /** Of what is asked, that which changes nothing of the design and holds up nothing. */
-export const isAside = (what: Going['what'] | undefined): boolean =>
+export const isAside = (what: string | undefined): boolean =>
   what === 'browser' || what === 'critique'
 
 /** Why a design with a wish of the person's open can't be approved. */

@@ -149,7 +149,7 @@ export type ColourToken = {
 const PREFIX = '--color-'
 
 /** The contrast that text of any size needs. */
-const ENOUGH = 4.5
+export const ENOUGH = 4.5
 
 /** Names that say a colour is what text on the background is written in. */
 const FOR_TEXT =

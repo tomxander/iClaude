@@ -2,13 +2,18 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Outcome, Place, TokenEdit } from '../../types'
 import { whyNot } from '../checks/token-value'
-import { parseTokens, restoreToken, setToken } from '../docs/tokens'
+import { ENOUGH, coloursIn, ratioText } from '../checks/token-colour'
+import { inOneLine, parseTokens, restoreToken, setToken } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
+import { oneLine } from '../guide/unseen'
 import { Why, changeDesign, failed } from './change-design'
 import { areOwn } from './design-acts'
 import type { DesignAct } from './design-acts'
 
 const EDITS = { plugin: 'factory', key: 'edits' } as const
+
+/** The most of a value that an answer says. */
+const MOST_SAID = 80
 
 const FILE = 'design/tokens.css'
 
@@ -69,6 +74,36 @@ async function write(
   }
 }
 
+/**
+ * What of the design's text is too faint with the new value, that was not or is
+ * of the colour changed; undefined where nothing is. The screens may not show
+ * it, and it holds nothing back.
+ */
+export function faintIn(
+  tokens: Token[],
+  name: string,
+  to: string,
+): string | undefined {
+  const failing = (all: Token[]) => coloursIn(all).filter(({ fails }) => fails)
+  const before = failing(tokens).map(({ token }) => token.name)
+  const now = failing(
+    tokens.map(token => (token.name === name ? { ...token, value: to } : token)),
+  ).filter(
+    ({ token }) => token.name === name || !before.includes(token.name),
+  )
+  const [first] = now.toSorted((one, other) => one.ratio! - other.ratio!)
+
+  if (!first) return undefined
+
+  const ground = first.on === 'bg' ? 'the background' : `--color-${first.on}`
+  const text = first.token.name === name ? 'it' : first.token.name
+  const measured = `${ratioText(first.ratio!)}, it needs ${ENOUGH}:1`
+
+  return now.length === 1
+    ? `Text in ${text} is hard to read on ${ground} (${measured}).`
+    : `Text in ${now.length} colours is hard to read now, most of all in ${text} on ${ground} (${measured}).`
+}
+
 /** The declaration that holds: the last, where there are two. */
 const valueIn = (css: string, name: string) =>
   parseTokens(css).tokens.findLast(token => token.name === name)
@@ -104,8 +139,10 @@ export async function editToken(
       // At once, for the tab to be drawn with it: the check takes a while.
       await noteEdit($, act).catch(() => undefined)
     },
-    now: `${name} is ${to} ${act.isBack ? 'again' : 'now'}.`,
+    now: `${name} is ${oneLine(inOneLine(to), MOST_SAID)} ${act.isBack ? 'again' : 'now'}.`,
     before: `${name} is as it was`,
+    warning: act.isBack ? undefined : faintIn(tokens, name, to),
+    ...(!act.isBack && { edit: { name, from: act.from, to } }),
     busy: 'Claude is at work on the design. You can change values once it is done.',
   })
 }

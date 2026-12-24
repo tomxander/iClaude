@@ -1,7 +1,7 @@
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface } from 'claude-code'
 
-import { pressDone } from './still'
+import { aWhile, pressDone } from './still'
 
 export type Seat = {
   bodyColumns?: number
@@ -41,6 +41,9 @@ export async function mountedAs(...of: Parameters<typeof bare>) {
 
   return {
     ...ui,
+    /** The bare press and entry: through once their handlers have answered. */
+    tap: press.bind(ui),
+    type: input.bind(ui),
     press: async (target: Parameters<typeof press>[0]) => {
       const pressed = await press.call(ui, target)
       await pressDone()
@@ -132,5 +135,6 @@ export async function until(
 ) {
   for (let tries = 0; tries < 50 && !(await isThere()); tries++) {
     await clock.settle()
+    await aWhile(1)
   }
 }

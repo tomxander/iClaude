@@ -17,6 +17,7 @@ import {
 } from '../fixtures/pane'
 import type { Mounted, Seat } from '../fixtures/pane'
 import { atTable, factory, station, withPrint } from '../fixtures/person'
+import { pressDone, still } from '../fixtures/still'
 
 /** What the person can type for Claude to go on. */
 const GO_ON = 'go on with the factory line'
@@ -306,21 +307,22 @@ describe('the line pane: approving', () => {
     const ui = await mounted($)
     reading.shut()
 
-    const first = ui.press({ key: 'approve' })
-    // The same button, pressed before it was drawn away.
-    const second = ui.press({ key: 'approve' })
-    await second.catch(() => undefined)
-    await until(clock, async () => (await read(ui)).includes('Checking'))
+    // The same button twice, before it was drawn away.
+    await Promise.all([ui.tap({ key: 'approve' }), ui.tap({ key: 'approve' })])
+    await until(clock, async () => (await read(ui)).includes('Still checking'))
 
-    expect(await read(ui)).toContain('Checking the design')
+    expect(await read(ui)).toContain(
+      'Still checking the design. Press again once this is done.',
+    )
     expect(await has(ui, 'approve')).toBe(false)
     expect(line()?.station).toBe('design')
 
     reading.open()
-    await first
+    await pressDone()
+    await still(clock)
     expect(line()?.station).toBe('build')
     expect(prompts).toHaveLength(1)
-    expect(await read(ui)).not.toContain('Checking the design')
+    expect(await read(ui)).not.toMatch(/checking the design/i)
   })
 
   test('a refusal is shown in the pane, whole, and goes once the work goes on', async ($, on) => {
@@ -853,9 +855,10 @@ describe('the line pane: Claude did not start', () => {
 
   test('the button asks nothing once the line has moved on', async ($, on) => {
     const world = { drops: true }
-    const { kept, prompts } = await atTable(on, designReady(), world)
+    const { kept, prompts, clock } = await atTable(on, designReady(), world)
     const ui = await mounted($)
     await ui.press({ key: 'approve' })
+    await still(clock)
     world.drops = false
     kept.set('line:/work', JSON.stringify(atDesign()))
 

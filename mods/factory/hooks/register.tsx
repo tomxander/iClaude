@@ -15,7 +15,7 @@ import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
 import { brokenPane, linePane } from './panes/line-pane'
 import { forgetFaults } from './panes/pictures'
-import { noteTurnOver, noteTurnStart } from './panes/press'
+import { noteTurnOver, noteTurnStart, takeUp } from './panes/press'
 import { studio } from './panes/studio'
 import { runStudio } from './panes/studio-command'
 
@@ -106,6 +106,9 @@ export function register(on: On) {
       isDeferred: false,
     })
 
+    // Not waited for: it looks at every screen.
+    void takeUp($).catch(() => undefined)
+
     return next(e)
   })
 
@@ -115,9 +118,11 @@ export function register(on: On) {
     text: 'The factory could not check who asked, so nothing was done. Try again.',
   }))
 
-  on('command.run', { command: 'studio' }, async ($, e) => ({
-    text: await runStudio($, e.args, e.origin),
-  })).catch(() => ({ text: NOT_READ }))
+  on('command.run', { command: 'studio' }, async ($, e) => {
+    void takeUp($).catch(() => undefined)
+
+    return { text: await runStudio($, e.args, e.origin) }
+  }).catch(() => ({ text: NOT_READ }))
 
   // Answered here and not at tool.run, for the person not to be asked to
   // allow it: it changes nothing but the factory's own record of its work.
@@ -171,6 +176,7 @@ export function register(on: On) {
     if (e.agentId === undefined) {
       await noteTurnEnd($).catch(() => undefined)
       await noteTurnOver($).catch(() => undefined)
+      void takeUp($).catch(() => undefined)
     } else {
       await noteCriticOver($, e.agentId).catch(() => undefined)
     }

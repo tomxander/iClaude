@@ -8,7 +8,7 @@ import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
 import { makeReady } from './change-design'
 import { AREAS, MOST_FINDINGS, isArea, putCritique, takeJudged } from './critique'
-import { isRecord, readLine } from './keep'
+import { closeField, isRecord, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, isApprovable, reviseStation } from './moves'
 import { placeOf } from './place'
@@ -109,6 +109,8 @@ async function revise($: EngineInterface, place: Place): Promise<string> {
   const moved = await moveLine($, place, withoutLine, reviseStation)
 
   if ('refused' in moved) return moved.refused
+
+  await closeField($).catch(() => undefined)
 
   const { station } = moved.line
   const judge = station === 'design' ? ` ${JUDGE_AGAIN}` : ''

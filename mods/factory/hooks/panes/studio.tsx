@@ -4,6 +4,7 @@
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
 import type { Finding, TokenEdit, View } from '../../types'
+import { inOneLine } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
 import { oneLine } from '../guide/unseen'
 import { isOnItsWay, withoutLine } from '../line/act'
@@ -327,6 +328,7 @@ type Offers = {
   critique: string | undefined // how the button is called
   mend: { problems: string[]; isAtWork: boolean } | undefined
   back: TokenEdit | undefined // the change to be taken back
+  hasRoom: boolean // for what it is put back to
 }
 
 const shortName = (name: string) => name.replace(/^--(color-)?/, '')
@@ -336,14 +338,16 @@ function more(
   $: EngineInterface,
   { Button }: PictureKit,
   seen: Seen,
-  { look, missing, critique, mend, back }: Offers,
+  { look, missing, critique, mend, back, hasRoom }: Offers,
 ) {
   const variants = 'Try 3 variants'
   const add = 'Have Claude add what is missing'
   const mended = 'Have Claude fix this'
-  const earlier = back
-    ? `Put back ${oneLine(shortName(back.name), 14)} ${oneLine(back.from, 12)}`
-    : ''
+  const earlier = !back
+    ? ''
+    : hasRoom
+      ? `Put back ${oneLine(shortName(back.name), 14)} ${oneLine(inOneLine(back.from), 12)}`
+      : 'Put back'
 
   return {
     widths: [
@@ -509,7 +513,11 @@ export async function studio(
     !isWaiting(shown.going)
   const mayAsk = isOpen && isFree
   // Claude has the design, so nothing is chosen under its hands.
-  const isBusy = !isFree || (!isReady && shown.isRunning)
+  const isClaudes =
+    isOnItsWay(shown.going) ||
+    isWaiting(shown.going) ||
+    (!isReady && shown.isRunning && !shown.isOwnTry)
+  const isBusy = isWorking(shown.pressed) || isClaudes
   const hadTokens = system?.tokens ?? (await tokensOf($, home, shown))
   const back =
     isOpen && !isBusy && hadTokens
@@ -521,8 +529,9 @@ export async function studio(
         kit,
         system,
         view,
-        { isTerminal, isShort, columns },
-        isOpen && !isBusy
+        { isOpen, isTerminal, isShort, columns },
+        // While a value is checked too: one typed then waits in its field.
+        isOpen && !isClaudes
           ? (token: Token, to: string) =>
               press($, seen.station, {
                 do: 'token',
@@ -626,7 +635,8 @@ export async function studio(
     (shown.pressed?.answer?.is !== 'asked' || (isReady && isDropped)) &&
     // In few rows what is unfinished comes first.
     (isReady || !isShort)
-  const own = more($, kit, seen, {
+  const offers: Offers = {
+    hasRoom: true,
     look: mayVary ? onShown?.look : undefined,
     missing: mayAsk && !shown.isRunning ? (flows?.missing ?? []) : [],
     critique:
@@ -651,7 +661,22 @@ export async function studio(
       system || content.buttons.some(each => each.press === 'fix')
         ? back
         : undefined,
-  })
+  }
+  const rowsOfButtons = ({ widths }: { widths: number[] }) =>
+    rowsWrapped(
+      [
+        ...content.buttons.map(({ label }) => label.length + BUTTON_FRAME),
+        ...widths,
+      ],
+      columns - TO_LINE.length - BUTTON_GAP,
+      BUTTON_GAP,
+    )
+  const roomy = more($, kit, seen, offers)
+  // Beside the button of the line, and not under it.
+  const own =
+    offers.back && rowsOfButtons(roomy) > 1
+      ? more($, kit, seen, { ...offers, hasRoom: false })
+      : roomy
   const hasButtons = content.buttons.length > 0 || own.widths.length > 0
   const why = content.why
   const notes = isShort
@@ -662,16 +687,7 @@ export async function studio(
       (atWork
         ? 1
         : hasButtons
-          ? rowsWrapped(
-              [
-                ...content.buttons.map(
-                  ({ label }) => label.length + BUTTON_FRAME,
-                ),
-                ...own.widths,
-              ],
-              columns - TO_LINE.length - BUTTON_GAP,
-              BUTTON_GAP,
-            )
+          ? rowsOfButtons(own)
           : 0) +
       (atWork
         ? 0
@@ -727,8 +743,14 @@ export async function studio(
   // Too long to stand by the buttons: its heading does, and points to the rest,
   // unless the screen needs even that row.
   const hasHeading = isShort && all.length > 0 && leaves([], []) > least
+  // Two rows of it, where the list still has room to be looked through.
+  const answer = system && !isBeside && hasHeading ? all.slice(0, 2) : []
+  const isTwo =
+    answer.length > 0 && leaves([], choosing) - 2 - air >= least
   const beside: Part[] = isBeside
     ? all
+    : isTwo && rowsIn(all.slice(0, 1)) === 2 && all.length === 1
+      ? all
     : hasHeading
       ? [
           {
@@ -750,13 +772,19 @@ export async function studio(
               </Box>
             ),
           },
+          ...(isTwo && all[1]
+            ? [{ rows: 1, drawn: <Text wrap="end">{all[1].text}</Text> }]
+            : []),
         ]
       : []
   // What went wrong is not to be looked for.
   const isToldFirst =
     !isBeside && (!isShort || (!hasHeading && content.isTrouble))
+  // The parts of the system stay: a row that comes and goes is looked for.
   const chosenFrom =
-    !isShort || leaves(beside, choosing) >= least ? choosing : []
+    !isShort || leaves(beside, choosing) >= (system ? 1 : least)
+      ? choosing
+      : []
   const isCut =
     isShort &&
     placement === 'inline' &&

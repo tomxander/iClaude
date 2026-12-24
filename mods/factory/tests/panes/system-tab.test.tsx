@@ -152,7 +152,7 @@ describe('the System tab', () => {
     const drawing = JSON.stringify(await ui.drawn())
     const why = drawing.indexOf('is not a colour')
     expect(why > 0).toBe(true)
-    expect(why < drawing.indexOf('"token"')).toBe(true)
+    expect(why < drawing.indexOf('"token-1"')).toBe(true)
     const [text] = (await ui.findAll({ type: 'Text' })).filter(each =>
       each.text?.includes('is not a colour'),
     )
@@ -220,8 +220,9 @@ describe('the System tab', () => {
     const ui = await atSystem($)
     await edit(ui, table, '--color-ink', '#bbbbbb')
     expect(await read(ui)).toContain(
-      '--color-ink is #bbbbbb now. The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.',
+      '--color-ink is #bbbbbb now. Text in it is hard to read on the background (1.91:1, it needs 4.5:1).',
     )
+    expect(await has(ui, 'approve')).toBe(true)
     expect(await read(ui)).not.toContain('is checked')
     expect(await read(ui)).toContain('fails AA')
     expect(await has(ui, 'putback')).toBe(true)

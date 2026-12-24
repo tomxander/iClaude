@@ -3,8 +3,9 @@
 /* @jsxFrag Fragment */
 import type { EngineInterface, RenderElement } from 'claude-code'
 
-import type { SystemPart, View } from '../../types'
+import type { Editing, SystemPart, View } from '../../types'
 import {
+  ENOUGH,
   coloursIn,
   hexOf,
   lengthIn,
@@ -16,7 +17,7 @@ import type { ColourToken } from '../checks/token-colour'
 import { whyNot } from '../checks/token-value'
 import { componentsIn } from '../docs/system'
 import type { Component } from '../docs/system'
-import { parseTokens } from '../docs/tokens'
+import { inOneLine, parseTokens } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
 import { oneLine, plain } from '../guide/unseen'
 import { rowsOf, rowsWrapped } from './fold'
@@ -47,7 +48,12 @@ const NO_TOKENS =
   'There are no tokens yet. Claude writes the colours, type and spacing first, then the screens.'
 const NO_COMPONENTS =
   'No components are listed yet. To have them here, tell Claude: list the components in system.md'
-const HOW_TO_EDIT = 'Press a value to change it.'
+const HOW_TO_EDIT = 'Press a value to change it'
+const NOT_NOW = 'Values can be changed once Claude is done'
+const MEASURED = 'contrast on the background'
+const ENOUGH_FOR = `${ENOUGH}:1 or more is easy to read`
+const STILL_CHECKING =
+  'The design is still being checked. Press Enter again in a moment.'
 const NO_BG =
   'There is no --color-bg to measure colours on, so there are no ratios.'
 
@@ -117,6 +123,7 @@ const cellsOf = (length: number) =>
   '█'.repeat(Math.floor(length / 8)) + EIGHTHS[Math.floor(length % 8)]!
 
 type Seat = {
+  isOpen: boolean // the design is still to be approved
   isTerminal: boolean
   isShort: boolean
   columns: number
@@ -145,9 +152,6 @@ function groupsOf(
         {
           title: 'Colour',
           prefix: '--color-',
-          hint: colours.some(({ ratio }) => ratio !== undefined)
-            ? 'contrast on the background'
-            : undefined,
           rows: colours.map(each => {
             const { token, solid, ground, isText, fails } = each
 
@@ -296,12 +300,15 @@ function groupsOf(
 
 const FAILS = '✗ fails AA'
 
+/** The same in plain words too, where there is room. */
+const FAILS_FOR = '✗ hard to read, fails AA'
+
 /** Under this what is said of a colour stands in a row below its ratio. */
 const NARROW = 54
 
 /** What is said of a colour beside its ratio. */
-const asideOf = ({ on, isFailing }: Row) =>
-  [on && `on ${on}`, isFailing && FAILS].filter(Boolean).join('  ')
+const asideOf = ({ on, isFailing }: Row, fails: string) =>
+  [on && `on ${on}`, isFailing && fails].filter(Boolean).join('  ')
 
 /** The most columns a name takes, before it is cut. */
 const nameWidth = (rows: Row[], { columns, isTerminal }: Seat) =>
@@ -312,38 +319,82 @@ const nameWidth = (rows: Row[], { columns, isTerminal }: Seat) =>
     columns < NARROW ? 13 : columns < 90 ? 20 : 30,
   )
 
+/** What stands in the open field, where the person changed it since. */
+let typed: { name: string; text: string } | undefined
+
+/** Each try has a field of its own: one that was sent is drawn empty. */
+const fieldKey = ({ tries = 0 }: Pick<Editing, 'tries'>) =>
+  tries === 0 ? 'token' : `token-${tries}`
+
+/** Leaves what was typed in the field, with the reason it was not taken. */
+async function stay(
+  $: EngineInterface,
+  { name, value }: Token,
+  text: string,
+  why: string,
+  { tries = 0 }: Editing,
+): Promise<void> {
+  const next = tries + 1
+
+  await look($, { editing: { name, text, at: value, why, tries: next } })
+  await takeKeys($, 'studio', fieldKey({ tries: next }))
+}
+
 /** Has the one value typed, or closes the field. */
 async function onSent(
   $: EngineInterface,
   token: Token,
-  typed: string,
-  edit: (token: Token, value: string) => Promise<unknown>,
+  text: string,
+  editing: Editing,
+  tokens: Token[],
+  edit: (token: Token, value: string) => Promise<boolean>,
 ): Promise<void> {
-  const value = typed.trim()
-  const why = whyNot(token, value)
+  const value = text.trim()
 
-  if (why !== undefined) {
-    await look($, { editing: { name: token.name, text: typed, why } })
-    await takeKeys($, 'studio', 'token')
-
-    return
+  // Left as it was opened, or as the token is by now: nothing is to change.
+  if (
+    value === inOneLine(token.value) ||
+    (text === editing.text && editing.why === undefined && typed === undefined)
+  ) {
+    return leave($, token)
   }
 
-  await look($, { editing: null })
-  await takeKeys($, 'studio', `value-${token.name}`)
-  if (value !== token.value) await edit(token, value)
+  const why = whyNot(token, value, tokens)
+
+  if (why !== undefined) return stay($, token, text, why, editing)
+  if (!(await edit(token, value))) {
+    return stay($, token, text, STILL_CHECKING, editing)
+  }
+
+  await leave($, token)
 }
 
 /** Opens the field of one token, and puts the keys there. */
 async function open($: EngineInterface, { name, value }: Token): Promise<void> {
-  await look($, { editing: { name, text: value } })
+  typed = undefined
+  await look($, { editing: { name, text: inOneLine(value), at: value } })
   await takeKeys($, 'studio', 'token')
 }
 
-/** Closes the field with the value as it was. */
+/** Closes the field, and puts the keys on the value it was of. */
 async function leave($: EngineInterface, { name }: Token): Promise<void> {
+  typed = undefined
   await look($, { editing: null })
   await takeKeys($, 'studio', `value-${name}`)
+}
+
+/** Has the value just changed in sight, where the person looks at it still. */
+export async function showValue(
+  $: EngineInterface,
+  name: string,
+): Promise<void> {
+  const { value: view } = await $.state.get({ plugin: 'factory', key: 'view' })
+
+  if (view?.tab !== 'system' || view.editing) return
+
+  await $.ui
+    .scroll({ in: 'studio', to: { key: `value-${name}` } })
+    .catch(() => undefined)
 }
 
 const partOf = ({ part }: View): SystemPart => part ?? 'colour'
@@ -383,10 +434,10 @@ export function systemTab(
   system: System,
   view: View,
   seat: Seat,
-  edit?: (token: Token, value: string) => Promise<unknown>,
+  edit?: (token: Token, value: string) => Promise<boolean>,
 ): { drawn: RenderElement; rows: number } {
   const { Box, Text, Button, Input, Svg } = kit
-  const { isTerminal, isShort, columns } = seat
+  const { isOpen, isTerminal, isShort, columns } = seat
   const part = partOf(view)
   const air = isShort ? 0 : 1
   let rows = 0
@@ -482,20 +533,32 @@ export function systemTab(
   /** The columns, the same all the way down a group. */
   const columnsOf = (all: Row[]) => {
     const names = nameWidth(all, seat)
-    const noted = Math.max(
-      0,
-      ...all.map(row => {
-        const aside = isNarrow ? '' : asideOf(row)
+    const roomWith = (fails: string) => {
+      const noted = Math.max(
+        0,
+        ...all.map(row => {
+          const aside = isNarrow ? '' : asideOf(row, fails)
 
-        return row.note === '' && aside === ''
-          ? 0
-          : row.note.length + 2 + (aside ? aside.length + 2 : 0)
-      }),
+          return row.note === '' && aside === ''
+            ? 0
+            : row.note.length + 2 + (aside ? aside.length + 2 : 0)
+        }),
+      )
+
+      return columns - lead - names - 2 - noted
+    }
+    const longest = Math.max(
+      0,
+      ...all.map(({ token }) => inOneLine(token.value).length),
     )
-    const room = Math.max(8, columns - lead - names - 2 - noted)
-    const longest = Math.max(0, ...all.map(({ token }) => token.value.length))
+    const wanted = Math.min(longest, 24) + (isTerminal ? 0 : 2)
+    // As if one of them failed, for the words to be the same in every row.
+    const fails =
+      isNarrow || roomWith(FAILS_FOR) >= wanted ? FAILS_FOR : FAILS
+    const room = Math.max(8, roomWith(fails))
 
     return {
+      fails,
       names,
       values: Math.min(room, longest + (isTerminal ? 0 : 2)),
       // Of a value that nothing stands beside.
@@ -508,19 +571,22 @@ export function systemTab(
       <Button
         key={`value-${token.name}`}
         plain
-        label={oneLine(token.value, most)}
+        label={oneLine(inOneLine(token.value), most)}
         onPress={() => open($, token)}
       />
     ) : (
       // Where no press shows all of a value, it is all there.
       <Text wrap={isLast ? 'wrap' : 'end'}>
-        {oneLine(token.value, isLast ? 500 : most)}
+        {oneLine(inOneLine(token.value), isLast ? 500 : most)}
       </Text>
     )
 
   const editing = canEdit ? view.editing : undefined
 
-  const rowOf = (row: Row, { names, values, most }: ReturnType<typeof columnsOf>) => {
+  const rowOf = (
+    row: Row,
+    { fails, names, values, most }: ReturnType<typeof columnsOf>,
+  ) => {
     const { token, note, isFailing, cell, sample, isUnder } = row
     const drawing = sample && Svg && (
       <Box flexShrink={0}>
@@ -529,6 +595,16 @@ export function systemTab(
     )
 
     if (editing?.name === token.name && Input) {
+      const value = inOneLine(token.value)
+      const isMoved = token.value !== editing.at
+      // Not theirs to undo by an Enter: only what they typed stays.
+      const isTyped =
+        editing.why !== undefined ||
+        (typed?.name === token.name && typed.text !== editing.text)
+      const text = isMoved && !isTyped ? value : editing.text
+      const it = isMoved
+        ? `It changed meanwhile and is ${oneLine(value, 60)} now`
+        : `It is ${oneLine(value, 60)}`
       const why =
         editing.why !== undefined &&
         marked(kit, <Text wrap={isShort ? 'end' : 'wrap'}>{editing.why}</Text>)
@@ -541,12 +617,17 @@ export function systemTab(
           {/* Few rows scroll no further than to the field, which has the keys. */}
           {isShort && why}
           <Input
-            key="token"
+            key={fieldKey(editing)}
             label={token.name}
-            value={editing.text}
+            value={text}
             submitLabel="set"
             autoFocus
-            onSubmit={(text: string) => onSent($, token, text, edit!)}
+            onInput={(now: string) => {
+              typed = { name: token.name, text: now }
+            }}
+            onSubmit={(now: string) =>
+              onSent($, token, now, { ...editing, text }, system.tokens, edit!)
+            }
           />
           {!isShort && why}
           <Box columnGap={2}>
@@ -556,7 +637,11 @@ export function systemTab(
               label="Cancel"
               onPress={() => leave($, token)}
             />
-            <Text dimColor wrap="end">{`It is ${oneLine(token.value, 60)}`}</Text>
+            {isMoved && isTyped ? (
+              marked(kit, <Text wrap="end">{it}</Text>)
+            ) : (
+              <Text dimColor wrap="end">{it}</Text>
+            )}
           </Box>
         </Box>
       )
@@ -564,10 +649,10 @@ export function systemTab(
 
     // What says nothing in a column leaves its room to the value.
     const isLast = note === '' && (isUnder || !drawing)
-    const aside = asideOf(row)
+    const aside = asideOf(row, fails)
     const isBelow = isNarrow && aside !== ''
 
-    rows += isLast && !canEdit ? rowsOf(token.value, most) : 1
+    rows += isLast && !canEdit ? rowsOf(inOneLine(token.value), most) : 1
     if (isBelow) rows++
 
     const asideDrawn = aside !== '' && (
@@ -575,7 +660,7 @@ export function systemTab(
         {row.on !== undefined && <Text dimColor>{`on ${row.on}`}</Text>}
         {isFailing && (
           <Text color="error" weight="bold">
-            {FAILS}
+            {fails}
           </Text>
         )}
       </Box>
@@ -622,7 +707,18 @@ export function systemTab(
     )
   }
 
-  if (canEdit && !isShort) rows += 1 + air
+  const isMeasured =
+    part === 'colour' &&
+    system.colours.some(({ ratio }) => ratio !== undefined)
+  // It stays where it is while a value is checked, for no row to jump.
+  const top = [
+    ...(isOpen ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []),
+    ...(isMeasured ? [MEASURED] : []),
+  ].join(' · ')
+  const isInTop = top.length + 3 + ENOUGH_FOR.length <= columns
+  const explained = isMeasured && !isInTop
+
+  rows += (top === '' ? 0 : 1 + air) + (explained ? 1 : 0)
 
   const isBare =
     part === 'colour' && !system.colours.some(({ name }) => name === 'bg')
@@ -653,12 +749,20 @@ export function systemTab(
     drawn: (
       <Box flexDirection="column" rowGap={air}>
         {said}
-        {canEdit && !isShort && <Text dimColor>{HOW_TO_EDIT}</Text>}
+        {top !== '' && (
+          <Box flexDirection="column">
+            <Text dimColor wrap="end">
+              {isMeasured && isInTop ? `${top} · ${ENOUGH_FOR}` : top}
+            </Text>
+            {explained && !isShort && <Text dimColor>{ENOUGH_FOR}</Text>}
+          </Box>
+        )}
         {isBare && marked(kit, <Text>{NO_BG}</Text>)}
         {drawn}
         {drawn.length === 0 && (
           <Text dimColor>The design has no tokens of this kind.</Text>
         )}
+        {explained && isShort && <Text dimColor>{ENOUGH_FOR}</Text>}
       </Box>
     ),
   }
@@ -681,7 +785,7 @@ export function systemInText({
         token.name,
         ratio === undefined
           ? ''
-          : ` (${ratioText(ratio)} on --color-${on}${fails ? ', fails AA' : ''})`,
+          : ` (${ratioText(ratio)} on --color-${on}${fails ? ', hard to read, fails AA' : ''})`,
       ]
     }),
   )

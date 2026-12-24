@@ -180,11 +180,16 @@ export function waits() {
 export const settled = ({ clock }: Pick<Table, 'clock'>) => still(clock)
 
 /** Types into any field of the studio and sends it. */
-export const enter = (ui: Mounted, key: string, text: string) =>
-  (
+export async function enter(ui: Mounted, key: string, text: string) {
+  const fields = await ui.findAll({ type: 'Input' })
+  // One for a value has another key after each try.
+  const its = fields.find(each => String(each.key).startsWith(key))
+
+  return (
     ui as Mounted & {
       input: (target: { key: string; text: string }) => Promise<unknown>
     }
-  ).input({ key, text })
+  ).input({ key: String(its?.key ?? key), text })
+}
 
 export const TOKENS = `${DESIGN}/tokens.css`
