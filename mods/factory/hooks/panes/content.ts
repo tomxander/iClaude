@@ -1,5 +1,6 @@
 import type {
   Going,
+  Judging,
   Line,
   Outcome,
   PressAction,
@@ -31,6 +32,7 @@ export type Shown = {
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
+  judging: Judging | undefined // the critique that is asked for or runs
   isElsewhere: boolean // the design may be at work by another session's doing
   undecided: string[] // the screens with variants not chosen between yet
   // Of the studio: the screen whose variant is on show, of which there is no

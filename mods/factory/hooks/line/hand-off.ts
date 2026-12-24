@@ -7,23 +7,11 @@ import { DAMAGED } from '../guard/paths'
 import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
 import { makeReady } from './change-design'
-import { fingerprint, isRecord, readLine } from './keep'
+import { AREAS, MOST_FINDINGS, isArea, putCritique, takeJudged } from './critique'
+import { isRecord, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, isApprovable, reviseStation } from './moves'
 import { placeOf } from './place'
-
-/** What a critique scores, in the order it is told in. */
-export const AREAS: readonly Finding['area'][] = [
-  'hierarchy',
-  'spacing',
-  'type',
-  'colour',
-  'consistency',
-  'accessibility',
-  'flow',
-]
-
-const MOST_FINDINGS = 10
 
 const ACTIONS = ['ready', 'revise', 'critique'] as const
 
@@ -128,9 +116,6 @@ async function revise($: EngineInterface, place: Place): Promise<string> {
   return `${TITLES[station]} is being worked on again. Make the change the person asked for.${judge} Then call this tool with "ready".`
 }
 
-const isArea = (value: unknown): value is Finding['area'] =>
-  (AREAS as readonly unknown[]).includes(value)
-
 /** A critique as given, or everything that keeps it from being one. */
 function critiqueFrom(
   value: unknown,
@@ -221,9 +206,10 @@ async function keepCritique(
 
   if (kept.kind !== 'line') return withoutLine(kept)
 
-  const { station, status, systemVersion } = kept.line
+  const { station } = kept.line
 
-  if (station !== 'design') {
+  // One that was running as the design was approved is still worth a look.
+  if (station === 'brief') {
     return `The line is at ${TITLES[station]}, and a critique is of the mockups, at Design.`
   }
 
@@ -233,19 +219,17 @@ async function keepCritique(
     return `The critique was not kept. Fix all of these, then pass it again:\n${numbered(read.problems)}`
   }
 
-  const print = await fingerprint($, place.home, 'design').catch(
-    () => undefined,
-  )
+  const of = await takeJudged($, place.home, kept.line)
 
-  await $.state.set(
-    { plugin: 'factory', key: 'critique' },
-    {
-      ...read.critique,
-      ...(print !== undefined && { print }),
-      // One at work gets its number when it is ready.
-      systemVersion: status.design === 'ready' ? systemVersion : systemVersion + 1,
-    },
-  )
+  if (!of) {
+    return 'The critique was not kept: it is of a design from before the line began anew.'
+  }
+
+  await putCritique($, place.home, {
+    ...read.critique,
+    ...of,
+    at: await $.clock.now(),
+  })
 
   const { length } = read.critique.findings
 

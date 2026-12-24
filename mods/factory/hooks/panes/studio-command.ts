@@ -6,6 +6,7 @@ import { statesOf } from '../checks/design-checks'
 import { quoted } from '../guide/unseen'
 import { withoutLine } from '../line/act'
 import { isPerson } from '../line/command'
+import { critiqueOf } from '../line/critique'
 import { LETTERS, variantsOf } from '../line/design-acts'
 import { readLine } from '../line/keep'
 import { placeOf } from '../line/place'
@@ -182,11 +183,12 @@ async function tabInText(
   if (tab === 'system') return systemInText(await readSystem($, home))
   if (tab !== 'critique') return undefined
 
-  const { value } = await $.state.get({ plugin: 'factory', key: 'critique' })
+  const value = await critiqueOf($, home)
 
   return critiqueInText(value, {
     isOpen: station === 'design',
     isStale: await isStale($, home, value, systemVersion),
+    now: await $.clock.now(),
   })
 }
 

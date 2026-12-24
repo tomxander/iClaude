@@ -166,7 +166,7 @@ describe('/factory: start', () => {
     await station($, { action: 'critique', critique: CRITIQUE })
     expect(critique()).toMatchObject({ ...CRITIQUE, systemVersion: 1 })
     await factory($, 'end')
-    expect(critique()).toBeNull()
+    expect(critique()).toBeUndefined()
   })
 
   test('where the app holds the turn, Claude is set going after it', async ($, on) => {
@@ -916,7 +916,7 @@ describe('small answers', () => {
     await factory($, 'back design')
     expect(critique()).toMatchObject({ systemVersion: 1 })
     await factory($, 'back brief')
-    expect(critique()).toBeNull()
+    expect(critique()).toBeUndefined()
   })
 })
 

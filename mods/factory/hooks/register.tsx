@@ -8,6 +8,7 @@ import { TOOL_DESCRIPTION, standingText } from './guide/text'
 import { NOT_READ, runFactory } from './line/command'
 import { besidePrompt, noteHeard } from './line/begin'
 import { noteHand } from './line/change-design'
+import { noteCriticOver, noteJudgeStart, withCritic } from './line/critique'
 import { TOOL_INPUT, handOff } from './line/hand-off'
 import { readLine } from './line/keep'
 import { placeOf } from './line/place'
@@ -83,6 +84,7 @@ export function register(on: On) {
   // are taken as they are, for what any tool writes to differ from them.
   on('session.start', async ($, e, next) => {
     await prepare($).catch(() => undefined)
+    await noteJudgeStart($).catch(() => undefined)
     await $.command.register({
       name: 'factory',
       description: 'Take an app idea through brief and design before any code',
@@ -148,6 +150,10 @@ export function register(on: On) {
     return entered
   }).catch((_$, e, next) => next(e))
 
+  on('agent.spawn', ($, e, next) => withCritic($, e, () => next(e))).catch(
+    (_$, e, next) => next(e),
+  )
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await noteTurnStart($, e.text).catch(() => undefined)
@@ -165,6 +171,8 @@ export function register(on: On) {
     if (e.agentId === undefined) {
       await noteTurnEnd($).catch(() => undefined)
       await noteTurnOver($).catch(() => undefined)
+    } else {
+      await noteCriticOver($, e.agentId).catch(() => undefined)
     }
 
     // Claude may have put a browser there.

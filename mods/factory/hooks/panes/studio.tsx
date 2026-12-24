@@ -9,6 +9,7 @@ import { oneLine } from '../guide/unseen'
 import { isOnItsWay, withoutLine } from '../line/act'
 import type { Seen } from '../line/act'
 import { earlierOf, editsOf } from '../line/edit-token'
+import { critiqueOf } from '../line/critique'
 import { ONCE_DONE, keepWords, pickPrint, wordsFor } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import { isWaiting } from '../line/going'
@@ -403,11 +404,6 @@ function more(
   }
 }
 
-/** Whether Claude is having the design judged, or about to. */
-const isJudging = ({ going, isRunning }: Shown) =>
-  going?.what === 'critique' &&
-  (going.is === 'asked' || (going.is === 'begun' && isRunning))
-
 /** The tokens, on another tab, where a change of one may be what is wrong. */
 async function tokensOf($: EngineInterface, home: string, { pressed }: Shown) {
   return pressed?.answer?.is === 'unfit'
@@ -484,7 +480,7 @@ export async function studio(
     view.tab === 'system' ? await readSystem($, home) : undefined
   const critique =
     view.tab === 'critique'
-      ? (await $.state.get({ plugin: 'factory', key: 'critique' })).value
+      ? await critiqueOf($, home)
       : undefined
   const picture = onShown?.picture
   const isOld = picture?.isOld === true
@@ -551,10 +547,13 @@ export async function studio(
               line.systemVersion,
               sums,
             ),
-            isJudging: isJudging(shown),
+            judging: shown.judging,
+            isRunning: shown.isRunning,
             isOpen,
             isShort,
             columns,
+            rows,
+            now: await $.clock.now(),
           },
           mayAsk && !shown.isRunning && !shown.isElsewhere
             ? (finding: Finding) =>
@@ -634,7 +633,7 @@ export async function studio(
       view.tab === 'critique' &&
       mayAsk &&
       !shown.isRunning &&
-      !isJudging(shown)
+      shown.judging === undefined
         ? critique
           ? 'Run it again'
           : 'Run a critique'

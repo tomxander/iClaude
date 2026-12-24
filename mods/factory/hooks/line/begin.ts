@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Going, Held, Wish } from '../../types'
 import { NOT_AT_WORK, notBegun, standingText } from '../guide/text'
 import { moveLine, withoutLine } from './act'
+import { RUN_CRITIQUE, noteJudgeDropped, noteJudgeTurn } from './critique'
 import {
   allHeld,
   forgetGoing,
@@ -183,11 +184,17 @@ export async function beginTurn(
   text: string,
 ): Promise<void> {
   const { value: going } = await $.state.get(KEY)
+  const isAgain = going ? isAskedAgain(going, text) : false
+
+  await noteJudgeTurn(
+    $,
+    text,
+    isAgain && going?.what === 'critique',
+  ).catch(() => undefined)
 
   if (going) {
     const { wish } = going
     const isMissed = going.is === 'missed'
-    const isAgain = isAskedAgain(going, text)
     const isIts =
       isAgain ||
       (wish !== undefined &&
@@ -206,7 +213,10 @@ export async function beginTurn(
       } else {
         await noteBegun($)
       }
-    } else if (!wish) {
+    } else if (
+      !wish &&
+      (going.what !== 'critique' || text.includes(RUN_CRITIQUE))
+    ) {
       // Another prompt may go before it; what it is to be told waits still.
       await noteBegun($)
     }
@@ -247,6 +257,8 @@ export async function noteDropped(
   $: EngineInterface,
   id: string,
 ): Promise<void> {
+  await noteJudgeDropped($, id).catch(() => undefined)
+
   const { value: going } = await $.state.get(KEY)
 
   if (going?.id !== id) {
@@ -257,6 +269,17 @@ export async function noteDropped(
   if (isWaiting(going)) await giveBack($, going.wish!).catch(() => undefined)
 
   await noteMissed($, id)
+}
+
+/** Whether what was asked by `id` was taken and still has not begun. */
+async function isLost($: EngineInterface, id: string): Promise<boolean> {
+  const { value } = await $.state.get(KEY)
+  const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
+
+  if (value?.id !== id || value.is !== 'asked' || !value.isTaken) return false
+
+  // Another's turn runs, and a critique waits for its end still.
+  return value.what !== 'critique' || turn?.isRunning !== true
 }
 
 /**
@@ -271,13 +294,8 @@ export async function lookForBegun($: EngineInterface): Promise<void> {
   if (value?.is !== 'asked') return
 
   $.clock.after(BEGINS_WITHIN_MS, () => {
-    void $.state
-      .get(KEY)
-      .then(({ value: now }) =>
-        now?.id === value.id && now.is === 'asked' && now.isTaken
-          ? noteDropped($, value.id)
-          : undefined,
-      )
+    void isLost($, value.id)
+      .then(isIt => (isIt ? noteDropped($, value.id) : undefined))
       .catch(() => undefined)
   })
 }

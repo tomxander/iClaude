@@ -4,6 +4,7 @@ import type { Place } from '../../types'
 import { screenNames } from '../docs/files'
 import { isElsewhere } from '../line/change-design'
 import { variantsIn } from '../line/design-acts'
+import { judgingNow } from '../line/critique'
 import { isClaudeAtWork } from '../line/going'
 import type { Kept } from '../line/keep'
 import type { Shown } from './content'
@@ -50,6 +51,7 @@ export async function shownOf(
       station === 'design' && status.design === 'ready'
         ? await variantsIn($, home)
         : [],
+    judging: await judgingNow($),
     going: going?.station === kept.line.station ? going : undefined,
   }
 }

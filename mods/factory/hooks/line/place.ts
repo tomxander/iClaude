@@ -82,6 +82,9 @@ const under = (folder: string, path: string) =>
 /** The text the factory last wrote to `line.json`: the line itself. */
 export const lineKey = (home: string) => `line:${home}`
 
+/** The last critique of the line's design. */
+export const critiqueKey = (home: string) => `critique:${home}`
+
 /** Set where a line is ended and its `line.json` may be there still. */
 export const endedKey = (home: string) => `ended:${home}`
 

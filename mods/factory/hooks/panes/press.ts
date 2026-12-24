@@ -5,6 +5,7 @@ import { actOnPress, isDesignAct, straysTold } from '../line/act'
 import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
 import { beginTurn, lookForBegun } from '../line/begin'
+import { noteJudgeTurnOver } from '../line/critique'
 import { noteHand } from '../line/change-design'
 import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
@@ -180,6 +181,7 @@ export async function noteTurnOver($: EngineInterface): Promise<void> {
   const count = turn?.count ?? 0
 
   await $.state.set(TURN, { count, isRunning: false })
+  await noteJudgeTurnOver($).catch(() => undefined)
   await lookForBegun($)
 
   const { value } = await $.state.get(PRESSED)

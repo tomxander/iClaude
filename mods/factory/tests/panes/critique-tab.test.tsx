@@ -43,7 +43,7 @@ describe('the Critique tab', () => {
     expect((await ui.find({ key: 'critique' }))?.props.label).toBe('Run a critique')
   })
 
-  test('seven scores in marks and words, then what was found by area', async ($, on) => {
+  test('seven scores in marks and words, then what was found, the worst first', async ($, on) => {
     await atStudio(on)
     await judged($)
     const text = await read(await atCritique($))
@@ -52,9 +52,43 @@ describe('the Critique tab', () => {
     for (const each of ['Hierarchy', 'Accessibility', 'The accent is everywhere.', 'the whole design', 'Advice only']) {
       expect(text).toContain(each)
     }
-    // Those of one area stand together.
-    expect(text.indexOf('Two sizes are alike.') < text.indexOf('The accent is everywhere.')).toBe(true)
+    // In the critic's order, each with its area.
+    const order = ['The total', 'The accent', 'Two sizes'].map(each => text.indexOf(each))
+    expect(order).toEqual([...order].sort((one, other) => one - other))
+    expect(text.match(/· Type/g)).toHaveLength(2)
+    expect(text).not.toContain('!')
   })
+
+  test('a low score stands out by a sign and a word, not by its colour alone', async ($, on) => {
+    await atStudio(on)
+    await station($, {
+      action: 'critique',
+      critique: { scores: { ...scores(4), accessibility: 1, flow: 2 }, findings: FINDINGS },
+    })
+    const ui = await atCritique($)
+    const texts = await ui.findAll({ type: 'Text' })
+    expect(texts.filter(({ text }) => text === '!')).toHaveLength(2)
+    for (const word of ['Accessibility', 'Flow', 'poor', 'weak']) {
+      expect(texts.find(({ text }) => text === word)?.props.weight).toBe('bold')
+    }
+    expect(texts.find(({ text }) => text === 'Hierarchy')?.props.weight).toBe('regular')
+  })
+
+  for (const rows of [9, 12, 20]) {
+    test(`in ${rows} rows the findings come first, under one row of scores`, async ($, on) => {
+      await atStudio(on)
+      await station($, {
+        action: 'critique',
+        critique: { scores: { ...scores(4), accessibility: 1, flow: 2 }, findings: FINDINGS },
+      })
+      const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: rows })
+      await ui.press({ key: 'tab-critique' })
+      const drawing = JSON.stringify(await ui.drawn())
+      const order = ['Weakest of 5: Accessibility 1, Flow 2 · 3 findings', 'fix-0', 'The total', 'fix-2', '1 of 5'].map(each => drawing.indexOf(each))
+      expect(order.every(each => each >= 0)).toBe(true)
+      expect(order).toEqual([...order].sort((one, other) => one - other))
+    })
+  }
 
   test('a finding leads to its screen', async ($, on) => {
     await atStudio(on)
@@ -124,7 +158,7 @@ describe('the Critique tab', () => {
     expect(table.line()?.systemVersion).toBe(designReady().systemVersion)
     expect(await has(ui, 'approve')).toBe(true)
     expect(await has(ui, 'critique')).toBe(false)
-    await startTurn($)
+    await $.turn.start({ text: table.prompts[0]!, turnId: 't1' })
     expect(await read(ui)).toContain('Claude is judging the design')
     await judged($, 4, [])
     await endTurn($)
@@ -173,6 +207,7 @@ describe('the Critique tab', () => {
       await settled(table)
       await drawn(table)
       expect(await read(ui)).toContain('●●●○○')
+      expect(await read(ui)).not.toContain('Advice only')
       expect(await ui.findAll({ type: 'Input' })).toHaveLength(0)
       for (const key of ['fix-0', 'fix-1', 'critique', 'approve']) {
         expect(await has(ui, key)).toBe(false)

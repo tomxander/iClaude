@@ -2,7 +2,7 @@ import { mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptOrigin } from 'claude-code'
 
-import type { Critique, Line, Pressed } from '../../types'
+import type { Critique, Judging, Line, Pressed } from '../../types'
 import { BRIEF, GOOD } from './design'
 import { fingerprint } from '../../hooks/line/keep'
 import { engineOver } from './files'
@@ -92,8 +92,10 @@ export async function atTable(
     ...project,
     prompts,
     clock,
-    /** The critique the panes would show; undefined where none was set. */
-    critique: () => shown.get('critique') as Critique | null | undefined,
+    /** The critique that is kept with the line; undefined where none is. */
+    critique: () => project.kept.get('critique:/work') as Critique | undefined,
+    /** The one that runs, as the panes would show it. */
+    judging: () => shown.get('judging') as Judging | null | undefined,
     /** What the last press came to, as the panes would show it. */
     pressed: () => shown.get('pressed') as Pressed | undefined,
     /** The line the panes would show; undefined where none was set. */

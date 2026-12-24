@@ -50,8 +50,23 @@ export type Critique = {
   findings: Finding[]
   // the version judged: the one the design has, or gets once it is ready
   systemVersion: number
-  // The fingerprint of the design as it was kept, to tell whether it changed.
+  // The fingerprint of the design as it was judged, to tell whether it changed.
   print?: string
+  at?: number // when it was kept
+}
+/**
+ * The critique that runs: `asked` until its turn begins, and `void` once the
+ * line it is of is over. It ends as the critique is kept, as its own turn ends
+ * without one, or as its prompt is dropped, and by nothing else.
+ */
+export type Judging = Pick<Critique, 'print' | 'systemVersion'> & {
+  id: string // of what was asked, as in `Going`; the critic's where Claude ran it
+  is: 'asked' | 'begun' | 'void'
+  isTaken?: true // while `asked`: the prompt was not refused
+  // The turns begun before it was asked, then the turn whose end settles it.
+  turn: number
+  agent?: string // the critic, while it runs
+  isBeside?: true // it goes on after the turn that started it
 }
 /**
  * What a press of a button came to: `done`; `unfit`, with the `problems` that
@@ -297,7 +312,8 @@ declare module 'claude-code' {
       // What the person asked for in the studio, until Claude has it: by the
       // screen and the variant it was typed for. It goes with the line.
       words: Record<string, string> | null
-      critique: Critique | null
+      // The critique itself is in the store, with the line.
+      judging: Judging | null
       // The values the person gave tokens in the studio, the last one last.
       edits: TokenEdit[]
       // When a station last became ready, or when the turn it did so in ended.

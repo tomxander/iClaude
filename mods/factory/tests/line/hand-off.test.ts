@@ -236,6 +236,7 @@ describe('the station tool: critique', () => {
       systemVersion: 1,
     })
     expect(Object.keys(critique()!).sort()).toEqual([
+      'at',
       'findings',
       'print',
       'scores',

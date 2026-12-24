@@ -17,6 +17,12 @@ import { STILL_ASKING, isUnseen, movedOn, sendFor, withoutLine } from './act'
 import type { Seen } from './act'
 import { Why, atWork, changeDesign, failed } from './change-design'
 import type { LineKept } from './change-design'
+import {
+  RUN_CRITIQUE,
+  judgingNow,
+  noteJudgeAsked,
+  noteJudgeDropped,
+} from './critique'
 import { contentPrint, printOf, readLine } from './keep'
 import type { Sums } from './keep'
 import { slashed, statOf } from './place'
@@ -322,6 +328,8 @@ export async function getBrowser(
     : outcome
 }
 
+const JUDGED_ALREADY = 'Claude is judging the design already.'
+
 /** The most of a finding that goes into a prompt. */
 const LONGEST_FINDING = 1000
 
@@ -386,19 +394,28 @@ export async function runCritique(
   if (kept.kind !== 'line') return failed(withoutLine(kept))
   if (isUnseen(kept.line, seen)) return failed(movedOn(kept.line))
 
-  const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
+  const running = await judgingNow($)
 
-  if (going?.what === 'critique' && going.is === 'asked') {
-    return failed(STILL_ASKING)
+  if (running) {
+    return failed(running.is === 'asked' ? STILL_ASKING : JUDGED_ALREADY)
   }
 
-  return askOf($, place, kept, {
+  const id = crypto.randomUUID()
+
+  // First, for its turn to find it: that may begin before this is through.
+  await noteJudgeAsked($, place.home, kept.line, id)
+
+  const outcome = await askOf($, place, kept, {
     is: 'asked',
-    text: 'Run a critique of the design: have factory:design-critic judge it, and keep what it answers for the studio.',
+    text: RUN_CRITIQUE,
     short: 'Claude is having the design judged',
     how: HOW_TO_JUDGE,
-    asked: { what: 'critique', typed: 'run a critique of the design' },
+    asked: { what: 'critique', typed: 'run a critique of the design', id },
   })
+
+  if (outcome.is !== 'asked') await noteJudgeDropped($, id)
+
+  return outcome
 }
 
 /** Whether each file is in the design itself, and not there by a link. */

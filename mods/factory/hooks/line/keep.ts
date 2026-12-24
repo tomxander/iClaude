@@ -4,7 +4,7 @@ import type { Approvals, Line, Station, Status } from '../../types'
 import { forgetWithLine } from './going'
 import { APPROVABLE, STATIONS, isApprovable } from './moves'
 import type { Approvable } from './moves'
-import { endedKey, lineFile, lineKey, statOf } from './place'
+import { critiqueKey, endedKey, lineFile, lineKey, statOf } from './place'
 import type { Place } from './place'
 
 /**
@@ -75,7 +75,7 @@ const isFull = (error: unknown) =>
  * store gives up baselines for it, other projects' first: a record matters
  * more than the watch.
  */
-async function keepRecord<T>(
+export async function keepRecord<T>(
   $: EngineInterface,
   home: string,
   write: () => Promise<T>,
@@ -647,6 +647,7 @@ async function endIn($: EngineInterface, home: string): Promise<void> {
   // Before the record: a line left without them unlocks nothing.
   await $.store.delete(approvalsKey(home))
   await dropBaselines($, home)
+  await $.store.delete(critiqueKey(home))
   await $.store.delete(lineKey(home))
   await $.fs.remove(lineFile(home)).catch(() => undefined)
 

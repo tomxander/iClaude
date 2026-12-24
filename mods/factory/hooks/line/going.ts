@@ -1,13 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Going, Held, Line, Station, Wish } from '../../types'
+import { noteJudgeTaken } from './critique'
 
 const KEY = { plugin: 'factory', key: 'going' } as const
 const TURN = { plugin: 'factory', key: 'turn' } as const
 const HELD = { plugin: 'factory', key: 'held' } as const
 
 /** What Claude is asked, and what the person can type for it. */
-export type Asked = Pick<Going, 'what' | 'typed' | 'wish'>
+export type Asked = Pick<Going, 'what' | 'typed' | 'wish'> & {
+  id?: string // where who asks notes it too
+}
 
 /** What the person wants of the design and Claude has not begun with. */
 export const isWaiting = (going: Going | null | undefined): boolean =>
@@ -45,7 +48,7 @@ export async function noteAsked(
   station: Station,
   asked: Asked,
 ): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = asked.id ?? crypto.randomUUID()
   const { value: turn } = await $.state.get(TURN)
   const { value: before } = await $.state.get(KEY)
 
@@ -128,6 +131,8 @@ export async function noteTaken(
   $: EngineInterface,
   id: string,
 ): Promise<boolean> {
+  await noteJudgeTaken($, id)
+
   const { value, version } = await $.state.get(KEY)
   const isAsked = value?.id === id && value.is === 'asked'
 
@@ -152,8 +157,9 @@ export async function noteBegun($: EngineInterface): Promise<void> {
 }
 
 /**
- * Forgets what the line as it was left behind; not a wish still to be made, nor
- * that one was dropped, which the person is to hear of.
+ * Forgets what the line as it was left behind; not a wish still to be made or a
+ * critique still to begin, nor that one was dropped, which the person is to
+ * hear of.
  */
 export async function forgetWithLine(
   $: EngineInterface,
@@ -161,9 +167,11 @@ export async function forgetWithLine(
 ): Promise<void> {
   const { value } = await $.state.get(KEY)
 
-  const isOpen = value?.wish !== undefined && value.is !== 'begun'
+  // What changes nothing of the design is as true of the line as it is now.
+  const isOpen =
+    (value?.wish !== undefined || isAside(value?.what)) && value?.is !== 'begun'
 
-  if (!isOpen || line?.station !== value.station) {
+  if (!isOpen || line?.station !== value?.station) {
     await forgetGoing($)
   }
 }

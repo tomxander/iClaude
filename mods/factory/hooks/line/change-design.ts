@@ -14,6 +14,7 @@ import {
   withoutLine,
 } from './act'
 import type { Seen } from './act'
+import { critiqueOf, putCritique } from './critique'
 import { isAside, isClaudeAtWork, isWaiting } from './going'
 import { fingerprint, readLine } from './keep'
 import type { Kept } from './keep'
@@ -140,8 +141,7 @@ export async function noteHand($: EngineInterface): Promise<void> {
 
 /** Drops what the critique says of mockups deleted since. */
 async function pruneCritique($: EngineInterface, home: string): Promise<void> {
-  const key = { plugin: 'factory', key: 'critique' } as const
-  const { value } = await $.state.get(key)
+  const value = await critiqueOf($, home)
 
   if (!value) return
 
@@ -151,7 +151,7 @@ async function pruneCritique($: EngineInterface, home: string): Promise<void> {
   )
 
   if (findings.length < value.findings.length) {
-    await $.state.set(key, { ...value, findings })
+    await putCritique($, home, { ...value, findings })
   }
 }
 

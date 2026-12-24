@@ -16,6 +16,7 @@ import {
   undoLine,
 } from '../guide/text'
 import { beginTaken, noteDropped } from './begin'
+import { forgetCritique } from './critique'
 import {
   addMissing,
   changeScreen,
@@ -185,11 +186,6 @@ export async function moveLine(
   }
 }
 
-/** Forgets a critique, which is of one line's design. */
-async function forgetCritique($: EngineInterface): Promise<void> {
-  await $.state.set({ plugin: 'factory', key: 'critique' }, null)
-}
-
 /** One prompt of the person's own act, and what it needs beside it. */
 type Prompt = {
   text: string
@@ -355,7 +351,7 @@ async function start(
 
     if (await writeLine($, place.home, line, kept.version)) {
       await resetBaseline($, place).catch(() => undefined)
-      await forgetCritique($).catch(() => undefined)
+      await forgetCritique($, place.home).catch(() => undefined)
       await $.state
         .set({ plugin: 'factory', key: 'words' }, null)
         .catch(() => undefined)
@@ -584,7 +580,9 @@ async function back(
   if (isApprovable(line.station)) {
     await resetBaseline($, place).catch(() => undefined)
   }
-  if (line.station === 'brief') await forgetCritique($).catch(() => undefined)
+  if (line.station === 'brief') {
+    await forgetCritique($, place.home).catch(() => undefined)
+  }
 
   const { missed } = await setGoing($, line, place.home, {
     typed: `back ${line.station}`,
@@ -784,7 +782,7 @@ async function end($: EngineInterface, place: Place): Promise<string> {
   }
 
   await endLine($, place)
-  await forgetCritique($).catch(() => undefined)
+  await forgetCritique($, place.home).catch(() => undefined)
   await $.state
     .set({ plugin: 'factory', key: 'strays' }, { paths: [], isWatchOff: false })
     .catch(() => undefined)
