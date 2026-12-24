@@ -1,6 +1,6 @@
 import type { EngineInterface, PromptOrigin } from 'claude-code'
 
-import type { Letter, StateName, View } from '../../types'
+import type { Letter, Line, StateName, SystemPart, View } from '../../types'
 import { STATES } from '../docs/flows'
 import { statesOf } from '../checks/design-checks'
 import { quoted } from '../guide/unseen'
@@ -9,9 +9,11 @@ import { isPerson } from '../line/command'
 import { LETTERS, variantsOf } from '../line/design-acts'
 import { readLine } from '../line/keep'
 import { placeOf } from '../line/place'
+import { critiqueInText, isStale } from './critique-tab'
 import { forgetFaults } from './pictures'
 import { screensInOrder } from './screens-tab'
 import { OPENS_AT_DESIGN } from './studio'
+import { readSystem, systemInText } from './system-tab'
 import { showPane, togglePane } from './toggle'
 import { STATE_TITLES, look, viewOf } from './view'
 
@@ -23,11 +25,27 @@ const NO_SCREENS =
 
 const SHOWN = 'Studio shown. /studio hides it.'
 
-/** Tabs that are to come. */
-const TO_COME: Record<string, string> = {
-  system: 'System',
-  critique: 'Critique',
-}
+const TABS: readonly View['tab'][] = ['screens', 'flows', 'system', 'critique']
+
+const isTab = (word: string): word is View['tab'] =>
+  (TABS as readonly string[]).includes(word)
+
+/** The parts of the System tab, by what a person may call them. */
+const SYSTEM_PARTS = new Map<string, SystemPart>([
+  ['colour', 'colour'],
+  ['colours', 'colour'],
+  ['color', 'colour'],
+  ['colors', 'colour'],
+  ['type', 'type'],
+  ['fonts', 'type'],
+  ['space', 'space'],
+  ['spacing', 'space'],
+  ['shape', 'shape'],
+  ['radius', 'shape'],
+  ['shadow', 'shape'],
+  ['motion', 'shape'],
+  ['components', 'components'],
+])
 
 const WIDTHS: Record<string, View['width']> = { phone: 390, desktop: 1440 }
 
@@ -56,8 +74,15 @@ function wordsMean(
   const [first = ''] = words
   let change: Partial<View> = {}
 
-  if (words.length === 1 && (first === 'screens' || first === 'flows')) {
-    return { change: { tab: first } }
+  if (words.length === 1 && isTab(first)) return { change: { tab: first } }
+  if (words.length === 2 && first === 'system' && !screens.includes(first)) {
+    const part = SYSTEM_PARTS.get(words[1]!)
+
+    return part
+      ? { change: { tab: 'system', part } }
+      : {
+          refused: `The System tab has no ${quoted(words[1]!)}. Type /studio system colour, type, space, shape or components.`,
+        }
   }
 
   // The part a number names is the word after `part`.
@@ -73,13 +98,9 @@ function wordsMean(
     else if (isLetter(word) || word === 'original') {
       change = { ...change, pick: word }
     } else if (word === 'part') isPart = true
-    else if (word in TO_COME) {
+    else {
       return {
-        refused: `The studio has no ${TO_COME[word]} tab yet. Type /studio screens or /studio flows.`,
-      }
-    } else {
-      return {
-        refused: `There is no ${quoted(word)} in the studio. Type /studio screens, /studio flows, or a screen: ${screens.join(', ') || 'there are none yet'}.`,
+        refused: `There is no ${quoted(word)} in the studio. Type /studio screens, flows, system or critique, or a screen: ${screens.join(', ') || 'there are none yet'}.`,
       }
     }
   }
@@ -151,6 +172,24 @@ async function pathsOf(
   return paths.map(path => `${home}/.factory/design/${path}`).join('\n')
 }
 
+/** What the tab says, for where it can't be drawn; none for the pictures. */
+async function tabInText(
+  $: EngineInterface,
+  home: string,
+  tab: View['tab'] | undefined,
+  { station, systemVersion }: Line,
+): Promise<string | undefined> {
+  if (tab === 'system') return systemInText(await readSystem($, home))
+  if (tab !== 'critique') return undefined
+
+  const { value } = await $.state.get({ plugin: 'factory', key: 'critique' })
+
+  return critiqueInText(value, {
+    isOpen: station === 'design',
+    isStale: await isStale($, home, value, systemVersion),
+  })
+}
+
 /** Shows, hides or turns the studio, for the person's own command alone. */
 export async function runStudio(
   $: EngineInterface,
@@ -175,9 +214,10 @@ export async function runStudio(
   if ('refused' in lacking) return lacking.refused
 
   const inText =
-    screens.length === 0
+    (await tabInText($, place.home, meant.change.tab, kept.line)) ??
+    (screens.length === 0
       ? NO_SCREENS
-      : `The studio can't be shown here. The screens open in a browser:\n${await pathsOf($, place.home, screens, isAtDesign)}`
+      : `The studio can't be shown here. The screens open in a browser:\n${await pathsOf($, place.home, screens, isAtDesign)}`)
 
   if (!isPerson(origin)) return inText
 

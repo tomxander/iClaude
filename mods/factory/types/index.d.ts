@@ -50,6 +50,8 @@ export type Critique = {
   findings: Finding[]
   // the version judged: the one the design has, or gets once it is ready
   systemVersion: number
+  // The fingerprint of the design as it was kept, to tell whether it changed.
+  print?: string
 }
 /**
  * What a press of a button came to: `done`; `unfit`, with the `problems` that
@@ -71,6 +73,8 @@ export type Outcome = {
   text: string // whole, as the command answers it
   short?: string // for the pane, where a button does what `text` says to type
   problems?: string[]
+  // Of `unfit`: what was done all the same, before the reasons.
+  first?: string
 }
 /**
  * What the buttons of the factory's panes do. Each new one needs its words in
@@ -91,6 +95,9 @@ export type DesignAction =
   | 'check'
   | 'missing'
   | 'browser'
+  | 'token'
+  | 'finding'
+  | 'critique'
 /**
  * What became of a button of the factory's panes. `working` while it is at it, `by`
  * naming the load of this code that is. `answer` is dropped once the line is
@@ -112,7 +119,7 @@ export type Pressed = {
  */
 export type Going = {
   id: string
-  what: 'station' | 'fix' | 'undo' | 'check' | 'browser' | 'wish'
+  what: 'station' | 'fix' | 'undo' | 'check' | 'browser' | 'critique' | 'wish'
   station: Station
   typed: string
   is: 'asked' | 'begun' | 'missed'
@@ -153,14 +160,26 @@ export type Held = {
 }
 /** One of the three mockups a screen is tried in. */
 export type Letter = 'a' | 'b' | 'c'
+/** The parts of the design system that are looked at by themselves. */
+export type SystemPart = 'colour' | 'type' | 'space' | 'shape' | 'components'
+/** A token whose value is being typed, with what the field holds. */
+export type Editing = {
+  name: string
+  text: string
+  why?: string // why it was not taken
+}
+/** A value the person gave a token in the studio, and the one before it. */
+export type TokenEdit = { name: string; from: string; to: string }
 /** What the design studio shows; what is not there any more reads as the first. */
 export type View = {
-  tab: 'screens' | 'flows'
+  tab: 'screens' | 'flows' | 'system' | 'critique'
   screen?: string // the first until one is chosen
   width: 390 | 1440
   state: StateName
   pick: Letter | 'original'
   section: number // of a long screen's drawing, from 0
+  part?: SystemPart // of the design system; its colours without
+  editing?: Editing | null
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
@@ -279,6 +298,8 @@ declare module 'claude-code' {
       // screen and the variant it was typed for. It goes with the line.
       words: Record<string, string> | null
       critique: Critique | null
+      // The values the person gave tokens in the studio, the last one last.
+      edits: TokenEdit[]
       // When a station last became ready, or when the turn it did so in ended.
       // `isByApprove` where the person's own approval of the brief did it.
       readied: { at: number; isTurnOver: boolean; isByApprove?: true }

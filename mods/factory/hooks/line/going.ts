@@ -21,6 +21,10 @@ export const isWished = (
   going?.wish !== undefined &&
   (going.is === 'asked' || (going.is === 'begun' && isRunning))
 
+/** Of what is asked, that which changes nothing of the design and holds up nothing. */
+export const isAside = (what: Going['what'] | undefined): boolean =>
+  what === 'browser' || what === 'critique'
+
 /** Why a design with a wish of the person's open can't be approved. */
 export const notMadeYet = ({ what }: Wish): string =>
   `Claude has not made ${what} yet. Approve the design once it is done.`

@@ -20,15 +20,19 @@ import {
   addMissing,
   changeScreen,
   checkDesign,
+  fixFinding,
   getBrowser,
   makeVariants,
+  runCritique,
   useVariant,
   variantsIn,
 } from './design-acts'
 import type { DesignAct } from './design-acts'
+import { editToken } from './edit-token'
 import {
   forgetGoing,
   hold,
+  isAside,
   isWaiting,
   noteAsked,
   noteTaken,
@@ -354,6 +358,9 @@ async function start(
       await forgetCritique($).catch(() => undefined)
       await $.state
         .set({ plugin: 'factory', key: 'words' }, null)
+        .catch(() => undefined)
+      await $.state
+        .set({ plugin: 'factory', key: 'edits' }, [])
         .catch(() => undefined)
       const { missed } = await setGoing($, line, place.home, { typed: 'start' })
 
@@ -700,7 +707,7 @@ async function again(
 
 /** Whether what Claude was last asked is neither taken nor refused yet. */
 export const isOnItsWay = (going: Going | null | undefined): boolean =>
-  going?.is === 'asked' && !going.isTaken && going.what !== 'browser'
+  going?.is === 'asked' && !going.isTaken && !isAside(going.what)
 
 export const STILL_ASKING =
   'What you asked last has not reached Claude yet. Wait a moment, then try again.'
@@ -830,6 +837,9 @@ export function isDesignAct(action: Pressable): action is DesignAct {
     case 'check':
     case 'missing':
     case 'browser':
+    case 'token':
+    case 'finding':
+    case 'critique':
       return true
   }
 }
@@ -871,6 +881,12 @@ export async function actOnPress(
         return await addMissing($, place, action)
       case 'browser':
         return await getBrowser($, place, action.seen)
+      case 'token':
+        return await editToken($, place, action)
+      case 'finding':
+        return await fixFinding($, place, action)
+      case 'critique':
+        return await runCritique($, place, action.seen)
     }
   } catch {
     return { is: isDesignAct(action) ? 'failed' : 'refused', text: FAILED }

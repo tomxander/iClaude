@@ -14,7 +14,7 @@ import {
   withoutLine,
 } from './act'
 import type { Seen } from './act'
-import { isClaudeAtWork, isWaiting } from './going'
+import { isAside, isClaudeAtWork, isWaiting } from './going'
 import { fingerprint, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, readyStation, reviseStation } from './moves'
@@ -123,7 +123,7 @@ export async function isElsewhere(
     key: 'going',
   })
 
-  return going === undefined || going?.what === 'browser'
+  return going === undefined || isAside(going?.what)
 }
 
 /** Notes that this session's Claude is at work on the design, where it is. */
@@ -290,6 +290,7 @@ export async function changeDesign(
       case 'unfit':
         return {
           is: 'unfit',
+          first: told,
           text: `${told} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
           problems: handed.problems,
         }

@@ -15,7 +15,7 @@ const clamp = (value: number, most: number) =>
   Math.min(Math.max(value, 0), most)
 
 /** A hex, `rgb()`, `rgba()` or `color(srgb …)` colour, else nothing. */
-function parseColour(css: string): Colour | undefined {
+export function parseColour(css: string): Colour | undefined {
   const text = css.trim().toLowerCase()
   const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.exec(text)?.[1]
 

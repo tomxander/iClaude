@@ -17,7 +17,7 @@ import {
   straysTold,
 } from '../line/act'
 import { LAPSED, LOOK_FIRST, TO_REOPEN, WHERE_TO_LOOK } from '../line/command'
-import { isWished } from '../line/going'
+import { isAside, isWished } from '../line/going'
 import type { Kept, Lapse } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { markOf } from './press'
@@ -185,11 +185,11 @@ function contentFor(
         ? [[{ text: answer.text, isWarning: true }]]
         : []
   const plain = { isTrouble: false, buttons: [] }
-  // That no browser is got is told of, and holds up nothing.
+  // That no browser is got, or nothing judged, is told of and holds up nothing.
   const missed =
-    going?.is === 'missed' && going.what !== 'browser' ? going.what : undefined
+    going?.is === 'missed' && !isAside(going.what) ? going.what : undefined
 
-  if (going?.is === 'missed' && going.what === 'browser') {
+  if (going?.is === 'missed' && isAside(going.what)) {
     said.push([{ text: `${NOT_STARTED}. Type: ${going.typed}`, isWarning: true }])
   }
 
@@ -306,6 +306,8 @@ function contentFor(
         isTrouble: true,
         body: [
           ...(missed === 'fix' ? [missedItem] : []),
+          // What was done all the same comes before what it led to.
+          ...(answer?.first === undefined ? [] : [[{ text: answer.first }]]),
           some(
             (answer?.problems ?? []).map((problem, at) => ({
               text: `${at + 1}. ${problem}`,
@@ -485,6 +487,9 @@ const AT_IT: Record<PressAction, (station: Station) => string> = {
   missing: ASKING,
   browser: ASKING,
   use: () => 'Putting your choice in place and checking the design…',
+  token: () => 'Checking the design with the new value…',
+  finding: ASKING,
+  critique: ASKING,
 }
 
 function stateOf(

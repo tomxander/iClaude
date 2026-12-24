@@ -92,8 +92,9 @@ export function register(on: On) {
     })
     await $.command.register({
       name: 'studio',
-      description: 'Look through the screens and flows of the factory design',
-      argumentHint: 'screens | flows | <screen> [state] [phone | desktop]',
+      description: 'Look through the factory design: screens, flows, system, critique',
+      argumentHint:
+        'screens | flows | system [part] | critique | <screen> [state] [phone | desktop]',
       immediate: true,
     })
     await $.tool.register({

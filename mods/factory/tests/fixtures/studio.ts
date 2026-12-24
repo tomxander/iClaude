@@ -181,3 +181,13 @@ export function waits() {
 export const settled = async ({ clock }: Pick<Table, 'clock'>) => {
   for (let i = 0; i < 10; i++) await clock.settle()
 }
+
+/** Types into any field of the studio and sends it. */
+export const enter = (ui: Mounted, key: string, text: string) =>
+  (
+    ui as Mounted & {
+      input: (target: { key: string; text: string }) => Promise<unknown>
+    }
+  ).input({ key, text })
+
+export const TOKENS = `${DESIGN}/tokens.css`

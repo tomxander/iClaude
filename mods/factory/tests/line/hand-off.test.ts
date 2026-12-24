@@ -230,11 +230,17 @@ describe('the station tool: critique', () => {
     })
 
     expect(text).toMatch(/2 findings/)
-    expect(critique()).toEqual({
+    expect(critique()).toMatchObject({
       scores: SCORES,
       findings: [FINDING, { area: 'flow', text: 'Too long.' }],
       systemVersion: 1,
     })
+    expect(Object.keys(critique()!).sort()).toEqual([
+      'findings',
+      'print',
+      'scores',
+      'systemVersion',
+    ])
     expect(line()).toEqual(atDesign())
   })
 
@@ -316,7 +322,7 @@ describe('the station tool: a critique of a mockup deleted since', () => {
 
     delete files[gone]
     await station($, { action: 'ready' })
-    expect(critique()).toEqual({
+    expect(critique()).toMatchObject({
       scores: SCORES,
       findings: rest,
       systemVersion: 1,

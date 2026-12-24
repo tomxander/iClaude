@@ -3,9 +3,12 @@
 /* @jsxFrag Fragment */
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
-import type { View } from '../../types'
+import type { Finding, TokenEdit, View } from '../../types'
+import type { Token } from '../docs/tokens'
+import { oneLine } from '../guide/unseen'
 import { isOnItsWay, withoutLine } from '../line/act'
 import type { Seen } from '../line/act'
+import { earlierOf, editsOf } from '../line/edit-token'
 import { ONCE_DONE, keepWords, pickPrint, wordsFor } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import { isWaiting } from '../line/going'
@@ -15,6 +18,7 @@ import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
 import { contentOf } from './content'
 import type { Content, Shown } from './content'
+import { critiqueTab, isStale } from './critique-tab'
 import { flowsTab } from './flows-tab'
 import { rowsOf, rowsWrapped } from './fold'
 import {
@@ -30,6 +34,7 @@ import {
   WIDER,
   choices,
   chosenOf,
+  hasRoomForPrev,
   isCutIn,
   onShow,
   picksRow,
@@ -42,8 +47,9 @@ import {
 } from './screens-tab'
 import type { OnShow, PictureKit } from './screens-tab'
 import { shownOf } from './shown'
+import { partsRow, readSystem, rowsOfParts, systemTab } from './system-tab'
 import { showPane } from './toggle'
-import { look as show, viewOf } from './view'
+import { viewOf } from './view'
 
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 
@@ -256,27 +262,28 @@ function above(
     columns,
   }: { isShort: boolean; isTerminal: boolean; columns: number },
 ): Part[] {
-  const { Box, Text, Button } = kit
+  const { Box, Text } = kit
 
   if (isShort) {
     return [
       {
         rows: 1,
-        drawn: onShown ? (
-          <Box justifyContent="space-between" columnGap={2}>
-            {screenRow($, kit, onShown, { hasNames: false, hasKeys: true })}
+        // To the right on every tab, for each to stay where it is.
+        drawn: (
+          <Box
+            justifyContent={onShown ? 'space-between' : 'flex-end'}
+            columnGap={2}
+          >
+            {onShown &&
+              screenRow($, kit, onShown, {
+                hasNames: false,
+                hasKeys: true,
+                hasPrev: hasRoomForPrev(onShown, columns),
+              })}
             <Box flexShrink={0}>
-              <Button
-                key="tab-flows"
-                plain
-                dimColor
-                label="○ Flows"
-                onPress={() => show($, { tab: 'flows' })}
-              />
+              {tabs($, kit, view, { isOthers: onShown !== undefined })}
             </Box>
           </Box>
-        ) : (
-          tabs($, kit, view)
         ),
       },
     ]
@@ -312,22 +319,56 @@ function above(
   ]
 }
 
+/** What there is to offer beside the buttons of the line. */
+type Offers = {
+  look: Look | undefined // of the screen to have variants of
+  missing: string[]
+  critique: string | undefined // how the button is called
+  mend: { problems: string[]; isAtWork: boolean } | undefined
+  back: TokenEdit | undefined // the change to be taken back
+}
+
+const shortName = (name: string) => name.replace(/^--(color-)?/, '')
+
 /** Buttons that only the studio has, beside those of the line. */
 function more(
   $: EngineInterface,
   { Button }: PictureKit,
   seen: Seen,
-  { look, missing }: { look: Look | undefined; missing: string[] },
+  { look, missing, critique, mend, back }: Offers,
 ) {
   const variants = 'Try 3 variants'
   const add = 'Have Claude add what is missing'
+  const mended = 'Have Claude fix this'
+  const earlier = back
+    ? `Put back ${oneLine(shortName(back.name), 14)} ${oneLine(back.from, 12)}`
+    : ''
 
   return {
     widths: [
+      ...(back ? [earlier] : []),
       ...(look ? [variants] : []),
       ...(missing.length > 0 ? [add] : []),
+      ...(critique ? [critique] : []),
+      ...(mend ? [mended] : []),
     ].map(({ length }) => length + BUTTON_FRAME),
     drawn: [
+      back && (
+        <Button
+          key="putback"
+          label={earlier}
+          onPress={() =>
+            press($, seen.station, {
+              do: 'token',
+              seen,
+              name: back.name,
+              from: back.to,
+              to: back.from,
+              isBack: true,
+            })
+          }
+        />
+      ),
       look && (
         <Button
           key="variants"
@@ -344,8 +385,34 @@ function more(
           }
         />
       ),
+      critique !== undefined && (
+        <Button
+          key="critique"
+          label={critique}
+          onPress={() => press($, seen.station, { do: 'critique', seen })}
+        />
+      ),
+      mend && (
+        <Button
+          key="mend"
+          label={mended}
+          onPress={() => press($, seen.station, { do: 'fix', seen, ...mend })}
+        />
+      ),
     ],
   }
+}
+
+/** Whether Claude is having the design judged, or about to. */
+const isJudging = ({ going, isRunning }: Shown) =>
+  going?.what === 'critique' &&
+  (going.is === 'asked' || (going.is === 'begun' && isRunning))
+
+/** The tokens, on another tab, where a change of one may be what is wrong. */
+async function tokensOf($: EngineInterface, home: string, { pressed }: Shown) {
+  return pressed?.answer?.is === 'unfit'
+    ? (await readSystem($, home)).tokens
+    : undefined
 }
 
 /**
@@ -413,6 +480,12 @@ export async function studio(
     view.tab === 'flows'
       ? await flowsTab($, kit, home, { isShort, columns })
       : undefined
+  const system =
+    view.tab === 'system' ? await readSystem($, home) : undefined
+  const critique =
+    view.tab === 'critique'
+      ? (await $.state.get({ plugin: 'factory', key: 'critique' })).value
+      : undefined
   const picture = onShown?.picture
   const isOld = picture?.isOld === true
   // Another tab shows no picture, and the choice there is as it was left.
@@ -441,6 +514,54 @@ export async function studio(
   const mayAsk = isOpen && isFree
   // Claude has the design, so nothing is chosen under its hands.
   const isBusy = !isFree || (!isReady && shown.isRunning)
+  const hadTokens = system?.tokens ?? (await tokensOf($, home, shown))
+  const back =
+    isOpen && !isBusy && hadTokens
+      ? earlierOf(await editsOf($), hadTokens)
+      : undefined
+  const tab = system
+    ? systemTab(
+        $,
+        kit,
+        system,
+        view,
+        { isTerminal, isShort, columns },
+        isOpen && !isBusy
+          ? (token: Token, to: string) =>
+              press($, seen.station, {
+                do: 'token',
+                seen,
+                name: token.name,
+                from: token.value,
+                to,
+              })
+          : undefined,
+      )
+    : view.tab === 'critique'
+      ? critiqueTab(
+          $,
+          kit,
+          critique,
+          {
+            screens: chosen?.of ?? [],
+            isStale: await isStale(
+              $,
+              home,
+              critique,
+              line.systemVersion,
+              sums,
+            ),
+            isJudging: isJudging(shown),
+            isOpen,
+            isShort,
+            columns,
+          },
+          mayAsk && !shown.isRunning && !shown.isElsewhere
+            ? (finding: Finding) =>
+                press($, seen.station, { do: 'finding', seen, finding })
+            : undefined,
+        )
+      : flows
   const hasField = mayAsk && onShown !== undefined && kit.Input !== undefined
   const content = contentOf(shown, isShort, { hasField })
   const atWork = working(kit, shown)
@@ -458,7 +579,9 @@ export async function studio(
           drawn: choices($, kit, onShown, isShort),
         },
       ]
-    : []
+    : system
+      ? [{ rows: rowsOfParts(columns), drawn: partsRow($, kit, view) }]
+      : []
   const picks: Part[] =
     onShown && onShown.picks.length > 0
       ? [
@@ -507,6 +630,28 @@ export async function studio(
   const own = more($, kit, seen, {
     look: mayVary ? onShown?.look : undefined,
     missing: mayAsk && !shown.isRunning ? (flows?.missing ?? []) : [],
+    critique:
+      view.tab === 'critique' &&
+      mayAsk &&
+      !shown.isRunning &&
+      !isJudging(shown)
+        ? critique
+          ? 'Run it again'
+          : 'Run a critique'
+        : undefined,
+    mend:
+      system &&
+      system.problems.length > 0 &&
+      mayAsk &&
+      !shown.isRunning &&
+      !content.buttons.some(each => each.press === 'fix')
+        ? { problems: system.problems, isAtWork: !isReady }
+        : undefined,
+    // Wherever it is what keeps the design from being ready, too.
+    back:
+      system || content.buttons.some(each => each.press === 'fix')
+        ? back
+        : undefined,
   })
   const hasButtons = content.buttons.length > 0 || own.widths.length > 0
   const why = content.why
@@ -640,10 +785,10 @@ export async function studio(
           (sum, { text }) => sum + rowsOf(text, columns - 2),
           0,
         ) + 5
-      : (flows?.rows ?? 1)) < left
+      : (tab?.rows ?? 1)) < left
 
-  const main = flows ? (
-    flows.drawn
+  const main = tab ? (
+    tab.drawn
   ) : onShown ? (
     await screenView($, kit, onShown, {
       home,

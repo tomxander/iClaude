@@ -130,7 +130,7 @@ export async function press(
 
   try {
     const { value: turn } = await $.state.get(TURN)
-    const { is, text, short, problems, ms } = await carryOut($, action)
+    const { is, text, short, problems, first, ms } = await carryOut($, action)
     const line = await lineNow($)
     // Those are shown by themselves, for as long as they are there.
     const isShown = straysTold(await straysNow($)) === text
@@ -142,6 +142,7 @@ export async function press(
               is,
               text: short ?? text,
               ...(problems && { problems }),
+              ...(first !== undefined && { first }),
               mark: markOf(line),
               turn: turn?.count ?? 0,
             },

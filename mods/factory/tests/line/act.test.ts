@@ -164,7 +164,7 @@ describe('/factory: start', () => {
   test('a critique of an earlier line is forgotten', async ($, on) => {
     const { critique } = await atTable(on, designReady())
     await station($, { action: 'critique', critique: CRITIQUE })
-    expect(critique()).toEqual({ ...CRITIQUE, systemVersion: 1 })
+    expect(critique()).toMatchObject({ ...CRITIQUE, systemVersion: 1 })
     await factory($, 'end')
     expect(critique()).toBeNull()
   })

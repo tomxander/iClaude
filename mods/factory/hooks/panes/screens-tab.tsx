@@ -193,7 +193,7 @@ export async function onShow(
 }
 
 /** A small choice; the one that is on is told by its sign too. */
-function choice(
+export function choice(
   { Button }: Kit,
   key: string,
   label: string,
@@ -211,22 +211,40 @@ function choice(
   )
 }
 
-/** The two that switch between tabs. */
-export function tabs($: EngineInterface, kit: Kit, { tab }: View) {
+const TABS: readonly { tab: View['tab']; title: string }[] = [
+  { tab: 'screens', title: 'Screens' },
+  { tab: 'flows', title: 'Flows' },
+  { tab: 'system', title: 'System' },
+  { tab: 'critique', title: 'Critique' },
+]
+
+const TAB_GAP = 2
+
+/** What switches between tabs; all of them, or those that are `others`. */
+export function tabs(
+  $: EngineInterface,
+  kit: Kit,
+  { tab }: View,
+  { isOthers = false }: { isOthers?: boolean } = {},
+) {
   const { Box } = kit
 
   return (
-    <Box columnGap={2} flexWrap="wrap">
-      {choice(kit, 'tab-screens', 'Screens', tab === 'screens', () =>
-        look($, { tab: 'screens' }),
+    <Box columnGap={TAB_GAP} flexWrap="wrap">
+      {TABS.filter(each => !isOthers || each.tab !== tab).map(each =>
+        choice(kit, `tab-${each.tab}`, each.title, each.tab === tab, () =>
+          look($, { tab: each.tab }),
+        ),
       )}
-      {choice(kit, 'tab-flows', 'Flows', tab === 'flows', () =>
-        look($, { tab: 'flows' }),
-      )}
-      {/* Task 9: System goes here, and Critique after it. */}
     </Box>
   )
 }
+
+/** The columns of the tabs beside a screen, which are all but its own. */
+const OTHERS = TABS.slice(1).reduce(
+  (sum, { title }) => sum + title.length + 2 + TAB_GAP,
+  -TAB_GAP,
+)
 
 /** The columns of a small choice, and of Prev and Next. */
 const columnsOf = (label: string) => label.length + 2
@@ -240,6 +258,22 @@ const KEYED = [
   { label: 'Prev', hotkey: 'p' },
   { label: 'Next', hotkey: 'n' },
 ] as const
+
+/**
+ * Whether Prev fits beside the tabs in the one row of a short pane. Next goes
+ * round through all of them, so it is Prev that gives way; for every screen or
+ * for none, for Next to stay where it is.
+ */
+export const hasRoomForPrev = ({ of }: Pick<OnShow, 'of'>, columns: number) =>
+  // `p Prev  n Next`, the name, and which of how many.
+  'p Prev'.length +
+    'n Next'.length +
+    Math.max(...of.map(({ length }) => length)) +
+    `${of.length} of ${of.length}`.length +
+    3 * 2 +
+    2 +
+    OTHERS <=
+  columns
 
 /** The rows that the names of the screens take, or 0 where they do not fit. */
 export function rowsOfNames({ of }: Pick<OnShow, 'of'>, columns: number) {
@@ -259,19 +293,25 @@ export function screenRow(
   $: EngineInterface,
   kit: Kit,
   { at, of, look: { screen } }: OnShow,
-  { hasNames, hasKeys }: { hasNames: boolean; hasKeys: boolean },
+  {
+    hasNames,
+    hasKeys,
+    hasPrev = true,
+  }: { hasNames: boolean; hasKeys: boolean; hasPrev?: boolean },
 ) {
   const { Box, Text, Button } = kit
   const to = (step: number) => () =>
     look($, { screen: of[(at + step + of.length) % of.length]! })
   const steps = of.length > 1 && (
     <Box columnGap={2} flexShrink={0}>
-      <Button
-        key="prev"
-        plain
-        {...(hasKeys ? KEYED[0] : { label: STEPS[0] })}
-        onPress={to(-1)}
-      />
+      {hasPrev && (
+        <Button
+          key="prev"
+          plain
+          {...(hasKeys ? KEYED[0] : { label: STEPS[0] })}
+          onPress={to(-1)}
+        />
+      )}
       {/* The keys begin here: Enter goes through the screens. */}
       <Button
         key="next"

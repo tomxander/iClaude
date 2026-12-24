@@ -7,12 +7,13 @@ import { DAMAGED } from '../guard/paths'
 import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
 import { makeReady } from './change-design'
-import { isRecord, readLine } from './keep'
+import { fingerprint, isRecord, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, isApprovable, reviseStation } from './moves'
 import { placeOf } from './place'
 
-const AREAS: readonly Finding['area'][] = [
+/** What a critique scores, in the order it is told in. */
+export const AREAS: readonly Finding['area'][] = [
   'hierarchy',
   'spacing',
   'type',
@@ -232,10 +233,15 @@ async function keepCritique(
     return `The critique was not kept. Fix all of these, then pass it again:\n${numbered(read.problems)}`
   }
 
+  const print = await fingerprint($, place.home, 'design').catch(
+    () => undefined,
+  )
+
   await $.state.set(
     { plugin: 'factory', key: 'critique' },
     {
       ...read.critique,
+      ...(print !== undefined && { print }),
       // One at work gets its number when it is ready.
       systemVersion: status.design === 'ready' ? systemVersion : systemVersion + 1,
     },

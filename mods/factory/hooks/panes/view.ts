@@ -25,6 +25,8 @@ export async function look(
   change: Partial<View>,
 ): Promise<void> {
   const isOther = 'screen' in change
+  // A field is left with what it stands in.
+  const isLeft = 'tab' in change || 'part' in change
   const isTaller = isOther || 'width' in change || 'state' in change
 
   for (;;) {
@@ -36,6 +38,7 @@ export async function look(
         ...value,
         ...(isOther && { pick: 'original' as const }),
         ...((isTaller || 'pick' in change) && { section: 0 }),
+        ...(isLeft && { editing: null }),
         ...change,
       },
       { ifVersion: version },

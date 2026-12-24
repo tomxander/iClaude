@@ -1,16 +1,19 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Letter, Outcome, Place, StateName } from '../../types'
+import type { Finding, Letter, Outcome, Place, StateName } from '../../types'
 import { SCREEN_NAME } from '../docs/brief'
 import { screenNames } from '../docs/files'
 import {
   BROWSER_SIZE,
   HOW_TO_CHANGE,
   HOW_TO_CHECK,
+  HOW_TO_FIX_FINDING,
   HOW_TO_GET_BROWSER,
+  HOW_TO_JUDGE,
   HOW_TO_VARY,
 } from '../guide/text'
-import { isUnseen, movedOn, sendFor, withoutLine } from './act'
+import { oneLine } from '../guide/unseen'
+import { STILL_ASKING, isUnseen, movedOn, sendFor, withoutLine } from './act'
 import type { Seen } from './act'
 import { Why, atWork, changeDesign, failed } from './change-design'
 import type { LineKept } from './change-design'
@@ -40,6 +43,17 @@ export type DesignAct =
   // `missing` as `missingFrom` lists it
   | { do: 'missing'; seen: Seen; missing: string[] }
   | { do: 'browser'; seen: Seen }
+  // `from` as the file had it when it was drawn; `isBack` puts back a value
+  | {
+      do: 'token'
+      seen: Seen
+      name: string
+      from: string
+      to: string
+      isBack?: true
+    }
+  | { do: 'finding'; seen: Seen; finding: Finding }
+  | { do: 'critique'; seen: Seen }
 
 const mockup = (screen: string, pick: Look['pick']) =>
   pick === 'original'
@@ -306,6 +320,85 @@ export async function getBrowser(
   return outcome.is === 'asked'
     ? { is: 'done', text: 'Claude asks you before it downloads the browser.' }
     : outcome
+}
+
+/** The most of a finding that goes into a prompt. */
+const LONGEST_FINDING = 1000
+
+/**
+ * Has Claude mend what the critique found. The finding is a model's words, so
+ * it goes as one line of no more than a length, and Claude is told what it is.
+ */
+export async function fixFinding(
+  $: EngineInterface,
+  place: Place,
+  { seen, finding: { screen, text } }: DesignAct & { do: 'finding' },
+): Promise<Outcome> {
+  if (
+    screen !== undefined &&
+    !(await isThere($, place, {
+      screen,
+      pick: 'original',
+      state: 'default',
+      width: 390,
+    }))
+  ) {
+    return failed(`There is no ${oneLine(screen, 40)} screen any more.`)
+  }
+
+  const found = await atWork($, place, seen)
+
+  if ('refused' in found) return failed(found.refused)
+
+  const where = screen === undefined ? '' : ` on ${screen}`
+  const of = screen ?? 'the design'
+  const sent = `Fix this design finding${where}: ${oneLine(text, LONGEST_FINDING)}`
+
+  return askOf($, place, found.kept, {
+    is: 'asked',
+    text: sent,
+    short: `Claude is fixing ${of}`,
+    how: HOW_TO_FIX_FINDING,
+    asked: {
+      what: 'wish',
+      typed: `fix that design finding${where}`,
+      wish: {
+        what: `the fix of ${of}`,
+        doing: `Claude is fixing ${of}`,
+        sent,
+        was: found.was,
+      },
+    },
+  })
+}
+
+/**
+ * Has Claude run the critic. It changes no file, so the design stays as it is,
+ * ready too, and can be approved meanwhile.
+ */
+export async function runCritique(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+): Promise<Outcome> {
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return failed(withoutLine(kept))
+  if (isUnseen(kept.line, seen)) return failed(movedOn(kept.line))
+
+  const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
+
+  if (going?.what === 'critique' && going.is === 'asked') {
+    return failed(STILL_ASKING)
+  }
+
+  return askOf($, place, kept, {
+    is: 'asked',
+    text: 'Run a critique of the design: have factory:design-critic judge it, and keep what it answers for the studio.',
+    short: 'Claude is having the design judged',
+    how: HOW_TO_JUDGE,
+    asked: { what: 'critique', typed: 'run a critique of the design' },
+  })
 }
 
 /** Whether each file is in the design itself, and not there by a link. */

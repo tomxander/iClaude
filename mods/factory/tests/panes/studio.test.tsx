@@ -55,7 +55,8 @@ for (const surface of SURFACES) {
       expect(text).toContain('○ Desktop')
       expect(text).toContain('● Screens')
       expect(text).toContain('○ Flows')
-      expect(text).not.toMatch(/System|Critique/)
+      expect(text).toContain('○ System')
+      expect(text).toContain('○ Critique')
       expect(await has(ui, 'variants')).toBe(true)
       expect(await has(ui, 'approve')).toBe(true)
       expect(await has(ui, 'line')).toBe(true)
@@ -927,14 +928,10 @@ describe('/studio', () => {
     expect(await studio($, 'phone')).toContain('Studio shown')
   })
 
-  test('what is not there yet is said to be', async ($, on) => {
+  test('what is not there is said to be', async ($, on) => {
     await atStudio(on)
     const open = paneHost(on)
 
-    expect(await studio($, 'system')).toBe(
-      'The studio has no System tab yet. Type /studio screens or /studio flows.',
-    )
-    expect(await studio($, 'critique')).toContain('no Critique tab yet')
     expect(await studio($, '../secret')).toContain('There is no "../secret"')
     expect(open).toEqual([])
   })
