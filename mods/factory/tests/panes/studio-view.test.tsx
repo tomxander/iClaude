@@ -13,6 +13,7 @@ import {
   VARIANTS,
   answerOf,
   at,
+  atItself,
   atStudio,
   drawn,
   field,
@@ -23,6 +24,7 @@ import {
   variantAt,
   words,
 } from '../fixtures/studio'
+import type { Table } from '../fixtures/studio'
 
 type Node = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
@@ -201,6 +203,35 @@ describe('a drawing and what comes beside it', () => {
     expect(await has(ui, 'look-a')).toBe(true)
   })
 
+  test('one that goes as it is drawn gives way to the screen at once', async ($, on) => {
+    let goes = false
+    const gone = variantAt('home-b')
+    const table: Pick<Table, 'files' | 'clock' | 'shots' | 'runs'> = await atStudio(on, designReady(), {
+      files: VARIANTS,
+      disk: {
+        // Gone as it is read, and there again for the next drawing, which begins
+        // with the brief: no later one puts right what one of them does wrong.
+        isDown: path => {
+          if (goes && path === gone) delete table.files[gone]
+          if (path.endsWith('/brief.md')) table.files[gone] = VARIANTS[gone]!
+
+          return false
+        },
+      },
+    })
+    const ui = await mounted($, 'desktop')
+    await ui.press({ key: 'look-b' })
+    await drawn(table)
+    expect(await words(ui)).toContain('home-b default')
+    goes = true
+    await endTurn($)
+    await drawn(table)
+    expect(await words(ui)).toContain('home default 390')
+    expect(await read(ui)).toContain('● Original')
+    expect(await has(ui, 'look-b')).toBe(false)
+    expect(await has(ui, 'look-a')).toBe(true)
+  })
+
   test('the next three variants begin with no picture of the last', async ($, on) => {
     let isShut = false
     const never = new Promise<void>(() => {})
@@ -248,6 +279,7 @@ describe('where things stand', () => {
 
   test('the header says the state in words', async ($, on) => {
     const table = await atStudio(on, atDesign())
+    await atItself($)
     const ui = await mounted($)
     expect(await read(ui)).toContain('a-recipe-app · Design 2/5 · not finished yet')
     await $.turn.start({ text: 'go', turnId: 't1' })
@@ -344,8 +376,55 @@ describe('in few rows', () => {
     expect(await read(ui)).toContain('Choose one, then you can approve.')
   })
 
+  for (const rows of [6, 7, 8, 9, 10, 12, 15]) {
+    test(`in ${rows} nothing jumps between the original and a variant`, async ($, on) => {
+      const table = await atStudio(on, designReady(), { files: VARIANTS })
+      const ui = await short($, rows)
+      await drawn(table)
+      const controls = async () => [
+        await has(ui, 'width-390'),
+        (await field(ui)) !== undefined,
+      ]
+      const before = await controls()
+      expect(before[0]).toBe(true)
+      expect(await read(ui)).not.toContain('Approving takes')
+      expect(await has(ui, 'approve')).toBe(true)
+      await ui.press({ key: 'look-b' })
+      await drawn(table)
+      expect(await controls()).toEqual(before)
+    })
+  }
+
+  test('an approval there says that it was of the originals', async ($, on) => {
+    const table = await atStudio(on, designReady(), { files: VARIANTS })
+    const ui = await short($, 6)
+    await drawn(table)
+    await ui.press({ key: 'approve' })
+    await drawn(table)
+    expect(table.line()?.station).toBe('build')
+    expect(await read(ui)).toContain('Design approved, with the original screens.')
+  })
+
+  test('on a screen without variants the note about the others stays', async ($, on) => {
+    const table = await atStudio(on, designReady(), { files: VARIANTS })
+    const ui = await short($, 8)
+    await ui.press({ key: 'next' })
+    await drawn(table)
+    expect(await read(ui)).toContain('Approving takes the original screens.')
+  })
+
+  test('away from the screens it is said which has the choice', async ($, on) => {
+    await atStudio(on, designReady(), { files: VARIANTS })
+    const ui = await short($, 6)
+    await ui.press({ key: 'look-b' })
+    await ui.press({ key: 'tab-flows' })
+    expect(await read(ui)).toContain('Choose a variant of home first.')
+    expect(await read(ui)).not.toContain('Choose one')
+  })
+
   test('in 5 what is told goes below the screen, not over its two rows', async ($, on) => {
     const table = await atStudio(on, atDesign(), { files: VARIANTS })
+    await atItself($)
     const ui = await short($, 5)
     await drawn(table)
     const all = await inOrder(ui)
@@ -414,6 +493,27 @@ describe('the file on screen in the browser', () => {
     ])
   })
 
+  test('on a Linux with a screen as well', async ($, on) => {
+    const { ui, opened } = await sitting(
+      $,
+      on,
+      { sysname: 'Linux' },
+      { DISPLAY: ':0' },
+    )
+    await ui.press({ key: 'open' })
+    expect(opened).toEqual([['xdg-open', at('home')]])
+  })
+
+  test('it says that the page has every state, where there are more', async ($, on) => {
+    const { table, ui } = await sitting($, on)
+    const all = 'The page shows all states, one below the other.'
+    expect(await read(ui)).not.toContain(all)
+    await ui.press({ key: 'next' })
+    await drawn(table)
+    expect(await has(ui, 'open')).toBe(true)
+    expect(await read(ui)).toContain(all)
+  })
+
   test('not one that a link leads out to', async ($, on) => {
     const { table, ui, opened } = await sitting($, on)
     delete table.files[at('home')]
@@ -426,9 +526,10 @@ describe('the file on screen in the browser', () => {
     ['a session over SSH', {}, { SSH_CONNECTION: '1' }],
     ['one looked at from two places', { surfaces: ['terminal', 'desktop'] }, {}],
     ['one Claude started', {}, { CLAUDE_CODE_CHILD_SESSION: '1' }],
+    ['Windows, where nobody has tried it', { sysname: 'Windows_NT' }, {}],
     ['a Linux with no screen', { sysname: 'Linux' }, {}],
   ] as [string, Partial<typeof MAC>, Record<string, string>][]) {
-    test(`in ${why} the path is named`, async ($, on) => {
+    test(`${why}: the path is named`, async ($, on) => {
       const { ui } = await sitting($, on, given, env)
       expect(await has(ui, 'open')).toBe(false)
       expect(await read(ui)).toContain('In a browser:')

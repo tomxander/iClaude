@@ -6,7 +6,7 @@ import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { View } from '../../types'
 import { isOnItsWay, withoutLine } from '../line/act'
 import type { Seen } from '../line/act'
-import { keepWords, pickPrint, wordsFor } from '../line/design-acts'
+import { ONCE_DONE, keepWords, pickPrint, wordsFor } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import { isWaiting } from '../line/going'
 import { fingerprint, readLine } from '../line/keep'
@@ -64,8 +64,6 @@ const ROOMY_SCREEN = 8
 
 /** Said beside where the button would be: in a short pane there is one row. */
 const CHOOSE_FIRST = 'Choose one, then you can approve.'
-
-const ONCE_DONE = 'You can choose once Claude is done.'
 
 const MORE_BELOW = '↓ More below'
 
@@ -423,6 +421,9 @@ export async function studio(
     ...said,
     ...(now !== undefined && { print: isOld ? '' : now }),
     ...(chosen && pick !== 'original' && { picked: chosen.screen }),
+    // In few rows the variants' row says it, as `Keep the original`; what an
+    // approval took is told after it. So nothing jumps from one to the other.
+    ...(isShort && onShown && onShown.picks.length > 0 && { undecided: [] }),
     ...(onShown && picture?.failure && { unseen: onShown.look.screen }),
   }
   const seen: Seen = {
@@ -491,12 +492,13 @@ export async function studio(
   const told = atWork
     ? { head: [], body: [] }
     : toldOf(kit, shown, content, columns)
+  const isDropped = shown.going?.is === 'missed'
   const mayVary =
     mayAsk &&
     !shown.isRunning &&
     picks.length === 0 &&
     content.state !== 'at work in another session' &&
-    shown.pressed?.answer?.is !== 'asked' &&
+    (shown.pressed?.answer?.is !== 'asked' || (isReady && isDropped)) &&
     // In few rows what is unfinished comes first.
     (isReady || !isShort)
   const own = more($, kit, seen, {
@@ -544,7 +546,11 @@ export async function studio(
               </Box>
             ) : (
               <Text wrap="end">
-                {isShort && why !== undefined && isFree ? CHOOSE_FIRST : ''}
+                {isShort && why !== undefined && isFree
+                  ? onShown
+                    ? CHOOSE_FIRST
+                    : `Choose a variant of ${shown.picked} first.`
+                  : ''}
               </Text>
             ))}
           {toLine($, kit)}
@@ -630,7 +636,7 @@ export async function studio(
       ? onShown.words.reduce(
           (sum, { text }) => sum + rowsOf(text, columns - 2),
           0,
-        ) + 4
+        ) + 5
       : (flows?.rows ?? 1)) < left
 
   const main = flows ? (

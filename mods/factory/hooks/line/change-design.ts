@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Outcome, Place } from '../../types'
+import type { Line, Outcome, Place, Was } from '../../types'
 import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
 import type { Checked } from '../checks/station-checks'
 import { screenNames } from '../docs/files'
@@ -15,10 +15,11 @@ import {
 } from './act'
 import type { Seen } from './act'
 import { isClaudeAtWork, isWaiting } from './going'
-import { readLine } from './keep'
+import { fingerprint, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, readyStation, reviseStation } from './moves'
 import type { Approvable } from './moves'
+import { placeOf } from './place'
 import { noteReady } from './readied'
 
 export type LineKept = Kept & { kind: 'line' }
@@ -31,7 +32,7 @@ export const failed = (text: string): Outcome => ({ is: 'failed', text })
 /** Why something went wrong, in words for the person. */
 export class Why extends Error {}
 
-const ONCE_DONE = 'You can choose once Claude is done.'
+const BUSY = 'Claude is at work on the design. Try again once it is done.'
 
 const NOT_CHECKED =
   'The design could not be checked. Have Claude finish it, and it is handed over.'
@@ -52,12 +53,15 @@ async function asSeen(
   return { kept }
 }
 
-/** The same with Design at work, taken back to it where it was ready. */
+/**
+ * The same with Design at work, taken back to it where it was ready. `was` is
+ * then what it is to be again, should nothing come of what it is taken for.
+ */
 export async function atWork(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-): Promise<Found> {
+): Promise<Found & { was?: Was }> {
   const { value: going } = await $.state.get({
     plugin: 'factory',
     key: 'going',
@@ -72,28 +76,61 @@ export async function atWork(
     return found
   }
 
+  const print = await fingerprint($, place.home, 'design').catch(
+    () => undefined,
+  )
   const moved = await moveLine($, place, withoutLine, line =>
     isUnseen(line, seen) ? { refused: movedOn(line) } : reviseStation(line),
   )
 
-  return 'refused' in moved ? moved : asSeen($, place, seen)
+  if ('refused' in moved) return moved
+
+  const taken = await asSeen($, place, seen)
+
+  return 'refused' in taken || print === undefined
+    ? taken
+    : { ...taken, was: { print, version: taken.kept.version } }
 }
 
 /**
- * Whether the design is at work by another session's doing: this one wrote
- * the line last, and it was not at work then.
+ * Whether the design may be at work by another session's doing: this one wrote
+ * the line last, and it was not at work then; or it never wrote the line, asked
+ * nothing of Claude for it and had no design file written at that version.
  */
 export async function isElsewhere(
   $: EngineInterface,
   { status, systemVersion }: Line,
 ): Promise<boolean> {
+  if (status.design !== 'working') return false
+
   const { value: own } = await $.state.get({ plugin: 'factory', key: 'line' })
 
-  return (
-    status.design === 'working' &&
-    own !== undefined &&
-    (own?.status.design !== 'working' || own.systemVersion !== systemVersion)
-  )
+  if (own !== undefined) {
+    return (
+      own?.status.design !== 'working' || own.systemVersion !== systemVersion
+    )
+  }
+
+  const { value: going } = await $.state.get({
+    plugin: 'factory',
+    key: 'going',
+  })
+  const { value: hand } = await $.state.get({ plugin: 'factory', key: 'hand' })
+  const isAsked = going !== undefined && going?.what !== 'browser'
+
+  return !isAsked && hand !== systemVersion
+}
+
+/** Notes that this session's Claude is at work on the design's files. */
+export async function noteHand($: EngineInterface): Promise<void> {
+  const kept = await readLine($, await placeOf($))
+
+  if (kept.kind === 'line' && kept.line.station === 'design') {
+    await $.state.set(
+      { plugin: 'factory', key: 'hand' },
+      kept.line.systemVersion,
+    )
+  }
 }
 
 /** Drops what the critique says of mockups deleted since. */
@@ -162,6 +199,8 @@ export type Change = {
   before: string
   /** What there is to do after it, that undoes nothing; its text is told. */
   after?: () => Promise<string | undefined>
+  /** Why it can't be made while Claude is at work, where that says more. */
+  busy?: string
   /** It leaves the design as it is, so one that is ready stays so. */
   isNone?: true
 }
@@ -176,7 +215,7 @@ export async function changeDesign(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-  { make, now, before, after, isNone }: Change,
+  { make, now, before, after, busy = BUSY, isNone }: Change,
 ): Promise<Outcome> {
   const found = await asSeen($, place, seen)
 
@@ -191,7 +230,7 @@ export async function changeDesign(
 
   // What Claude is at work on, or is about to be, is not changed under it.
   if (isWaiting(going) || (!wasReady && (await isClaudeAtWork($)))) {
-    return failed(ONCE_DONE)
+    return failed(busy)
   }
 
   const isAnothers = await isElsewhere($, line)
@@ -230,7 +269,7 @@ export async function changeDesign(
     if (isAnothers) {
       return {
         is: 'done',
-        text: `${told} Another session may be at work on the design, and hands it over.`,
+        text: `${told} Another session may be at work on the design. If none is, have Claude finish it here.`,
       }
     }
 

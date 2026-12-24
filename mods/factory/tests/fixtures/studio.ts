@@ -6,7 +6,7 @@ import { CHROME, browserOn, pictureOf } from './browser'
 import type { Ran, Shot } from './browser'
 import type { Files } from './files'
 import { designReady } from './lines'
-import { mountedAs } from './pane'
+import { endTurn, mountedAs, startTurn } from './pane'
 import type { Mounted, Seat } from './pane'
 import { atTable } from './person'
 
@@ -35,7 +35,9 @@ export const PNG = pngOf(390, 844)
 
 export const page = (...sections: [string, string][]) =>
   `<link rel="stylesheet" href="../tokens.css">${sections
-    .map(([state, inner]) => `<section data-state="${state}">${inner}</section>`)
+    .map(
+      ([state, inner]) => `<section data-state="${state}">${inner}</section>`,
+    )
     .join('')}`
 
 /** Three screens that say in words which they are. */
@@ -69,7 +71,15 @@ export type World = Parameters<typeof atTable>[2] & {
 export async function atStudio(
   on: On,
   line: Line | undefined = designReady(),
-  { files, machine: { sysname = 'Linux', isHosted, surfaces = ['terminal'] as RenderSurface[] } = {}, ...world }: World = {},
+  {
+    files,
+    machine: {
+      sysname = 'Linux',
+      isHosted,
+      surfaces = ['terminal'] as RenderSurface[],
+    } = {},
+    ...world
+  }: World = {},
   run: (shot: Shot) => Ran | Promise<Ran> = shot =>
     JSON.stringify(answerOf(shot)),
 ) {
@@ -105,7 +115,11 @@ export type Table = Awaited<ReturnType<typeof atStudio>>
  * Lets the pictures come that are on their way, until nothing has moved for a
  * while: prints are worked out in real time, which no mocked clock waits for.
  */
-export async function drawn({ clock, shots, runs }: Pick<Table, 'clock' | 'shots' | 'runs'>) {
+export async function drawn({
+  clock,
+  shots,
+  runs,
+}: Pick<Table, 'clock' | 'shots' | 'runs'>) {
   let still = 0
   let before = ''
 
@@ -120,7 +134,8 @@ export async function drawn({ clock, shots, runs }: Pick<Table, 'clock' | 'shots
 }
 
 export const picture = async (ui: Mounted) =>
-  (await ui.find({ type: 'Image' })) ?? (await ui.find({ type: 'Svg' as never }))
+  (await ui.find({ type: 'Image' })) ??
+  (await ui.find({ type: 'Svg' as never }))
 
 export const words = async (ui: Mounted) => {
   const found = await picture(ui)
@@ -132,6 +147,37 @@ export const words = async (ui: Mounted) => {
 export const field = (ui: Mounted) => ui.find({ type: 'Input', key: 'change' })
 
 export const ask = (ui: Mounted, text: string) =>
-  (ui as Mounted & {
-    input: (target: { key: string; text: string }) => Promise<unknown>
-  }).input({ key: 'change', text })
+  (
+    ui as Mounted & {
+      input: (target: { key: string; text: string }) => Promise<unknown>
+    }
+  ).input({ key: 'change', text })
+
+/** Has this session's Claude write a file of the design, in a turn of its own. */
+export async function atItself($: Engine) {
+  await startTurn($)
+  await $.tool.call({
+    tool: 'Write',
+    file_path: `${DESIGN}/system.md`,
+    content: '# System',
+  })
+  await endTurn($)
+}
+
+/** A prompt that waits, as one does that is sent while a turn runs. */
+export function waits() {
+  let answer = (_isDropped: boolean) => {}
+  const sent = new Promise<boolean>(resolve => {
+    answer = resolve
+  })
+
+  return {
+    drops: () => sent,
+    goes: () => answer(false),
+    isDropped: () => answer(true),
+  }
+}
+
+export const settled = async ({ clock }: Pick<Table, 'clock'>) => {
+  for (let i = 0; i < 10; i++) await clock.settle()
+}

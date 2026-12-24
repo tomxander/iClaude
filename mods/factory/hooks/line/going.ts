@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Going, Line, Station, Wish } from '../../types'
+import type { Going, Held, Line, Station, Wish } from '../../types'
 
 const KEY = { plugin: 'factory', key: 'going' } as const
 const TURN = { plugin: 'factory', key: 'turn' } as const
+const HELD = { plugin: 'factory', key: 'held' } as const
 
 /** What Claude is asked, and what the person can type for it. */
 export type Asked = Pick<Going, 'what' | 'typed' | 'wish'>
@@ -34,12 +35,6 @@ export async function openWish(
   return isWished(going, turn?.isRunning === true) ? going.wish : undefined
 }
 
-/**
- * How long after a turn a prompt that waited for its end may take to begin:
- * the person's own hooks see it first, and may run for half a minute.
- */
-const BEGINS_WITHIN_MS = 60_000
-
 /** Notes that Claude is being asked something; answers what names the asking. */
 export async function noteAsked(
   $: EngineInterface,
@@ -48,6 +43,10 @@ export async function noteAsked(
 ): Promise<string> {
   const id = crypto.randomUUID()
   const { value: turn } = await $.state.get(TURN)
+  const { value: before } = await $.state.get(KEY)
+
+  // Asked anew, or something else instead: the first try is not to be heard of.
+  if (before?.is === 'missed') await letGo($, before.id)
 
   await $.state.set(KEY, {
     ...asked,
@@ -58,6 +57,51 @@ export async function noteAsked(
   })
 
   return id
+}
+
+/** Keeps what Claude is to be told until the turn of what was asked begins. */
+export async function hold(
+  $: EngineInterface,
+  held: Omit<Held, 'turn'>,
+): Promise<void> {
+  const { value: turn } = await $.state.get(TURN)
+
+  for (;;) {
+    const { value = [], version } = await $.state.get(HELD)
+    const { isSet } = await $.state.set(
+      HELD,
+      [...value, { ...held, turn: turn?.count ?? 0 }],
+      { ifVersion: version },
+    )
+
+    if (isSet) return
+  }
+}
+
+/** Takes what was held for `id`, for one alone to tell it. */
+export async function letGo(
+  $: EngineInterface,
+  id: string,
+): Promise<Held | undefined> {
+  for (;;) {
+    const { value = [], version } = await $.state.get(HELD)
+    const held = value.find(each => each.id === id)
+
+    if (!held) return undefined
+
+    const { isSet } = await $.state.set(
+      HELD,
+      value.filter(each => each.id !== id),
+      { ifVersion: version },
+    )
+
+    if (isSet) return held
+  }
+}
+
+/** All that is held for prompts that wait. */
+export async function allHeld($: EngineInterface): Promise<Held[]> {
+  return (await $.state.get(HELD)).value ?? []
 }
 
 /**
@@ -74,43 +118,25 @@ export async function noteMissed($: EngineInterface, id: string): Promise<void> 
 
 /**
  * Notes that the prompt was taken: it runs, or it is in the queue. Answers
- * whether a wish began so, in a turn whose words did not tell.
+ * whether its turn began without being told, for its words were changed.
  */
 export async function noteTaken(
   $: EngineInterface,
   id: string,
 ): Promise<boolean> {
   const { value, version } = await $.state.get(KEY)
+  const isAsked = value?.id === id && value.is === 'asked'
 
-  if (value?.id !== id || value.is !== 'asked') return false
-
-  await $.state.set(KEY, { ...value, isTaken: true }, { ifVersion: version })
+  if (isAsked) {
+    await $.state.set(KEY, { ...value, isTaken: true }, { ifVersion: version })
+  }
 
   const { value: turn } = await $.state.get(TURN)
+  const held = (await allHeld($)).find(each => each.id === id)
+  const since = held?.turn ?? (isAsked && value.wish ? value.turn : undefined)
 
   return (
-    value.wish !== undefined &&
-    turn?.isRunning === true &&
-    turn.count > value.turn
-  )
-}
-
-/**
- * Whether the turn that begins with `text` is that of what was asked last. A
- * wish is told from what else waited: another prompt may go before it.
- */
-export async function isTurnOfAsked(
-  $: EngineInterface,
-  text: string,
-): Promise<boolean> {
-  const { value } = await $.state.get(KEY)
-
-  return (
-    value !== undefined &&
-    value !== null &&
-    (value.wish === undefined ||
-      value.isTaken === true ||
-      text.includes(value.wish.sent))
+    since !== undefined && turn?.isRunning === true && turn.count > since
   )
 }
 
@@ -122,36 +148,18 @@ export async function noteBegun($: EngineInterface): Promise<void> {
 }
 
 /**
- * Looks, a good while after a turn, whether what waited for its end began. The
- * prompt of a typed command counts as taken once it is in the queue, and
- * Escape empties that without a word. One not answered yet is on its way
- * still, however long that takes: its own answer tells what became of it.
+ * Forgets what the line as it was left behind; not a wish still to be made, nor
+ * that one was dropped, which the person is to hear of.
  */
-export async function lookForBegun($: EngineInterface): Promise<void> {
-  const { value } = await $.state.get(KEY)
-
-  if (value?.is !== 'asked') return
-
-  $.clock.after(BEGINS_WITHIN_MS, () => {
-    void $.state
-      .get(KEY)
-      .then(({ value: now }) =>
-        now?.id === value.id && now.is === 'asked' && now.isTaken
-          ? noteMissed($, value.id)
-          : undefined,
-      )
-      .catch(() => undefined)
-  })
-}
-
-/** Forgets what the line as it was left behind; not a wish still to be made. */
 export async function forgetWithLine(
   $: EngineInterface,
   line: Line | null,
 ): Promise<void> {
   const { value } = await $.state.get(KEY)
 
-  if (!isWaiting(value) || line?.station !== value?.station) {
+  const isOpen = value?.wish !== undefined && value.is !== 'begun'
+
+  if (!isOpen || line?.station !== value.station) {
     await forgetGoing($)
   }
 }

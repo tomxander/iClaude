@@ -127,6 +127,26 @@ export type Wish = {
   what: string // `your change to home`
   doing: string // `Claude is changing home`
   sent: string // what Claude was sent, by which its turn is known
+  // The design as it was ready before this was asked, for it to be so again
+  // where Claude never begins; none where it was at work already.
+  was?: Was
+  words?: string // the key in `words` of what the person typed for it
+}
+/**
+ * A design that was ready: its fingerprint, and the version the line's record
+ * got as it was taken back to work, which any later write of the line moves.
+ */
+export type Was = { print: string; version: number }
+/**
+ * What Claude is to be told beside a prompt that waits, once the turn of that
+ * prompt begins: told at once it would reach the turn that runs, without it.
+ */
+export type Held = {
+  id: string // of what was asked, as in `Going`
+  sent: string // the prompt, by which its turn is known
+  note: string
+  isWish?: true // it is true of a design at work alone
+  turn: number // the turns begun before it was asked
 }
 /** One of the three mockups a screen is tried in. */
 export type Letter = 'a' | 'b' | 'c'
@@ -267,6 +287,10 @@ declare module 'claude-code' {
       accepted: number
       pressed: Pressed
       going: Going | null // of the line as it is
+      // By no line: a prompt that waits comes whatever becomes of that.
+      held: Held[]
+      // The version of the design that Claude last wrote files of here.
+      hand: number
       // Claude's turns in the main conversation: those begun, and whether one
       // is running.
       turn: { count: number; isRunning: boolean }

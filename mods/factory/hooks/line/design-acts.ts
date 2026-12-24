@@ -18,6 +18,8 @@ import { contentPrint, printOf, readLine } from './keep'
 import type { Sums } from './keep'
 import { slashed, statOf } from './place'
 
+export const ONCE_DONE = 'You can choose once Claude is done.'
+
 export const LETTERS: readonly Letter[] = ['a', 'b', 'c']
 
 /** What of a screen the person looked at as they asked. */
@@ -161,6 +163,8 @@ export async function changeScreen(
         what: `your change to ${screen}`,
         doing: `Claude is changing ${screen}`,
         sent,
+        words: wordsOf(look),
+        was: found.was,
       },
     },
     whenTaken: () => keepWords($, look, ''),
@@ -223,6 +227,7 @@ export async function makeVariants(
         what: `the 3 variants of ${screen}`,
         doing: `Claude is making 3 variants of ${screen}`,
         sent,
+        was: found.was,
       },
     },
   })
@@ -271,6 +276,7 @@ export async function addMissing(
         what: 'the missing states',
         doing: 'Claude is adding what is missing',
         sent,
+        was: found.was,
       },
     },
   })
@@ -412,6 +418,7 @@ export async function useVariant(
       make: async () => undefined,
       now: `${screen} stays as it is.`,
       before: `${screen} is as it was`,
+      busy: ONCE_DONE,
       after: removed,
       isNone: true,
     })
@@ -432,6 +439,7 @@ export async function useVariant(
       }),
     now: `${letter} is the ${screen} screen now.`,
     before: `${screen} is as it was`,
+    busy: ONCE_DONE,
     after: removed,
   })
 }

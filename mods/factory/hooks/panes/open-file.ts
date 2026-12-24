@@ -3,12 +3,14 @@ import type { EngineInterface, RenderSurface } from 'claude-code'
 import { areOwn } from '../line/design-acts'
 import { isChildSession } from '../line/command'
 
-/** What opens a file as the person's own click on it would. */
+/**
+ * What opens a file as the person's own click on it would. None on Windows,
+ * where nobody has tried one yet.
+ */
 async function openerOf($: EngineInterface): Promise<string | undefined> {
   const { sysname, release } = await $.session.machine()
 
   if (/^Darwin/.test(sysname)) return 'open'
-  if (/^Windows/.test(sysname)) return 'explorer.exe'
 
   const hasScreen =
     ((await $.env.get('DISPLAY')) ?? (await $.env.get('WAYLAND_DISPLAY'))) !==

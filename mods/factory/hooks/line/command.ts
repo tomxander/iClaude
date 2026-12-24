@@ -146,8 +146,7 @@ async function status($: EngineInterface): Promise<string> {
 
   const screens = await screenNames($, place.home).catch(() => [])
   const strays = await freshStrays($, place).then(straysTold, () => '')
-  const wish =
-    line.status.design === 'ready' ? await openWish($) : undefined
+  const wish = line.station === 'design' ? await openWish($) : undefined
 
   return [
     wish

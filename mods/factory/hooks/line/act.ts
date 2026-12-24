@@ -15,7 +15,7 @@ import {
   stationPrompt,
   undoLine,
 } from '../guide/text'
-import { beginWish } from './begin'
+import { beginTaken, noteDropped } from './begin'
 import {
   addMissing,
   changeScreen,
@@ -28,9 +28,9 @@ import {
 import type { DesignAct } from './design-acts'
 import {
   forgetGoing,
+  hold,
   isWaiting,
   noteAsked,
-  noteMissed,
   noteTaken,
   notMadeYet,
   openWish,
@@ -190,6 +190,7 @@ async function forgetCritique($: EngineInterface): Promise<void> {
 type Prompt = {
   text: string
   note: string // for Claude, and not seen typed
+  how?: string // the part of it that is not where the line is
   alone: string // sent in place of `text` where the note is not taken
   consent: string // the person's act
   station: Station
@@ -204,18 +205,29 @@ const BY_BUTTON = "The person's press of a button in the factory's panes"
  * is answered: in the Claude app a prompt sent while a command is answered is
  * refused, so it is sent again after. Where Claude does not start, they are
  * told, and the pane says so. `isRefused` is what became of the first try.
+ *
+ * While a turn runs the note waits for the prompt's own turn. That of a wish
+ * always does: it says that the design is at work, which is so once it begins.
  */
 async function send(
   $: EngineInterface,
-  { text, note, alone, consent, station, asked }: Prompt,
+  { text, note, how = note, alone, consent, station, asked }: Prompt,
 ): Promise<{ isGoing: Promise<boolean>; isRefused: Promise<boolean> }> {
   const id = await noteAsked($, station, asked)
-  const isNoted = await $.session
-    .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
-    .then(
-      ({ deny }) => deny === undefined,
-      () => false,
-    )
+  const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
+  const isNoted = await (asked.wish || turn?.isRunning
+    ? hold($, {
+        id,
+        sent: text,
+        note: how,
+        ...(asked.wish && { isWish: true }),
+      }).then(() => true)
+    : $.session
+        .append({
+          message: { type: 'user', content: [{ type: 'text', text: note }] },
+        })
+        .then(({ deny }) => deny === undefined)
+  ).catch(() => false)
   const sent = isNoted ? text : alone
   const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
@@ -236,12 +248,12 @@ async function send(
   void isGoing
     .then(async isStarted => {
       if (isStarted) {
-        return (await noteTaken($, id)) ? beginWish($) : undefined
+        return (await noteTaken($, id)) ? beginTaken($, id) : undefined
       }
 
       const content = [{ type: 'text' as const, text: notStarted(asked.typed) }]
 
-      await noteMissed($, id)
+      await noteDropped($, id)
       await $.session.append({ message: { type: 'system', content } })
     })
     .catch(() => undefined)
@@ -403,15 +415,15 @@ async function approve(
   if (!isApprovable(station)) {
     return refused(`The line is at ${title}, where there is nothing to approve.`)
   }
+
+  const wish = station === 'design' ? await openWish($) : undefined
+
+  if (wish) return refused(notMadeYet(wish))
   if (before.status[station] !== 'ready') return refused(unfinished(station))
   // Asked after the line is read: it is noted before the line is written.
   if (seen === undefined && (await isJustReady($, true))) {
     return refused(TOO_SOON)
   }
-
-  const wish = station === 'design' ? await openWish($) : undefined
-
-  if (wish) return refused(notMadeYet(wish))
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
@@ -520,6 +532,10 @@ async function back(
   to: string,
 ): Promise<string> {
   const kept = await readLine($, place)
+  const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
+
+  // Asked to go on, Claude would no more be known to have a wish before it.
+  if (kept.kind === 'line' && isWaiting(going)) return STILL_ASKING
 
   // Nothing moves, so nothing is dropped: Claude only takes it up again.
   if (
@@ -668,7 +684,7 @@ async function again(
   const { value } = await $.state.get({ plugin: 'factory', key: 'going' })
 
   // A second press comes when Claude has been asked already.
-  if (value?.is === 'missed') await setGoing($, kept.line, home, 'pressed')
+  if (value?.is === 'missed' && value.what === 'station') await setGoing($, kept.line, home, 'pressed')
 
   return { is: 'done', text: 'Claude goes on from here.' }
 }
@@ -707,16 +723,19 @@ export async function sendFor(
   const { isGoing } = await send($, {
     text,
     note: where,
+    how: how ?? '',
     alone: `${where}\n\n${text}`,
     consent: BY_BUTTON,
     station: kept.line.station,
     asked,
   })
 
-  // What to do is not lost with the prompt: they may type it.
+  // What to do is not lost with the prompt: they may type it. A wish keeps its
+  // own words, and is not to be made where they don't.
   void isGoing
     .then(async isStarted => {
       if (isStarted) return whenTaken?.()
+      if (asked.wish) return
 
       await $.session.append({
         message: { type: 'user', content: [{ type: 'text', text }] },

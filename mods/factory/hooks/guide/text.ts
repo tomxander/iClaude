@@ -138,6 +138,13 @@ export const JUDGE_AGAIN = `Before "ready", run factory:design-critic once on th
 
 const FROM_STUDIO = `The person asked for this in the design studio. The design is back at work for it, even where it reads as ready here, so don't call "revise".`
 
+/** The same where the line moved on before Claude came to it. */
+export const NOT_AT_WORK = `The person asked for this in the design studio. The design is not at work for it: if it is ready, call ${TOOL} with "revise" first. If the line is past Design, change nothing, and tell them that /factory back design reopens it.`
+
+/** Of a request that was dropped, once the person goes on with another. */
+export const notBegun = (sent: string): string =>
+  `In the design studio the person asked for this, and it never reached you: "${sent}" Nothing was done for it. Do nothing about it by yourself. If they ask for it now, have it made, and call ${TOOL} with "revise" first if the design is ready.`
+
 /** How a change asked for in the studio is made; their words go beside it. */
 export const HOW_TO_CHANGE = `${FROM_STUDIO} Give their words to the agent factory:designer as they are, with the screen, state and width. ${JUDGE_AGAIN}`
 

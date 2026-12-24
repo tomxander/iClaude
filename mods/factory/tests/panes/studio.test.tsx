@@ -22,6 +22,7 @@ import {
   answerOf,
   ask,
   at,
+  atItself,
   atStudio,
   DESIGN,
   drawn,
@@ -531,7 +532,10 @@ describe('the studio: asking for a change', () => {
     expect(await read(ui)).toContain('Claude is changing split')
     expect(await has(ui, 'approve')).toBe(false)
     expect((await field(ui))?.props.value).toBeUndefined()
-    // What Claude is to do with it is not in the person's words.
+    // What Claude is to do with it is not in the person's words, and comes with
+    // the turn they begin.
+    expect(table.told()).toEqual([])
+    await $.turn.start({ text: table.prompts[0]!, turnId: 't1' })
     expect(table.told().join('\n')).toContain('factory:designer')
   })
 
@@ -589,8 +593,8 @@ describe('the studio: asking for a change', () => {
 
     expect(await read(ui)).toContain('Claude did not start')
     expect((await field(ui))?.props.value).toBe('darker')
-    // Its own handover puts it right with no command typed.
-    expect(await has(ui, 'check')).toBe(true)
+    // Nothing changed, so it waits for the person as before.
+    expect(await has(ui, 'approve')).toBe(true)
   })
 
   test('a session Claude started may not', async ($, on) => {
@@ -719,7 +723,7 @@ describe('the studio: variants', () => {
     expect(table.line()?.status.design).toBe('working')
 
     status = 'completed'
-    await endTurn($)
+    await atItself($)
     expect(await read(ui)).toContain('The design is not finished yet')
     expect(await has(ui, 'check')).toBe(true)
   })

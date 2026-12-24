@@ -6,6 +6,7 @@ import { refusedCommand } from './guard/shell'
 import { prepare, watchCommand, watchTurn } from './guard/watch'
 import { TOOL_DESCRIPTION, standingText } from './guide/text'
 import { NOT_READ, runFactory } from './line/command'
+import { noteHand } from './line/change-design'
 import { TOOL_INPUT, handOff } from './line/hand-off'
 import { readLine } from './line/keep'
 import { placeOf } from './line/place'
@@ -19,6 +20,10 @@ import { runStudio } from './panes/studio-command'
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
 
+/** Whether it is a file of the factory's design, as Claude writes them. */
+const isDesignFile = (path: string) =>
+  /\.factory[\\/]design[\\/]/i.test(path)
+
 /** Whether a path may be of the design, however it is spelled. */
 const isOfDesign = (path: string) => /\bdesign[\\/]/i.test(path)
 
@@ -30,6 +35,9 @@ export function register(on: On) {
 
     const done = await next(e)
 
+    if (isDesignFile(String(e.file_path))) {
+      await noteHand($).catch(() => undefined)
+    }
     // The studio reads the files as it is drawn.
     if (isOfDesign(String(e.file_path))) $.ui.invalidate('ui.render')
 

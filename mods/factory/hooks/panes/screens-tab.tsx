@@ -489,14 +489,17 @@ function inWords({ Box, Text }: Kit, { words }: OnShow, most = Infinity) {
   )
 }
 
+const ALL_STATES = 'The page shows all states, one below the other.'
+
 /** The way to the screen in the person's own browser: a press, or its path. */
 function elsewhere(
   $: EngineInterface,
   { Box, Text, Button }: Kit,
-  { path, canOpen: isOpenable }: OnShow,
+  { path, states, canOpen: isOpenable }: OnShow,
   home: string,
+  isShort: boolean,
 ) {
-  return (
+  const way = (
     <Box columnGap={2} flexWrap="wrap">
       {isOpenable ? (
         <Button
@@ -513,6 +516,15 @@ function elsewhere(
         </Text>
       </Box>
     </Box>
+  )
+
+  return isOpenable && !isShort && states.length > 1 ? (
+    <Box flexDirection="column">
+      {way}
+      <Text dimColor>{ALL_STATES}</Text>
+    </Box>
+  ) : (
+    way
   )
 }
 
@@ -669,7 +681,7 @@ export async function screenView(
         {inWords(kit, shown, most)}
         <Box flexDirection="column">
           {!isShort && <Text dimColor>{NO_PICTURES}</Text>}
-          {elsewhere($, kit, shown, home)}
+          {elsewhere($, kit, shown, home, isShort)}
         </Box>
       </Box>
     )
@@ -693,7 +705,7 @@ export async function screenView(
         (picture.failure || surface === 'terminal'
           ? inWords(kit, shown, most)
           : null)}
-      {picture.failure && elsewhere($, kit, shown, home)}
+      {picture.failure && elsewhere($, kit, shown, home, isShort)}
     </Box>
   )
 }

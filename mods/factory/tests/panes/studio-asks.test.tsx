@@ -15,27 +15,19 @@ import { factory, station } from '../fixtures/person'
 import {
   ask,
   at,
+  atItself,
   atStudio,
   DESIGN,
   drawn,
   field,
   mounted,
   SCREENS,
+  settled,
   VARIANTS,
   variantAt,
+  waits,
   words,
 } from '../fixtures/studio'
-import type { Table } from '../fixtures/studio'
-
-/** A prompt that waits, as one does that is sent while a turn runs. */
-function waits() {
-  let answer = (_isDropped: boolean) => {}
-  const sent = new Promise<boolean>(resolve => {
-    answer = resolve
-  })
-
-  return { drops: () => sent, goes: () => answer(false), isDropped: () => answer(true) }
-}
 
 const CHANGE = 'Change the home screen (default, 390px): bigger buttons'
 
@@ -50,6 +42,7 @@ async function askedMidTurn(
 ) {
   const { drops, ...prompt } = waits()
   const table = await atStudio(on, atDesign(), { drops })
+  await atItself($)
   const ui = await mounted($)
   // With a turn running there is no such button; this one was drawn before.
   if (what === 'variants') void ui.press({ key: 'variants' })
@@ -61,10 +54,6 @@ async function askedMidTurn(
   await table.clock.advance(4000)
 
   return { table, ui, ...prompt }
-}
-
-const settled = async ({ clock }: Table) => {
-  for (let i = 0; i < 10; i++) await clock.settle()
 }
 
 describe('what was asked for while Claude hands the design over', () => {
@@ -150,7 +139,11 @@ describe('what was asked for while Claude hands the design over', () => {
   }
 
   test('the note says that the design is at work, whatever else does', async ($, on) => {
-    const { table } = await askedMidTurn($, on)
+    const { table, goes } = await askedMidTurn($, on)
+    await endTurn($)
+    goes()
+    await turnOf($, CHANGE, 't2')
+    await settled(table)
     expect(table.told().join('\n')).toContain('don\'t call "revise"')
     expect(table.told().join('\n')).toContain('even where it reads as ready')
   })
@@ -303,6 +296,7 @@ describe('the choice of a variant', () => {
 
   test('keeping the original hands over what nobody is at work on', async ($, on) => {
     const table = await works(on)
+    await atItself($)
     const ui = await mounted($)
     await ui.press({ key: 'use' })
     await drawn(table)

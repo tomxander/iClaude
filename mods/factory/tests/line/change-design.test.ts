@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { STILL_ASKING } from '../../hooks/line/act'
-import { atWork } from '../../hooks/line/change-design'
+import { atWork, changeDesign } from '../../hooks/line/change-design'
 import { noteAsked } from '../../hooks/line/going'
 import { readLine } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
@@ -37,5 +37,32 @@ describe('taking a design back to work', () => {
     })
     expect(await atWork($, place, seen)).toEqual({ refused: STILL_ASKING })
     expect(await statusOf($)).toBe('ready')
+  })
+})
+
+describe('a change of the factory’s own while Claude is asked for one', () => {
+  test('is refused in words that fit any change, or in its own', async () => {
+    const { files, store } = await projectAt(designReady(), GOOD)
+    const $ = engineOver(files, new Map(Object.entries(store)))
+    const place = { home: '/work', here: '/work' } as never
+    const change = {
+      make: async () => undefined,
+      now: 'Done.',
+      before: 'It is as it was',
+    }
+    await noteAsked($, 'design', {
+      what: 'wish',
+      typed: 'x',
+      wish: { what: 'your change', doing: 'Claude is changing it', sent: 'x' },
+    })
+    const seen = { station: 'design', systemVersion: 1 } as const
+
+    expect(await changeDesign($, place, seen, change)).toEqual({
+      is: 'failed',
+      text: 'Claude is at work on the design. Try again once it is done.',
+    })
+    expect(
+      await changeDesign($, place, seen, { ...change, busy: 'Not now.' }),
+    ).toEqual({ is: 'failed', text: 'Not now.' })
   })
 })
