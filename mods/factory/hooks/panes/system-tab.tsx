@@ -8,16 +8,17 @@ import {
   coloursIn,
   hexOf,
   lengthIn,
+  ratioText,
   resolved,
   shadowIn,
 } from '../checks/token-colour'
 import type { ColourToken } from '../checks/token-colour'
+import { whyNot } from '../checks/token-value'
 import { componentsIn } from '../docs/system'
 import type { Component } from '../docs/system'
 import { parseTokens } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
 import { oneLine, plain } from '../guide/unseen'
-import { whyNot } from '../line/edit-token'
 import { rowsOf, rowsWrapped } from './fold'
 import { marked } from './parts'
 import {
@@ -75,10 +76,6 @@ export async function readSystem(
     components: componentsIn((await read('system.md')) ?? ''),
   }
 }
-
-/** A ratio cut, not rounded: 4.496 is not to be read as enough. */
-export const ratioText = (ratio: number) =>
-  `${(Math.floor(ratio * 100 + 1e-6) / 100).toFixed(2)}:1`
 
 const shortOf = ({ name, group }: Token) => name.slice(group.length + 3)
 

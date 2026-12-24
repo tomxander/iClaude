@@ -90,7 +90,7 @@ function fromHsl(hue: number, saturation: number, light: number): Rgb {
 const MIXED = /^(hsla?|oklch|oklab)\(([^()]*)\)$/
 
 /** A colour as a person writes one, else nothing. */
-function colourFor(value: string): Colour | undefined {
+export function colourFor(value: string): Colour | undefined {
   const text = value.trim().toLowerCase()
   const hex = NAMED_COLOURS.get(text)
   const plain = parseColour(hex ? `#${hex}` : text)
@@ -169,6 +169,10 @@ function partnerOf(name: string, names: string[]): string | undefined {
 
   return undefined
 }
+
+/** A ratio cut, not rounded: 4.496 is not to be read as enough. */
+export const ratioText = (ratio: number): string =>
+  `${(Math.floor(ratio * 100 + 1e-6) / 100).toFixed(2)}:1`
 
 /** Every colour of the design, measured on what its name says it is on. */
 export function coloursIn(tokens: Token[]): ColourToken[] {

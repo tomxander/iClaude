@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { earlierOf, whyNot } from '../../hooks/line/edit-token'
+import { whyNot } from '../../hooks/checks/token-value'
+import { earlierOf } from '../../hooks/line/edit-token'
 
 const ink = { name: '--color-ink', group: 'color', value: '#111' }
 const gap = { name: '--space-2', group: 'space', value: '8px' }
@@ -41,6 +42,78 @@ describe('what a token may be set to', () => {
     expect(whyNot(font, ' ')).toBe('Type a value first.')
     expect(whyNot(font, 'a'.repeat(501))).toContain('too long')
     expect(whyNot(font, 'a\u202eb')).toContain('can’t be seen')
+  })
+})
+
+describe('a size, a shadow or a time that a browser would drop', () => {
+  const rem = { name: '--text-m', group: 'text', value: '1.0625rem' }
+  const lead = { name: '--text-lead', group: 'text', value: '1.5' }
+  const round = { name: '--radius-m', group: 'radius', value: '6px' }
+  const card = { name: '--shadow-card', group: 'shadow', value: '0 1px 2px #0003' }
+  const quick = { name: '--motion-quick', group: 'motion', value: '120ms ease' }
+  const time = { name: '--motion-time', group: 'motion', value: '120ms' }
+
+  const meant: [typeof gap, string, string][] = [
+    [gap, '1,5rem', '1.5rem'],
+    [gap, '16 px', '16px'],
+    [gap, '1,5 rem', '1.5rem'],
+    [rem, '1.5', '1.5rem'],
+    [rem, '18', '18px'],
+    [gap, 'calc(1rem+4px)', 'calc(1rem + 4px)'],
+    [card, '0 2 8 #0003', '0 2px 8px #0003'],
+    [card, '0 1,5px 4px #0003', '0 1.5px 4px #0003'],
+    [time, '200', '200ms'],
+    [time, '0,2s', '0.2s'],
+    [lead, '1,4', '1.4'],
+  ]
+
+  for (const [token, typed, right] of meant) {
+    test(`${token.group}: ${typed} has ${right} suggested`, () => {
+      expect(whyNot(token, typed)).toBe(`Did you mean ${right}?`)
+      expect(whyNot(token, right)).toBeUndefined()
+    })
+  }
+
+  test('nonsense is refused with one to go by', () => {
+    expect(whyNot(gap, 'banana')).toBe('“banana” is not a size. Type one like 16px or 1.5rem.')
+    expect(whyNot(rem, '16xp')).toContain('is not a size')
+    expect(whyNot(round, '-4px')).toContain('is not a size')
+    expect(whyNot(card, '4')).toBe('“4” is not a shadow. Type one like 0 2px 8px #0003, or none.')
+    expect(whyNot(card, '0 1px 2px bluish')).toContain('is not a shadow')
+    expect(whyNot(card, '0 1px -2px #000')).toContain('is not a shadow')
+    expect(whyNot(time, 'soon')).toContain('is not a time')
+  })
+
+  test('all that a browser takes is let through', () => {
+    for (const value of ['0', '-4px', '4px 8px', '2%', '.5em', '2dvh', 'clamp(1rem, 2vw + 4px, 3rem)', 'calc(100% - 2 * 8px)', 'max(8px, 1em)']) {
+      expect(whyNot(gap, value)).toBeUndefined()
+    }
+    expect(whyNot(round, '50% / 20px 4px')).toBeUndefined()
+    for (const value of ['none', 'inset 0 1px 0 #fff, 0 8px 24px rgb(0 0 0 / .2)', '0 1px #000', 'rgba(0,0,0,.2) 0 1px 2px 1px']) {
+      expect(whyNot(card, value)).toBeUndefined()
+    }
+  })
+
+  test('a value of another kind is not judged by its name', () => {
+    expect(whyNot(quick, '0.2s linear')).toBeUndefined()
+    expect(whyNot({ ...rem, value: 'uppercase' }, 'lowercase')).toBeUndefined()
+  })
+
+  test('what it refers to is there, of its kind, and does not lead back', () => {
+    const tokens = [ink, gap, { name: '--color-text', group: 'color', value: 'var(--color-ink)' }]
+    expect(whyNot(ink, 'var(--color-ink)', tokens)).toBe('A value can’t be made of itself.')
+    expect(whyNot(ink, 'var(--color-text)', tokens)).toBe('--color-text is made of --color-ink already, so neither would have a value.')
+    expect(whyNot(ink, 'var(--color-gone)', tokens)).toBe('There is no --color-gone in the design.')
+    expect(whyNot(ink, 'var(--color-gone, red)', tokens)).toBeUndefined()
+    expect(whyNot(ink, 'var(--space-2)', tokens)).toContain('is not a colour')
+    expect(whyNot(gap, 'var(--color-ink)', tokens)).toContain('is not a size')
+    expect(whyNot(gap, 'calc(var(--space-1) * 2)', [...tokens, { name: '--space-1', group: 'space', value: '4px' }])).toBeUndefined()
+  })
+
+  test('nor is a colour that only looks like one', () => {
+    expect(whyNot(ink, 'rgb(banana)')).toContain('is not a colour')
+    expect(whyNot(ink, 'rgb(1 2)')).toContain('is not a colour')
+    expect(whyNot(ink, 'rgb(from red r g b)')).toBeUndefined()
   })
 })
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { parseTokens, setToken } from '../../hooks/docs/tokens'
+import { inOneLine, parseTokens, restoreToken, setToken } from '../../hooks/docs/tokens'
 
 const CSS = [
   '/* the :root { } of the app */',
@@ -66,6 +66,24 @@ describe('tokens.css', () => {
 
   test('a token that is not there is refused', () => {
     expect(() => setToken(CSS, '--color-old', 'red')).toThrow(/--color-old/)
+  })
+
+  test('what stood there is put back to the byte, comments and lines and all', () => {
+    const value = '0 1px 2px #0002 /* near; } */,\n    0 8px 24px #0003 /* far */'
+    const css = `:root{--shadow-a: ${value}; --space-1: 2px}`
+    const { value: was } = parseTokens(css).tokens[0]!
+    expect(restoreToken(setToken(css, '--shadow-a', 'none'), '--shadow-a', was)).toBe(css)
+    // Never more than the one value.
+    for (const bad of ['red; --space-1: 9px', 'red}', '/* open', '']) {
+      expect(() => restoreToken(css, '--shadow-a', bad)).toThrow(/--shadow-a/)
+    }
+  })
+
+  test('a value reads as one line, what is in quotes as it is', () => {
+    expect(inOneLine('0 1px 2px #0002 /* near */,\n    0 8px  24px #0003')).toBe(
+      '0 1px 2px #0002, 0 8px 24px #0003',
+    )
+    expect(inOneLine('"A  B",\r\n\tserif')).toBe('"A  B", serif')
   })
 
   test('what is never closed is reported', () => {

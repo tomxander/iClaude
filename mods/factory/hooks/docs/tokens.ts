@@ -183,6 +183,30 @@ export function parseTokens(css: string): {
 const staysPut = (value: string) =>
   value.trim() !== '' && !/[;{}]|\/\*|\*\//.test(value) && walk(value, () => {})
 
+/**
+ * A value as one line without its comments, to be read and typed; what is in
+ * quotes stays as it is.
+ */
+export const inOneLine = (value: string): string =>
+  withoutComments(value)
+    .replace(
+      /("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\s+(?=,)|\s+/g,
+      (space, string: string | undefined, at: number, all: string) =>
+        string ?? (all[at + space.length] === ',' ? '' : ' '),
+    )
+    .trim()
+
+/** The file with the value's own bytes replaced, whatever they are. */
+function replaced(css: string, name: string, value: string): string {
+  const found = read(css).declared.findLast(token => token.name === name)
+
+  if (!found) throw new Error(`tokens.css has no token ${name}.`)
+
+  const [start, end] = found.value
+
+  return css.slice(0, start) + value + css.slice(end)
+}
+
 /** `tokens.css` with one token's value replaced and every other byte kept. */
 export function setToken(css: string, name: string, value: string): string {
   if (!staysPut(value)) {
@@ -191,11 +215,30 @@ export function setToken(css: string, name: string, value: string): string {
     )
   }
 
-  const found = read(css).declared.findLast(token => token.name === name)
+  return replaced(css, name, value)
+}
 
-  if (!found) throw new Error(`tokens.css has no token ${name}.`)
+/**
+ * The same with a value the file had before, comments and all: it has to read
+ * as just that value again, and everything else as it does now.
+ */
+export function restoreToken(css: string, name: string, value: string): string {
+  const next = replaced(css, name, value)
+  const expected = read(css).declared.map(token => token.name)
+  const at = expected.lastIndexOf(name)
+  const { declared, problems } = read(next)
+  const isSame =
+    value !== '' &&
+    problems.length <= read(css).problems.length &&
+    declared.length === expected.length &&
+    declared.every(
+      ({ name: each, value: span }, i) =>
+        each === expected[i] && (i !== at || next.slice(...span) === value),
+    )
 
-  const [start, end] = found.value
+  if (!isSame) {
+    throw new Error(`tokens.css: ${name} cannot have "${value}" again.`)
+  }
 
-  return css.slice(0, start) + value + css.slice(end)
+  return next
 }
