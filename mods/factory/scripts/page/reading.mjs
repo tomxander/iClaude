@@ -27,6 +27,7 @@ export function reading() {
   const inPage = name => of(document, name)
 
   globalThis.factory = {
+    MARK,
     of,
     inPage,
     all: (selector, from = document) => [

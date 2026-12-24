@@ -1,6 +1,6 @@
 // Where things are on the page: how they are turned, what cuts them off.
 
-import { bordersOf, cornersOf, fadeOf, isVeiled } from './tree.mjs'
+import { bordersOf, cornersOf, fadeOf, isRough, isVeiled } from './tree.mjs'
 import { isNear, once, round } from './values.mjs'
 
 const LEVEL = [1, 0, 0, 1, 0, 0]
@@ -157,18 +157,23 @@ function cuttersOf(element, isText) {
   return cutters
 }
 
-/** The area left of the page by all that cuts, or undefined without any. */
-function clipFor(element, isText) {
-  const turn = isText ? textTurn(element) : boxTurn(element)
+const isAlike = (a, b) => a.every((value, at) => isNear(value, b[at], 1e-3))
+
+/** Whether what cuts something off is turned as it is itself. */
+const isTurnedAlike = (its, turn) =>
+  isAlike(its, turn) || (isShift(its) && isShift(turn))
+
+/**
+ * The area left of the page by all of `cutters`, or undefined without any.
+ * They are all turned alike.
+ */
+function clipFor(cutters) {
   const edge = { x: -1e5, y: -1e5, right: 1e5, low: 1e5 }
   const rounds = []
   let isAny = false
 
-  for (const each of cuttersOf(element, isText)) {
+  for (const each of cutters) {
     const its = boxTurn(each)
-    const isSame = its.every((value, at) => isNear(value, turn[at], 1e-3))
-    if (!isSame && !(isShift(its) && isShift(turn))) continue
-
     const area = insideOf(each, isShift(its) ? [its[4], its[5]] : [0, 0])
     const [isAcross, isDown] = ['x', 'y'].map(way =>
       isCutting(each.style[`overflow-${way}`]),
@@ -212,8 +217,34 @@ function clipFor(element, isText) {
   }
 }
 
-const boxClip = once(element => clipFor(element, false))
-const textClip = once(element => clipFor(element, true))
+/**
+ * What cuts something off: `clip` what is turned as it is, `edge` what is not
+ * turned at all while it is, and `isAskew` where there is more than these.
+ */
+function cutsOf(element, isText) {
+  const turn = isText ? textTurn(element) : boxTurn(element)
+  const around = cuttersOf(element, isText)
+  const same = around.filter(each => isTurnedAlike(boxTurn(each), turn))
+  const others = around.filter(each => !same.includes(each))
+  const level = others.filter(each => isShift(boxTurn(each)))
+
+  return {
+    clip: clipFor(same),
+    edge: clipFor(level),
+    isAskew: level.length < others.length,
+  }
+}
+
+const boxCuts = once(element => cutsOf(element, false))
+const textCuts = once(element => cutsOf(element, true))
+
+const asClip = ({ x, y, w, h, corners }) => ({
+  x: round(x),
+  y: round(y),
+  w: round(w),
+  h: round(h),
+  corners: corners.map(round),
+})
 
 /** Whether an area reaches past a clip's edges or into its round corners. */
 function isTouched(area, clip) {
@@ -273,10 +304,13 @@ export function placed({ within, own, ...paint }, element, page) {
   const isMoved = isShift(turn)
   const [dx, dy] = isMoved ? [turn[4], turn[5]] : [0, 0]
   const fade = fadeOf(element)
+  const { clip, edge, isAskew } = isText ? textCuts(element) : boxCuts(element)
   const item = {
     ...(own ? paint : shifted(paint, dx, dy)),
     ...(fade.length > 0 && { fade }),
     ...(isVeiled(element) && { isUnknown: true }),
+    ...((isRough(element) || isAskew) && { isRough: true }),
+    ...(edge && { edge: asClip(edge) }),
   }
 
   if (own) {
@@ -298,8 +332,6 @@ export function placed({ within, own, ...paint }, element, page) {
     return undefined
   }
 
-  const clip = isText ? textClip(element) : boxClip(element)
-
   if (clip) {
     const shown = {
       w: Math.min(area.x + area.w, clip.x + clip.w) - Math.max(area.x, clip.x),
@@ -310,13 +342,7 @@ export function placed({ within, own, ...paint }, element, page) {
     if (shown.w <= least || shown.h <= least) return undefined
 
     if (isTouched(area, clip)) {
-      item.clip = {
-        x: round(clip.x),
-        y: round(clip.y),
-        w: round(clip.w),
-        h: round(clip.h),
-        corners: clip.corners.map(round),
-      }
+      item.clip = asClip(clip)
     }
   }
   if (within) {

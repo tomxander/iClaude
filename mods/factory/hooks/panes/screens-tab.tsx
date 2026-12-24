@@ -17,7 +17,7 @@ import { readBrief, screenNames } from '../docs/files'
 import { variantsOf } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import { drawingOf, pictureOf, shotPrint, sizeOf, tryAgain } from './pictures'
-import type { Picture } from './pictures'
+import type { Drawing, Picture } from './pictures'
 import type { Kit } from './parts'
 import { PICK_TITLES, STATE_TITLES, look } from './view'
 
@@ -25,9 +25,9 @@ import { PICK_TITLES, STATE_TITLES, look } from './view'
 export type PictureKit = Kit &
   Partial<Pick<ElementTable<'desktop'>, 'Image' | 'Svg' | 'Input'>>
 
-const SIMPLIFIED = 'Simplified drawing: shadows and photos are left out.'
-const SIMPLIFIED_MORE =
-  'Simplified drawing: shadows, photos and the smallest details are left out.'
+/** What a drawing is not, beside the picture of a browser. */
+const simplified = ({ leftOut, isRough }: Drawing) =>
+  `Simplified drawing: ${leftOut ? 'shadows, photos and the smallest details' : 'shadows and photos'} are left out${isRough ? ', and a tilted shape is not quite right' : ''}.`
 const NO_BROWSER_HERE =
   'Install Chrome, or ask Claude to download Chromium, to see pictures.'
 const TOP_ALONE = 'The picture shows the top of this long screen.'
@@ -394,7 +394,8 @@ async function drawn(
   }
   if (Svg === undefined) return inWords(kit, shown)
 
-  const { svg, sections, leftOut } = drawingOf(capture, view.section)
+  const drawing = drawingOf(capture, view.section)
+  const { svg, sections } = drawing
   const section = Math.min(view.section, sections - 1)
 
   return (
@@ -412,7 +413,7 @@ async function drawn(
       <Box alignSelf="flex-start" borderStyle="single" borderDimColor>
         <Svg source={svg} alt={alt} />
       </Box>
-      <Text dimColor>{leftOut ? SIMPLIFIED_MORE : SIMPLIFIED}</Text>
+      <Text dimColor>{simplified(drawing)}</Text>
     </Box>
   )
 }

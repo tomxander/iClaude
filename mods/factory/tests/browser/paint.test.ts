@@ -96,6 +96,86 @@ describe('paintOf: a page as Chrome laid it out', () => {
     expect(page.paint.filter(each => each.turn?.[1] === turn![1])).toHaveLength(2)
   })
 
+  /** The box with a side or a ground of this colour. */
+  const boxOf = ({ paint }: Capture, colour: string) => {
+    const found = paint.find(
+      (each): each is Box =>
+        each.k === 'box' &&
+        (each.fill === colour || each.border.some(([wide, its]) => wide > 0 && its === colour)),
+    )
+    if (!found) throw new Error(`no box of ${colour}`)
+
+    return found
+  }
+  /** Where the middle of a turned box comes to be. */
+  const middleOf = ({ x, y, w, h, turn }: Box) => {
+    const [a, b, c, d, e, f] = turn!
+    const [mx, my] = [x + w / 2, y + h / 2]
+
+    return { x: a * mx + c * my + e, y: b * mx + d * my + f }
+  }
+
+  test('a tick and a chevron before and after words are drawn turned', async () => {
+    const page = await drawnUp()
+    const tick = boxOf(page, 'rgb(33, 34, 35)')
+    const chevron = boxOf(page, 'rgb(36, 37, 38)')
+    const words = textIn(page, 'Ticked')
+
+    // As it is before the turn, and that by which it is turned.
+    expect(tick).toMatchObject({ x: 6, w: 10, h: 16 })
+    expect(tick.border.map(([wide]) => wide)).toEqual([0, 2, 2, 0])
+    expect(tick.turn!.slice(0, 4)).toEqual([0.70711, 0.70711, -0.70711, 0.70711])
+    // About its own middle, and up by a tenth of its height.
+    expect(Math.abs(middleOf(tick).x - 11) < 0.1).toBe(true)
+    expect(Math.abs(middleOf(tick).y - (tick.y + 8 - 1.6)) < 0.1).toBe(true)
+    expect(Math.abs(tick.y - (words.y - 15)) < 3).toBe(true)
+
+    expect(chevron).toMatchObject({ x: 188, w: 12, h: 12 })
+    expect(chevron.turn!.slice(0, 2)).toEqual([0.70711, 0.70711])
+    // Moved left by half its own width with `translate`.
+    expect(Math.abs(middleOf(chevron).x - 188) < 0.1).toBe(true)
+  })
+
+  test('words of a turned pseudo-element turn with it, others do not', async () => {
+    const page = await drawnUp()
+
+    expect(textIn(page, '›').turn!.slice(0, 4)).toEqual([0, 1, -1, 0])
+    for (const s of ['Ticked', 'Onwards', 'Unfolded', 'On a slant', 'Beneath']) {
+      expect(textIn(page, s).turn, s).toBe(undefined)
+    }
+    // A transform does nothing to what is in line with words.
+    expect(page.paint.some(each => each.k === 'box' && each.turn && each.border[0]?.[1] === 'rgb(48, 49, 50)')).toBe(false)
+  })
+
+  test('words on a turned box, and a box that one cuts off, are measured where they are', async () => {
+    const page = await drawnUp()
+    const { problems, unmeasured } = contrastIn('parts', page)
+    const ribbon = boxOf(page, 'rgb(42, 43, 44)')
+
+    expect(boxOf(page, 'rgb(39, 40, 41)').turn![2] < -0.2).toBe(true)
+    expect(ribbon.turn!.slice(0, 2)).toEqual([0.70711, 0.70711])
+    // What cuts it off is not turned with it.
+    expect(ribbon.edge).toMatchObject({ x: 0, w: 200, h: 80 })
+    expect(textIn(page, 'New').edge).toEqual(ribbon.edge)
+    for (const s of ['On a slant', 'New', 'Beneath', 'Ticked']) {
+      expect(problems.join('\n'), s).not.toContain(`"${s}"`)
+      expect(unmeasured, s).not.toContain(s)
+    }
+
+    const pale = page.paint.map(each =>
+      each === boxOf(page, 'rgb(39, 40, 41)') ? { ...each, fill: 'rgb(240, 240, 240)' } : each,
+    )
+    expect(contrastIn('parts', { ...page, paint: pale }).problems.join('\n')).toContain('"On a slant"')
+  })
+
+  test('a box turned in depth is told as one that is not drawn right', async () => {
+    const page = await drawnUp()
+
+    expect(page.paint.filter(each => each.isRough)).toEqual([boxOf(page, 'rgb(45, 46, 47)')])
+    expect(redraw(page, 0).isRough).toBe(true)
+    expect(redraw({ ...page, paint: page.paint.filter(each => !each.isRough) }, 0).isRough).toBe(undefined)
+  })
+
   test('a text ends in dots where its box or its lines do', async () => {
     const page = await drawnUp()
     const words = page.paint.flatMap(each => (each.k === 'text' ? [each.s] : []))

@@ -63,6 +63,7 @@ function isAt(paint: Paint, onPage: Point): paint is Box | Drawing {
   return (
     isWithin(point, paint) &&
     (!paint.clip || isWithin(point, paint.clip)) &&
+    (!paint.edge || isWithin(onPage, paint.edge)) &&
     (paint.k === 'box' || isInked(paint, point))
   )
 }

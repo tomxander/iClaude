@@ -49,6 +49,7 @@ type Line = Words & {
   top: number
   low: number
   clip?: Clip
+  edge?: Clip
 }
 
 const lineOf = (text: Text, at: number): Line => ({
@@ -65,7 +66,7 @@ const linesOf = (paint: Paint[]): Line[] =>
     if (each.k === 'text') return [lineOf(each, at)]
     if (each.k !== 'svg') return []
 
-    const { clip, turn, fade, isUnknown } = each
+    const { clip, edge, turn, fade, isUnknown } = each
 
     return (each.labels ?? []).map(label => ({
       ...label,
@@ -74,6 +75,7 @@ const linesOf = (paint: Paint[]): Line[] =>
       top: label.y + label.h * 0.25,
       low: label.y + label.h * 0.75,
       clip,
+      edge,
       turn,
       fade,
       ...(isUnknown && { isUnknown }),
@@ -85,7 +87,7 @@ const linesOf = (paint: Paint[]): Line[] =>
  * from the first letter to the last. None where too little of it shows to read.
  */
 function placesOf(line: Line, page: { w: number; h: number }): Point[] {
-  const { size, clip, turn } = line
+  const { size, clip, edge, turn } = line
   // After the last letter comes its spacing, with nothing to read.
   const end = line.x + line.w - Math.max(line.spacing ?? 0, 0)
   let [left, right] = [line.x, end]
@@ -107,15 +109,26 @@ function placesOf(line: Line, page: { w: number; h: number }): Point[] {
 
   if (isSliver) return []
 
-  const edge = Math.min(size * 0.12, (right - left) / 2)
-  const [from, to] = [left + edge, right - edge]
+  const inset = Math.min(size * 0.12, (right - left) / 2)
+  const [from, to] = [left + inset, right - inset]
   const steps = Math.min(Math.ceil((to - from) / (size * 0.5 || 1)), MOST_PLACES)
 
   return Array.from({ length: steps + 1 }, (_, i) => {
     const point = { x: from + ((to - from) * i) / (steps || 1), y: (top + low) / 2 }
 
     return turn ? turned(point, turn) : point
-  }).filter(({ x, y }) => x >= 0 && y >= 0 && x <= page.w && y <= page.h)
+  }).filter(
+    ({ x, y }) =>
+      x >= 0 &&
+      y >= 0 &&
+      x <= page.w &&
+      y <= page.h &&
+      (!edge ||
+        (x >= edge.x &&
+          x <= edge.x + edge.w &&
+          y >= edge.y &&
+          y <= edge.y + edge.h)),
+  )
 }
 
 /** The worst contrast along a line, or that some of it could not be known. */

@@ -10,6 +10,17 @@ body { font: 16px/20px Arial, sans-serif; color: #111; background: #fff; }
 section > * { margin-bottom: 10px; }
 .box { width: 200px; height: 40px; }
 input[name=plan]:checked + label { background: #036; color: #fff; }
+.tick { position: relative; padding-left: 30px; line-height: 24px; }
+.tick::before { content: ""; position: absolute; left: 6px; top: 2px; width: 8px; height: 14px; border: solid #212223; border-width: 0 2px 2px 0; transform: translateY(-10%) rotate(45deg); transition: transform .2s; }
+.next { display: flex; justify-content: space-between; align-items: center; width: 200px; }
+.next::after { content: ""; width: 10px; height: 10px; border: solid #242526; border-width: 2px 2px 0 0; rotate: 45deg; translate: -50% 0; }
+.open::after { content: "›"; display: inline-block; transform: rotate(90deg); }
+.slant { position: relative; isolation: isolate; width: 200px; padding: 10px 20px; color: #fff; }
+.slant::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #272829; transform: skewX(-12deg) !important; }
+.ribbon { position: relative; overflow: hidden; width: 200px; height: 80px; background: #eee; }
+.ribbon::after { content: "New"; position: absolute; top: 12px; right: -30px; width: 110px; text-align: center; background: #2a2b2c; color: #fff; transform: rotate(45deg); }
+.flip::before { content: ""; display: block; width: 40px; height: 20px; background: #2d2e2f; transform: perspective(100px) rotateY(40deg); }
+.along::before { content: ""; width: 9px; height: 9px; border-top: 2px solid #303132; transform: rotate(45deg); }
 </style>
 </head>
 <body>
@@ -45,6 +56,13 @@ input[name=plan]:checked + label { background: #036; color: #fff; }
 <p style="mask-image: linear-gradient(90deg, #000, transparent); -webkit-mask-image: linear-gradient(90deg, #000, transparent)">Masked</p>
 <p style="mix-blend-mode: multiply">Blended</p>
 <p><input type="radio" name="plan" id="monthly" checked><label for="monthly">Monthly</label><input type="radio" name="plan" id="yearly"><label for="yearly">Yearly</label></p>
+<p class="tick">Ticked</p>
+<p class="next">Onwards</p>
+<p class="open">Unfolded</p>
+<p class="slant">On a slant</p>
+<div class="ribbon">Beneath</div>
+<p class="flip">Flipped</p>
+<p class="along">Inline</p>
 </section>
 </body>
 </html>

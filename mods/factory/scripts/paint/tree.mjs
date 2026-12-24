@@ -98,6 +98,24 @@ export function readTree({ documents: [page], strings }, told) {
     return undefined
   }
 
+  /** What the page told of an element, or by its parent of a pseudo-element. */
+  const toldOf = (node, name, [x, y]) => {
+    if (!name.startsWith('::')) return told[markOf(node)] ?? {}
+
+    const { matrix, from, ...its } =
+      told[markOf(nodes.parentIndex[node])]?.[name] ?? {}
+    if (!matrix) return its
+
+    // About a place of the page, as the turns of elements are told.
+    const [a, b, c, d, e, f] = matrix
+    const [ox, oy] = [x + from[0], y + from[1]]
+
+    return {
+      ...its,
+      turn: [a, b, c, d, e + ox - a * ox - c * oy, f + oy - b * ox - d * oy],
+    }
+  }
+
   layout.nodeIndex.forEach((node, row) => {
     const kind = nodes.nodeType[node]
     if (elements.has(node) || kind === TEXT || kind === DOCUMENT) return
@@ -114,7 +132,7 @@ export function readTree({ documents: [page], strings }, told) {
       name,
       style,
       ...{ x, y, w, h },
-      told: told[markOf(node)] ?? {},
+      told: toldOf(node, name, [x, y]),
       // What is in it, in the order of the page: elements, and rows of text.
       inside: [],
     })
@@ -193,6 +211,12 @@ export const isVeiled = once(
     isSet(style['mask-image'], 'none') ||
     isSet(style['mix-blend-mode'], 'normal') ||
     (parent ? isVeiled(parent) : false),
+)
+
+/** Whether it, or what it stands in, is turned as no flat drawing can be. */
+export const isRough = once(
+  ({ told, parent }) =>
+    told.isRough === true || (parent ? isRough(parent) : false),
 )
 
 /** The faded elements it is in, outermost first, each with its opacity. */

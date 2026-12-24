@@ -218,6 +218,18 @@ describe('contrast', () => {
     expect(found([{ ...text('#fff'), x: 100, clip } as Paint])).toEqual([])
   })
 
+  test('a turned box is a ground only where what is around it lets it show', () => {
+    const edge = { x: 0, y: 0, w: 390, h: 20, corners: [0, 0, 0, 0] as [number, number, number, number] }
+    const turn = [1, 0.01, -0.01, 1, 0, 0] as [number, number, number, number, number, number]
+    const dark = box({ fill: '#000', turn })
+
+    expect(found([dark, text('#000')])).toHaveLength(1)
+    expect(found([{ ...dark, edge }, text('#000')])).toEqual([])
+    // Words that are turned are read where they show too.
+    expect(found([dark, { ...text('#000'), turn } as Paint])).toHaveLength(1)
+    expect(found([dark, { ...text('#000'), turn, edge } as Paint])).toEqual([])
+  })
+
   test('the last letter counts, the space after it does not', () => {
     // White turns too pale to read on under the last 6 px of 100.
     const ends = box({ x: 10, w: 100, fill: '#ffffff' })

@@ -128,6 +128,11 @@ export type Placed = {
   // a CSS matrix (a to f) it is drawn through, `clip` too: x, y, w and h are
   // those before it. A mere shift is in x and y already.
   turn?: [number, number, number, number, number, number]
+  // The part of the page a turned thing shows in, where what cuts it off is
+  // not turned with it: done after `turn`.
+  edge?: { x: number; y: number; w: number; h: number; corners: Corners }
+  // Turned in a way that `turn` can't say, so it is drawn about right at best.
+  isRough?: true
   // Each faded element it is in, outermost first, itself included: a number
   // that stands for the element, and its opacity. What shares one is painted
   // at full strength together and then faded as one, `clip` and `turn` done.

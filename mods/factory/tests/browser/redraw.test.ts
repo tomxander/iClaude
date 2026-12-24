@@ -185,6 +185,14 @@ describe('redraw', () => {
     )
   })
 
+  test('what cuts off a turned box from outside is not turned with it', () => {
+    const edge = { x: 0, y: 0, w: 30, h: 100, corners: [0, 0, 0, 0] as [number, number, number, number] }
+    const svg = drawn(box({ fill: 'rgb(1, 1, 1)', turn: [0, 1, -1, 0, 0, 0], edge }))
+
+    expect(svg).toMatch(/<g clip-path="url\(#[\w-]+\)"><g transform="matrix\(0 1 -1 0 0 0\)"><rect/)
+    expect(isWellFormed(svg)).toBe(true)
+  })
+
   test('corners of their own, and what a parent cuts off', () => {
     const svg = drawn(
       box({ fill: 'rgb(1, 1, 1)', corners: [12, 12, 0, 0] }),

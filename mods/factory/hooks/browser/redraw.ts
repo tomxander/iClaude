@@ -436,18 +436,19 @@ function placed(
   inner: string,
   definitions: Definitions,
 ): string {
-  let drawn = inner
+  const cut = (area: Paint['clip'], what: string) => {
+    if (typeof area !== 'object' || area === null) return what
 
-  if (drawn === '') return ''
-
-  if (typeof paint.clip === 'object' && paint.clip !== null) {
-    const { clip } = paint
     const edge = definitions.add(id =>
-      tag('clipPath', { id }, shape(rectOf(clip), 0, cornersOf(clip.corners))),
+      tag('clipPath', { id }, shape(rectOf(area), 0, cornersOf(area.corners))),
     )
 
-    drawn = tag('g', { 'clip-path': edge }, drawn)
+    return tag('g', { 'clip-path': edge }, what)
   }
+
+  if (inner === '') return ''
+
+  let drawn = cut(paint.clip, inner)
 
   if (Array.isArray(paint.turn) && paint.turn.length === 6) {
     // More places than a length: a matrix multiplies what is far from 0.
@@ -458,7 +459,7 @@ function placed(
     drawn = tag('g', { transform: `matrix(${matrix.join(' ')})` }, drawn)
   }
 
-  return drawn
+  return cut(paint.edge, drawn)
 }
 
 /** Whether a thing shows between two heights of the page. */
@@ -487,6 +488,8 @@ export function redraw(
   sections: number
   // How much did not fit, where something did not.
   leftOut?: { drawings: number; texts: number; boxes: number }
+  // Something in it is turned in a way that can't be drawn.
+  isRough?: true
 } {
   const w = Math.max(size(capture.w), 1)
   const h = Math.max(size(capture.h), 1)
@@ -545,5 +548,6 @@ export function redraw(
     svg: page(defs.map(([, each]) => each).join(''), faded(kept)),
     sections,
     ...(leftOut && { leftOut }),
+    ...(kept.some(({ paint }) => paint.isRough) && { isRough: true as const }),
   }
 }

@@ -546,6 +546,23 @@ describe('the studio: pictures', () => {
     expect(await read(other)).toContain('The picture shows the top of this long screen.')
   })
 
+  test('a box turned as no drawing can be is told of beneath it', async ($, on) => {
+    const table = await atStudio(on, undefined, {}, shot => {
+      const answer = answerOf(shot)
+      answer.paint.push({
+        k: 'box', x: 10, y: 80, w: 40, h: 20, r: 0, border: [], fill: 'rgb(0, 0, 0)', isRough: true,
+      })
+
+      return JSON.stringify(answer)
+    })
+    const ui = await mounted($, 'mobile')
+    await drawn(table)
+
+    expect(await read(ui)).toContain(
+      'Simplified drawing: shadows and photos are left out, and a tilted shape is not quite right.',
+    )
+  })
+
   test('what a drawing leaves out is named once', async ($, on) => {
     const table = await atStudio(on, designReady(), {}, shot => {
       const crowd = pictureOf(
