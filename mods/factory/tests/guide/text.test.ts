@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { parseBrief } from '../../hooks/docs/brief'
-import { standingText, stationPrompt } from '../../hooks/guide/text'
+import { standingText, stationLine, stationPrompt } from '../../hooks/guide/text'
 import type { Line } from '../../types'
 import {
   atBrief,
@@ -72,11 +72,28 @@ describe('what sets Claude going', () => {
     }
   })
 
-  test('a design made before is changed, not begun again', () => {
-    expect(stationPrompt(atDesign(), '/work')).not.toMatch(/already a design/)
-    expect(
-      stationPrompt({ ...atDesign(), systemVersion: 2 }, '/work'),
-    ).toMatch(/already a design, version 2/)
+  test('design files that are there are told of, whoever made them', () => {
+    expect(stationPrompt(atDesign(), '/work')).not.toMatch(/there already/)
+    expect(stationPrompt(atDesign(), '/work', true)).toMatch(
+      /there already.*another brief.*replace them all/s,
+    )
+  })
+
+  test('the critic looks again after the fixes, and once', () => {
+    const text = stationPrompt(atDesign(), '/work')
+
+    expect(text).toMatch(
+      /factory:design-critic.*designer.*critic once more.*no further round.*"ready".*last critique/s,
+    )
+    expect(text).toMatch(/delete.*mockups.*yourself/s)
+    expect(text).toMatch(/shows the screen first/)
+    expect(at(designReady())).toMatch(/factory:design-critic.*"critique"/)
+  })
+
+  test('the person reads one short line', () => {
+    for (const line of [atBrief(), atDesign(), atBuild()]) {
+      expect(stationLine(line)).toMatch(/^Go on with the (brief|design|app)\.$/)
+    }
   })
 
   test('no text names the studio, which is not there yet', () => {

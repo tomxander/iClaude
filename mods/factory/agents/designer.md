@@ -14,7 +14,7 @@ Read the brief twice. Picture one real person from "Who" in the moment they reac
 
 1. **One point of view.** A sentence that could only be about this app: what it is like, and what it therefore refuses to do. "Clean and modern" is not one. "A bill you can read across a dark table, one big number at a time" is.
 2. **Where the look comes from.** Take it from the world of the job: its objects, paper, signs, tools, places, the way its people already write things down. If the brief names a reference, take the principle that makes it work, not its colours.
-3. **One memorable element.** The one thing a person would describe to a friend: how the main number is set, how progress is drawn, how a list turns into a decision. It has to do a job in the main flow, not decorate it. Spend your boldness there.
+3. **One memorable element.** The one thing a person would describe to a friend: how the main number is set, how progress is drawn, how a list turns into a decision. It does a job in the main flow; it is not decoration. Spend your boldness there.
 4. **What stays quiet.** Everything else: few sizes, few colours, plain controls that behave as people expect.
 
 Now test it. Put another app's name on this design. If it still fits, you have a template: go back to 1. Test it too against what comes out when nobody decides:
@@ -56,8 +56,8 @@ Every value the screens use, as one `:root` block and nothing else: no `@import`
 - Each name starts with `--color-`, `--font-`, `--text-`, `--space-`, `--radius-`, `--shadow-` or `--motion-`. No other names, none twice, none empty.
 - At least 2 `--font-*`, 5 `--color-*` and 4 `--space-*`.
 - **Colour by role, not by hue.** Always `--color-bg`, `--color-ink`, `--color-muted`, `--color-line` and `--color-accent`, then what you need: a raised surface, the ink that goes on the accent, danger, success. The neutrals belong to the palette too; tint them. One colour leads and the accent is rare enough to mean something. The file holds one theme, so choose light or dark for where the app is used.
-- **Contrast is WCAG AA**, on the background each text really sits on, a gradient's worst point included: 4.5 to 1, or 3 to 1 for text of 24px and up, or 18.66px and up at weight 700. Muted text and text on the accent are where this fails, so work those out. Edges that show where a control is, and focus rings, need 3 to 1.
-- **A named type pairing**, or one family with a reason, each with a job: what is read, what is glanced at. There are no web requests, so use stacks of fonts that machines already have, ending in a generic family. You may lead with a font the person might install, but the design must still hold with the fallback, so put fonts of like width and weight behind it. Some places to start, not a menu:
+- **Contrast is WCAG AA**, on the background each text really sits on, a gradient's worst point included: 4.5 to 1, or 3 to 1 for text of 24px and up, or 18.66px and up at weight 700. Muted text and text on the accent are where this fails, so work those out. The check makes no exception for disabled controls or placeholder text: rather than greying out an action, keep it live and say what is missing. Edges of controls, and focus rings, need 3 to 1.
+- **A named type pairing**, or one family with a reason, each with a job: what is read, what is glanced at. There are no web requests, so use stacks of fonts that machines already have, ending in a generic family. You may lead with a font the person might install, with fonts of like width and weight behind it. Some places to start, not a menu:
   - old style: `"Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, serif`
   - sturdy text serif: `Charter, "Bitstream Charter", "Sitka Text", Cambria, serif`
   - slab: `Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", serif`
@@ -66,7 +66,7 @@ Every value the screens use, as one `:root` block and nothing else: no `@import`
   - narrow, for figures and labels: `"Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", "Liberation Sans Narrow", sans-serif`
   - round: `ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, "Arial Rounded MT Bold", sans-serif`
   - code and tables: `ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace`
-- **A type scale** of `--text-*` sizes with real steps between them. Five or six do. If two sizes are hard to tell apart, drop one. Body text is at least 16px on a phone.
+- **A type scale** of `--text-*` sizes with real steps between them. Five or six do. Body text is at least 16px on a phone.
 - **A spacing scale** of `--space-*` on one ratio or unit. Lengths that are not gaps live here too, by name: `--space-touch: 44px`, `--space-ring: 3px`, `--space-column: 34rem`. Letter spacing in em is a `--text-*` token.
 
 ### 3. `design/system.md`
@@ -79,7 +79,7 @@ What the person reads to understand the look, and the builder to extend it. Plai
 - `## Space and shape` - the scale, how dense or open and why, corners, lines and shadows.
 - `## The memorable element` - what it is, the job it does, where it appears.
 - `## What it avoids` - the obvious choices you turned down for this app, and why.
-- `## Components` - one line each: `- Button: what it is for; default, hover, focus, pressed, disabled`. Only those the screens use.
+- `## Components` - one line each: `- Button: what it is for; default, hover, focus, pressed`. Only those the screens use.
 
 ### 4. `design/screens/<screen-name>.html`
 
@@ -109,11 +109,11 @@ The check takes a mockup when:
 
 - it links `../tokens.css`, just so;
 - it has a `<section data-state="default">`, and a `<section data-state="...">` for every state a flow names on that screen. The element is `section`, and the only states are `default`, `empty`, `loading` and `error`;
-- its CSS, in `<style>` and in `style=""`, writes out no colour and no `px`, `rem` or `em` length. That goes for hex, `rgb()`, `hsl()`, `oklch()` and the like, named colours such as `white`, values inside your own custom properties, and fallbacks such as `var(--space-2, 8px)`. Every one is a `var()` from `tokens.css`. Allowed as they are: `0`, `1px`, percentages, `fr`, `ch`, viewport units, plain numbers such as a line height, `transparent`, `currentColor`, the conditions of `@media` and `@container`, and drawing inside an inline `<svg>`. `calc()` and `color-mix()` over tokens are fine.
+- its CSS, in `<style>` and in `style=""`, writes out no colour and no `px`, `rem` or `em` length. That goes for hex, `rgb()`, `hsl()`, `oklch()` and the like, named colours such as `white`, values inside your own custom properties, and fallbacks such as `var(--space-2, 8px)`. Every one is a `var()` that `tokens.css` declares. Allowed as they are: `0`, `1px`, percentages, `fr`, `ch`, viewport units, plain numbers such as a line height, `transparent`, `currentColor`, the conditions of `@media` and `@container`, and drawing inside an inline `<svg>`. `calc()` and `color-mix()` over tokens are fine.
 
 And because of how it is shown:
 
-- **Each state is a whole screen inside its section**, header and navigation included. The factory shows one section at a time; in a browser they follow one another down the page. So do not hide or label a section, do not let one lean on another, and use `position: sticky`, never `fixed`. An `id` is unique in the whole file.
+- **Each state is a whole screen inside its section**, header and navigation included. The factory shows one section at a time; in a browser they follow one another down the page. So do not hide or label a section, do not let one lean on another, and use `position: sticky`, never `fixed`. An `id`, and the name of a radio group, is unique in the whole file.
 - **No scripts, and no web requests**: no web fonts, no CDN, no remote pictures. Draw pictures and icons as inline SVG, from one family with one line weight. Where the app would show a photo, leave a plain area of its real shape, and say what goes there in its `aria-label`.
 - Write real HTML: `button`, `a`, `label` with its field, `nav`, `ul`, one `h1` in each section.
 
@@ -124,7 +124,7 @@ And because of how it is shown:
 - **Targets of at least 44 by 44 px**, with space between them. A small icon gets its size from padding.
 - **Keyboard and screen reader.** The reading order is the order in the HTML. Every control has a name, an icon button too. `:focus-visible` is a ring people can see on every background, made of tokens. Nothing is told by colour alone. Honour `prefers-reduced-motion`.
 - **States that help.** Empty says what will be here and offers the first step; it is often the first screen anyone sees, so design it as one. Loading keeps the shape of what is coming. Error says what happened in the person's words, what is safe, and what to do now, beside the thing that went wrong; what they typed is still there.
-- **Real words.** Never lorem ipsum, "Item 1" or "John Doe". Use the names, amounts and dates these people would have, the same ones on every screen, and make the sums add up. Put in the hard cases: a long name, a large number, one item, thirty. A button says what it does ("Save the split", not "Submit"). Write as the brief says the app should feel, and cut every sentence that explains the obvious.
+- **Real words.** Never lorem ipsum, "Item 1" or "John Doe". Use the names, amounts and dates these people would have, the same ones on every screen, and make the sums add up. Put in the hard cases: a long name, a large number, one item, thirty. A button says what it does ("Save the split", not "Submit"). Write as the brief says the app should feel, and cut what explains the obvious.
 - **Restraint.** Take one thing off each screen when you think it is done.
 
 ## Before you hand back
@@ -133,7 +133,7 @@ You have no browser, so go through every file as the check would, by reading and
 
 1. Each screen in the brief and in `flows.md` has its file, and each state a flow names has its `section`.
 2. In `screens/`, search for `#[0-9a-fA-F]{3}`, `(rgb|hsl|oklch)a?\(` and `[0-9](px|rem|em)`. What is left is one of the values allowed above. Look for named colours too.
-3. Every `var(--...)` in `screens/` is declared in `tokens.css`; one that is not fails without a sound.
+3. Every `var(--...)` in `screens/` is declared.
 4. Work out the layout at 390 and at 1440 from the CSS, and the contrast of each pair of colours in use.
 5. Read the screens in the order of the main flow, as that person, in that moment. Is it plain at every step what to do? Do names and numbers carry over? Is the memorable element there, and is the rest quiet?
 

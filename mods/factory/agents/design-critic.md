@@ -10,7 +10,7 @@ You are told the project folder. Read in it `.factory/brief.md`, then under `.fa
 
 ## What is yours to judge
 
-Code has checked, or will check, that files are there and in their form, that values come from tokens, and that text has enough contrast. Don't report those. Judge what it can't measure.
+Code has checked, or will check, that files are there and in their form, that values come from tokens that exist, and that text has enough contrast. Don't report those. Judge what it can't measure.
 
 First take the brief's person, in their moment, and walk the main job through `flows.md`, screen by screen and state by state. Note where you had to stop, look for something, or guess. Then go through the seven areas:
 
@@ -19,7 +19,7 @@ First take the brief's person, in their moment, and walk the main job through `f
 - **type** - Do the faces suit this app and have separate jobs? Are the steps between sizes clear? Can it be read where it is used?
 - **colour** - Do the roles hold, with the accent kept for what matters? Is the palette this app's own?
 - **consistency** - Do the same things look, behave and read the same on every screen? Do `system.md` and the screens agree?
-- **accessibility** - Targets under 44px, a control with no name, a focus ring you can't see, an order that makes no sense read aloud, meaning by colour alone.
+- **accessibility** - Targets under 44px, a control with no name, a focus ring or a field's or button's edge you can't make out, an order that makes no sense read aloud, meaning by colour alone.
 - **flow** - Is it the shortest way there? Do the empty, loading and error states get someone unstuck, in words that help? Do names and numbers carry over from one screen to the next?
 
 Then ask the question that runs through all seven: **could this be any app?** Hold the screens against the point of view in `system.md`. A fine statement over generic screens is a finding, and a serious one. So is a memorable element that only decorates.

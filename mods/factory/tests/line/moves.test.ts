@@ -110,7 +110,7 @@ describe('line moves', () => {
 
   test('back to a later or unknown station is refused', () => {
     expect(reasonOf(backTo(atBrief(), 'build'))).toContain('Build')
-    expect(reasonOf(backTo(atBrief(), 'nope'))).toContain('nope')
+    expect(reasonOf(backTo(atBrief(), 'nope'))).toMatch(/"nope".*back brief/)
   })
 
   test('back to the current station reopens it only when it is not working', () => {

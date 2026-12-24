@@ -1,12 +1,16 @@
 import type { Line } from '../../types'
 import { DAMAGED } from '../guard/paths'
-import type { Kept } from '../line/keep'
-import { TITLES } from '../line/moves'
+import type { Kept, Lapse } from '../line/keep'
+import { TITLES, isApprovable } from '../line/moves'
 
 const TOOL = 'mcp__factory__station'
 
 const ONLY_THE_PERSON =
   "Only the person approves, by typing /factory approve. You can't do it for them, by any tool or command, and \"looks good\" in chat is not an approval: tell them what to type."
+
+/** How a mockup looks in a browser, for whoever sends the person to one. */
+export const HOW_TO_LOOK =
+  'Each page shows the screen first, then below it how it looks empty, loading or with an error. Narrow the window to see the phone layout.'
 
 /** `brief.md` in the form `parseBrief` reads. */
 const BRIEF_FORM = `## Who
@@ -48,21 +52,21 @@ ${BRIEF_FORM}
 3. Call ${TOOL} with action "ready". If it lists problems, fix them all and call it again.
 4. Then stop. Sum the brief up in a few lines, name what you assumed, and ask the person to read it and either type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 
-const designPrompt = ({ systemVersion }: Line, home: string) => {
-  const before =
-    systemVersion > 0
-      ? `
+const designPrompt = (home: string, isBegun: boolean) => {
+  const before = isBegun
+    ? `
 
-There is already a design, version ${systemVersion}. Ask the person what should change, unless they have said, and compare it with the brief as it is now. Have the designer change that and keep the rest.`
-      : ''
+Design files are there already. If they are from another brief, have the designer replace them all. If they are unfinished, have it go on from them. Otherwise ask the person what should change, unless they have said, and have the designer change that and keep the rest.`
+    : ''
 
   return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code.${before}
 
 1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it.
 2. When it is done, start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
-3. Send the designer the findings you agree with, and what the critic said to keep. Do this once: the scores inform the person and need not be perfect.
-4. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again.
-5. Then stop. Tell the person in a few lines what the design is going for, what the critic still finds wrong, and that each screen opens in a browser from ${home}/.factory/design/screens/. Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
+3. Send the designer the findings you agree with, and what the critic said to keep.
+4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.
+5. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again. The designer can't delete files, so delete mockups the list calls for yourself.
+6. Then stop. Tell the person in a few lines what the design is going for, what the last critique says is still wrong, and that the screens open in a browser from ${home}/.factory/design/screens/. ${HOW_TO_LOOK} Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 }
 
 const buildPrompt = (_line: Line, home: string) =>
@@ -76,19 +80,39 @@ Build the app from the files in ${home}/.factory/, as you would normally build o
 
 Use Next.js, TypeScript and Tailwind wired to the tokens, unless the brief names something else. Build one screen at a time, with all its states, and run it as you go. The brief and design are frozen: if one is wrong, tell the person, who can reopen it with /factory back design or /factory back brief.`
 
+/** The prompt the person sees; `stationPrompt` goes to Claude beside it. */
+export const stationLine = ({ station }: Line): string =>
+  `Go on with the ${isApprovable(station) ? station : 'app'}.`
+
 /**
- * What sets Claude going at the line's station. It stands alone: the standing
- * instructions do not always reach a prompt the factory itself sends.
+ * What sets Claude going at the line's station; `isBegun` where design files
+ * are there. It stands alone: the standing instructions do not always reach a
+ * prompt the factory itself sends.
  */
-export function stationPrompt(line: Line, home: string): string {
+export function stationPrompt(
+  line: Line,
+  home: string,
+  isBegun = false,
+): string {
   switch (line.station) {
     case 'brief':
       return briefPrompt(line, home)
     case 'design':
-      return designPrompt(line, home)
+      return designPrompt(home, isBegun)
     default:
       return buildPrompt(line, home)
   }
+}
+
+/** After a change to a design that was ready. */
+export const JUDGE_AGAIN = `Before "ready", run factory:design-critic once on the changed design and pass its JSON with action "critique", with no further round of fixes.`
+
+/** What Claude is to know of a station the person approved before. */
+const LAPSED: Record<Lapse, string> = {
+  changed:
+    'The person approved it before, but its files changed since, so it needs their approval again. Tell them so.',
+  unrecorded:
+    'The person may have approved it before, but this machine has no record of that, so it needs their approval once more. Tell them so.',
 }
 
 const WAITING = `It is ready and waits for the person. Don't go on with it. If they ask for a change, call ${TOOL} with action "revise" first, make the change, then call it with "ready" again.`
@@ -103,7 +127,7 @@ function stationText(line: Line): string {
         : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
     case 'design':
       return isReady
-        ? `${WAITING} The agent factory:designer makes the change.`
+        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN}`
         : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done.`
     default:
       return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
@@ -115,8 +139,8 @@ export function standingText(kept: Kept, home: string): string | undefined {
   if (kept.kind === 'none') return undefined
   if (kept.kind === 'damaged') return DAMAGED[kept.what]
 
-  const { line } = kept
-  const isBlocked = line.station === 'brief' || line.station === 'design'
+  const { line, lapse } = kept
+  const isBlocked = isApprovable(line.station)
 
   return [
     `This project has a factory line, "${line.name}", at ${TITLES[line.station]}. Its files are in ${home}/.factory/.`,
@@ -125,6 +149,7 @@ export function standingText(kept: Kept, home: string): string | undefined {
           `Until the person has approved the brief and then the design, write only under ${home}/.factory/, by shell commands too: no app code, no scaffolding, no installs.`,
         ]
       : []),
+    ...(lapse ? [LAPSED[lapse]] : []),
     stationText(line),
     ...(isBlocked ? [ONLY_THE_PERSON] : []),
   ].join('\n')

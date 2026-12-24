@@ -60,9 +60,11 @@ export async function session(
   const all: Files = Object.assign(project.files, files)
   const ran: string[] = []
   const tools: { name: string; inputSchema?: unknown }[] = []
+  const commands: { name: string; immediate?: true }[] = []
+  const reads: string[] = []
   let at = root
 
-  filesIn(on, all, disk)
+  filesIn(on, all, disk, reads)
   const kept = new Map(Object.entries({ ...project.store, ...store }))
   const asked: string[] = []
   const held = versioned(kept)
@@ -99,7 +101,10 @@ export async function session(
     return copyOf(git, e.path)
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('command.register', (_$, e) => {
+    commands.push(e)
+    return { value: { command: e.name } }
+  })
   on('tool.register', (_$, e) => {
     tools.push(e)
     return { value: { tool: `mcp__factory__${e.name}` } }
@@ -125,6 +130,9 @@ export async function session(
     ran,
     /** The tools the mod registered. */
     tools,
+    commands,
+    /** Each file read as text. */
+    reads,
     kept,
     /** The paths git was asked of. */
     asked,

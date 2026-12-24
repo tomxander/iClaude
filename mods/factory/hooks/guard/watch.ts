@@ -7,7 +7,7 @@ import {
   dropBaselines,
   readLine,
 } from '../line/keep'
-import { TITLES } from '../line/moves'
+import { TITLES, isApprovable } from '../line/moves'
 import { keepPlace, placeOf, prunePlaces, statOf } from '../line/place'
 import type { Place } from '../line/place'
 
@@ -34,18 +34,10 @@ const MOST_NAMED = 20
 const MOST_TRIES = 20
 
 /** Never the app's own, wherever they are. */
-const NOT_APP = ['node_modules', '.venv', 'venv']
+const NOT_APP = ['node_modules', '.venv', 'venv', '.claude']
 
 /** What a build leaves, beside the package it built. */
 const BUILT = ['dist', 'build', '.next']
-
-/** What the factory and Claude Code themselves write in the project. */
-const NOT_WATCHED = [
-  '.factory',
-  '.claude/settings.json',
-  '.claude/settings.local.json',
-  '.claude/worktrees',
-]
 
 /**
  * The folder's files as they are, or null past 5,000 of them. A link is held
@@ -79,8 +71,7 @@ export async function snapshot(
         // A worktree or a submodule has a file named .git.
         if (name === '.git') continue
         if (kind !== 'file' && skipped.includes(name)) continue
-        if (NOT_WATCHED.includes(path)) continue
-        if (path.endsWith('/.claude/worktrees')) continue
+        if (path === '.factory') continue
         if (kind === 'dir') folders.push(`${path}/`)
         else files.push([path, `${size}:${mtimeMs}`])
       }
@@ -198,10 +189,9 @@ async function blockedAt(
   place: Place,
 ): Promise<string | undefined> {
   const kept = await readLine($, place)
-  const station = kept.kind === 'line' ? kept.line.station : undefined
 
-  return station === 'brief' || station === 'design'
-    ? TITLES[station]
+  return kept.kind === 'line' && isApprovable(kept.line.station)
+    ? TITLES[kept.line.station]
     : undefined
 }
 
@@ -350,7 +340,8 @@ export async function prepare($: EngineInterface): Promise<void> {
   }
 }
 
-const listOf = (paths: string[]) =>
+/** The files as one text names them: the first of many, and how many more. */
+export const listOf = (paths: string[]) =>
   paths.length > MOST_NAMED
     ? `${paths.slice(0, MOST_NAMED).join(', ')} and ${paths.length - MOST_NAMED} more`
     : paths.join(', ')

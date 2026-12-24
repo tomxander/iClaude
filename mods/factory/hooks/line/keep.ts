@@ -1,6 +1,8 @@
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { Approvals, Line, Station, Status } from '../../types'
+import { APPROVABLE, STATIONS, isApprovable } from './moves'
+import type { Approvable } from './moves'
 import { endedKey, lineFile, lineKey, statOf } from './place'
 import type { Place } from './place'
 
@@ -10,25 +12,18 @@ import type { Place } from './place'
  */
 export type Damage = 'file' | 'record' | 'store' | 'approved' | 'place'
 
+/**
+ * Why the person has to approve once more what the line says they approved:
+ * the files changed since, or this machine has no record of it.
+ */
+export type Lapse = 'changed' | 'unrecorded'
+
 /** The project's line, and the version of its record, 0 where it has none. */
 export type Kept = { version: number } & (
   | { kind: 'none' }
   | { kind: 'damaged'; what: Damage }
-  | { kind: 'line'; line: Line }
+  | { kind: 'line'; line: Line; lapse?: Lapse }
 )
-
-/** The stations the person approves, in the order the line reaches them. */
-const APPROVABLE = ['brief', 'design'] as const
-
-type Approvable = (typeof APPROVABLE)[number]
-
-const STATIONS: readonly Station[] = [
-  'brief',
-  'design',
-  'build',
-  'review',
-  'ship',
-]
 
 const STATUSES: readonly Status[] = [
   'waiting',
@@ -104,7 +99,7 @@ async function keepRecord<T>(
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isText = (value: unknown): value is string =>
@@ -172,6 +167,15 @@ export function lineFrom(text: string): Line | null {
   }
 }
 
+/** The first station marked approved whose approval does not hold. */
+const brokenIn = (line: Line, recorded: Approvals, current: Approvals) =>
+  APPROVABLE.find(
+    station =>
+      line.status[station] === 'approved' &&
+      (recorded[station] === undefined ||
+        recorded[station] !== current[station]),
+  )
+
 /**
  * The line with only the approvals that hold: the first station marked
  * approved whose record is missing or differs from its files as they are now
@@ -182,12 +186,7 @@ export function honoured(
   recorded: Approvals,
   current: Approvals,
 ): Line {
-  const broken = APPROVABLE.find(
-    station =>
-      line.status[station] === 'approved' &&
-      (recorded[station] === undefined ||
-        recorded[station] !== current[station]),
-  )
+  const broken = brokenIn(line, recorded, current)
 
   if (!broken) return line
 
@@ -346,7 +345,15 @@ async function checked(
       }
     }
 
-    return { kind: 'line', line: honoured(line, recorded, current), version }
+    const broken = brokenIn(line, recorded, current)
+    const lapse = recorded[broken ?? 'brief'] ? 'changed' : 'unrecorded'
+
+    return {
+      kind: 'line',
+      line: honoured(line, recorded, current),
+      version,
+      ...(broken && { lapse }),
+    }
   } catch {
     return { kind: 'damaged', what: 'approved', version }
   }
@@ -449,6 +456,11 @@ export async function readLine(
     : { kind: 'damaged', what: isKept ? 'record' : 'file', version }
 }
 
+/** Puts the line where the panes read it; null once there is none. */
+async function showLine($: EngineInterface, line: Line | null): Promise<void> {
+  await $.state.set({ plugin: 'factory', key: 'line' }, line)
+}
+
 /**
  * Keeps the line in place of the one `readLine` answered with `version`, and
  * writes it to `line.json` for people to read and commit; that copy failing
@@ -478,22 +490,27 @@ export async function writeLine(
   if (!isSet) return false
 
   // Past Design the app is being built, and no change to it is a stray.
-  if (line.station !== 'brief' && line.station !== 'design') {
+  if (!isApprovable(line.station)) {
     await dropBaselines($, home).catch(() => undefined)
   }
 
   await $.fs.write(lineFile(home), text).catch(() => undefined)
+  await showLine($, line).catch(() => undefined)
 
   return true
 }
 
+/** Records the files as approved, or as they were when `print` was taken. */
 export async function recordApproval(
   $: EngineInterface,
   home: string,
   station: Approvable,
+  print?: string,
 ): Promise<void> {
-  const print = await fingerprint($, home, station)
-  const approvals = { ...(await approvalsOf($, home)), [station]: print }
+  const approvals = {
+    ...(await approvalsOf($, home)),
+    [station]: print ?? (await fingerprint($, home, station)),
+  }
 
   await keepRecord($, home, () => $.store.set(approvalsKey(home), approvals))
 }
@@ -557,4 +574,5 @@ export async function endLine(
 ): Promise<void> {
   if (isWorktree) await endIn($, root)
   await endIn($, home)
+  await showLine($, null).catch(() => undefined)
 }

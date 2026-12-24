@@ -41,6 +41,12 @@ export async function screenNames(
     .sort()
 }
 
+/** Whether anything of a design is there, finished or not. */
+export const isBegun = ({ flows, tokens, system, screens }: DesignFiles) =>
+  [flows, tokens, system, ...Object.values(screens)].some(
+    text => text.trim() !== '',
+  )
+
 export async function readDesign(
   $: EngineInterface,
   home: string,

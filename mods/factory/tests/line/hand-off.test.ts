@@ -7,6 +7,7 @@ import {
   briefReady,
   designReady,
 } from '../fixtures/lines'
+import { BRIEF } from '../fixtures/design'
 import { atTable, station } from '../fixtures/person'
 
 const SCORES = {
@@ -151,12 +152,61 @@ describe('the station tool: ready', () => {
   })
 })
 
+describe('the station tool: what is left over', () => {
+  test('a mockup on no list is told, to be deleted', async ($, on) => {
+    const { line, files } = await atTable(on, atDesign())
+    files['/work/.factory/design/screens/old-app.html'] =
+      files['/work/.factory/design/screens/home.html']!
+
+    expect(await station($, { action: 'ready' })).toContain(
+      '1. screens/old-app.html is in neither brief.md nor flows.md; delete it, or give it a step.',
+    )
+    expect(line()).toEqual(atDesign())
+  })
+
+  test('the checks run once, however often the write is tried', async ($, on) => {
+    let missed = 0
+    const { reads, line } = await atTable(on, atBrief(), {
+      misses: key => key === 'line:/work' && missed++ < 3,
+    })
+
+    await station($, { action: 'ready' })
+    expect(line()).toEqual(briefReady())
+    expect(reads.filter(path => path.endsWith('/brief.md'))).toHaveLength(1)
+  })
+
+  test('a brief out of form at Design is the person’s to reopen', async ($, on) => {
+    const { files, kept } = await atTable(on, atDesign())
+    files['/work/.factory/brief.md'] = BRIEF.replace('## Feel', 'Feel')
+    kept.delete('approvals:/work')
+
+    // Its approval no longer holds, so the line waits at Brief.
+    expect(await station($, { action: 'ready' })).toMatch(/already ready/)
+  })
+
+  test('ready says how the person can look', async ($, on) => {
+    await atTable(on, atDesign())
+
+    expect(await station($, { action: 'ready' })).toMatch(
+      /shows the screen first.*phone layout/,
+    )
+  })
+})
+
 describe('the station tool: revise', () => {
   test('takes a ready station back to work', async ($, on) => {
     const { line } = await atTable(on, briefReady())
 
     expect(await station($, { action: 'revise' })).toMatch(/being worked on/)
     expect(line()).toEqual(atBrief())
+  })
+
+  test('at Design it asks for a new critique', async ($, on) => {
+    await atTable(on, designReady())
+
+    expect(await station($, { action: 'revise' })).toMatch(
+      /factory:design-critic.*"critique".*"ready"/s,
+    )
   })
 
   test('never one that is approved', async ($, on) => {
@@ -183,6 +233,7 @@ describe('the station tool: critique', () => {
     expect(critique()).toEqual({
       scores: SCORES,
       findings: [FINDING, { area: 'flow', text: 'Too long.' }],
+      systemVersion: 1,
     })
     expect(line()).toEqual(atDesign())
   })

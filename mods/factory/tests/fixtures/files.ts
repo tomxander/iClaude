@@ -157,10 +157,20 @@ function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
 }
 
 /** Answers the plugin's `$.fs` calls from memory. */
-export function filesIn(on: On, files: Files, disk?: Disk) {
+export function filesIn(
+  on: On,
+  files: Files,
+  disk?: Disk,
+  /** Gets the path of each file read as text. */
+  reads: string[] = [],
+) {
   const fs = memoryFs(files, disk)
 
-  on('fs.read', (_$, e) => fs.read(e.path, e))
+  on('fs.read', (_$, e) => {
+    if (e.as !== 'bytes') reads.push(e.path)
+
+    return fs.read(e.path, e)
+  })
   on('fs.write', (_$, e) => fs.write(e.path, e.text))
   on('fs.list', (_$, e) => fs.list(e.path))
   on('fs.exists', (_$, e) => fs.exists(e.path))

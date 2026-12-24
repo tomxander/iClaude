@@ -1,16 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Critique, Finding, Line, Place } from '../../types'
-import { designProblems } from '../checks/design-checks'
-import { parseBrief } from '../docs/brief'
-import { readBrief, readDesign, screenNames } from '../docs/files'
+import type { Critique, Finding, Place } from '../../types'
+import { numbered, stationProblems } from '../checks/station-checks'
+import { screenNames } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
+import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
-import { readLine } from './keep'
+import { isRecord, readLine } from './keep'
 import type { Kept } from './keep'
-import { TITLES, readyStation, reviseStation } from './moves'
-import type { Moved } from './moves'
+import { TITLES, isApprovable, readyStation, reviseStation } from './moves'
 import { placeOf } from './place'
+import { noteReady } from './readied'
 
 const AREAS: readonly Finding['area'][] = [
   'hierarchy',
@@ -76,83 +76,45 @@ const NO_LINE =
 const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>) =>
   kept.kind === 'none' ? NO_LINE : DAMAGED[kept.what]
 
-const numbered = (problems: string[]) =>
-  problems.map((problem, at) => `${at + 1}. ${problem}`).join('\n')
-
-/**
- * What only a drawn screen shows, once the files themselves are in order.
- * Task 6: where a browser is found, `contrastProblems` of every screen and
- * state, captured at both widths.
- */
-async function drawnProblems(
-  _$: EngineInterface,
-  _home: string,
-): Promise<string[]> {
-  return []
-}
-
-async function problemsAt(
-  $: EngineInterface,
-  home: string,
-  station: 'brief' | 'design',
-): Promise<string[]> {
-  if (station === 'brief') {
-    const text = await readBrief($, home)
-
-    return text.trim() === ''
-      ? [`${home}/.factory/brief.md is empty or missing.`]
-      : parseBrief(text).problems
-  }
-
-  const files = await readDesign($, home)
-  const problems = designProblems(files)
-
-  // The brief is frozen by now, so no one but the person can mend it.
-  if (parseBrief(files.brief).problems.length > 0) {
-    problems.push(
-      'brief.md is approved and frozen: for its problems, ask the person to run /factory back brief.',
-    )
-  }
-
-  return problems.length > 0 ? problems : drawnProblems($, home)
-}
-
 const STOP =
   "Stop here: don't go on to the next station. Tell the person in a few lines what there is to look at, and ask them to type /factory approve or say what to change."
 
 async function ready($: EngineInterface, place: Place): Promise<string> {
-  const moved = await moveLine($, place, withoutLine, async (line): Promise<Moved> => {
-    const { station } = line
-    const title = TITLES[station]
+  const kept = await readLine($, place)
 
-    if (station !== 'brief' && station !== 'design') {
-      return {
-        refused: `The line is at ${title}, which is not handed over with this tool. Go on building from the design, and tell the person when it can be tried.`,
-      }
-    }
+  if (kept.kind !== 'line') return withoutLine(kept)
 
-    if (line.status[station] === 'ready') {
-      return {
-        refused: `${title} is already ready and waits for the person. To change it, call this tool with "revise" first, then "ready" again.`,
-      }
-    }
+  const { station, status } = kept.line
+  const title = TITLES[station]
 
-    const problems = await problemsAt($, place.home, station)
+  if (!isApprovable(station)) {
+    return `The line is at ${title}, which is not handed over with this tool. Go on building from the design, and tell the person when it can be tried.`
+  }
 
-    return problems.length > 0
-      ? {
-          refused: `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(problems)}`,
-        }
-      : readyStation(line)
-  })
+  if (status[station] === 'ready') {
+    return `${title} is already ready and waits for the person. To change it, call this tool with "revise" first, then "ready" again.`
+  }
+
+  const problems = await stationProblems($, place.home, station)
+
+  if (problems.length > 0) {
+    return `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(problems)}`
+  }
+
+  const moved = await moveLine($, place, withoutLine, line =>
+    line.station === station
+      ? readyStation(line)
+      : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
+  )
 
   if ('refused' in moved) return moved.refused
 
-  const { station, systemVersion } = moved.line
+  await noteReady($).catch(() => undefined)
+
   const what =
     station === 'brief'
-      ? `Brief is ready, in ${place.home}/.factory/brief.md.`
-      : `Design is ready, version ${systemVersion}. Its screens open in a browser from ${place.home}/.factory/design/screens/.`
+      ? `Brief is ready, in ${place.home}/.factory/brief.md. You can show it here if they ask.`
+      : `Design is ready, version ${moved.line.systemVersion}. Its screens open in a browser from ${place.home}/.factory/design/screens/. Tell the person: ${HOW_TO_LOOK}`
 
   return `${what} ${STOP}`
 }
@@ -160,13 +122,13 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
 async function revise($: EngineInterface, place: Place): Promise<string> {
   const moved = await moveLine($, place, withoutLine, reviseStation)
 
-  return 'refused' in moved
-    ? moved.refused
-    : `${TITLES[moved.line.station]} is being worked on again. Make the change the person asked for, then call this tool with "ready".`
-}
+  if ('refused' in moved) return moved.refused
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+  const { station } = moved.line
+  const judge = station === 'design' ? ` ${JUDGE_AGAIN}` : ''
+
+  return `${TITLES[station]} is being worked on again. Make the change the person asked for.${judge} Then call this tool with "ready".`
+}
 
 const isArea = (value: unknown): value is Finding['area'] =>
   (AREAS as readonly unknown[]).includes(value)
@@ -175,7 +137,7 @@ const isArea = (value: unknown): value is Finding['area'] =>
 function critiqueFrom(
   value: unknown,
   screens: string[],
-): { critique: Critique } | { problems: string[] } {
+): { critique: Omit<Critique, 'systemVersion'> } | { problems: string[] } {
   if (!isRecord(value)) {
     return { problems: ['critique must be an object with scores and findings.'] }
   }
@@ -261,7 +223,7 @@ async function keepCritique(
 
   if (kept.kind !== 'line') return withoutLine(kept)
 
-  const { station }: Line = kept.line
+  const { station, status, systemVersion } = kept.line
 
   if (station !== 'design') {
     return `The line is at ${TITLES[station]}, and a critique is of the mockups, at Design.`
@@ -273,7 +235,14 @@ async function keepCritique(
     return `The critique was not kept. Fix all of these, then pass it again:\n${numbered(read.problems)}`
   }
 
-  await $.state.set({ plugin: 'factory', key: 'critique' }, read.critique)
+  await $.state.set(
+    { plugin: 'factory', key: 'critique' },
+    {
+      ...read.critique,
+      // One at work gets its number when it is ready.
+      systemVersion: status.design === 'ready' ? systemVersion : systemVersion + 1,
+    },
+  )
 
   const { length } = read.critique.findings
 

@@ -1,37 +1,50 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Place, Station, Strays } from '../../types'
-import { readBrief, readDesign } from '../docs/files'
-import { freshStrays, resetBaseline } from '../guard/watch'
-import { stationPrompt } from '../guide/text'
+import { numbered, stationProblems } from '../checks/station-checks'
+import { isBegun, readDesign } from '../docs/files'
+import { freshStrays, listOf, resetBaseline } from '../guard/watch'
+import { stationLine, stationPrompt } from '../guide/text'
 import {
   dropApprovals,
   endLine,
+  fingerprint,
   readLine,
   recordApproval,
   writeLine,
 } from './keep'
 import type { Damage, Kept } from './keep'
-import { TITLES, approveStation, backTo, startLine } from './moves'
+import {
+  TITLES,
+  approveStation,
+  asItWas,
+  backTo,
+  isApprovable,
+  startLine,
+  waysBack,
+} from './moves'
 import type { Moved } from './moves'
 import { placeOf } from './place'
+
+/** What was shown to the person who approves, where a pane shows it. */
+export type Seen = Pick<Line, 'station' | 'systemVersion'>
 
 /** What the person can do to the line, by a command or a button. */
 export type Action =
   | { do: 'start'; idea: string }
-  | { do: 'approve' | 'end' | 'accept' }
+  | { do: 'approve'; seen?: Seen }
+  | { do: 'end' | 'accept' }
   | { do: 'back'; to: string }
-
-type Approvable = 'brief' | 'design'
 
 /** Tries at a move that others keep getting ahead of. */
 const MOST_TRIES = 5
 
-/** The most files one answer names. */
-const MOST_NAMED = 20
+const EXAMPLE = '/factory a tip calculator for groups of friends'
 
-const NO_LINE =
-  'There is no factory line in this project. Start one with your app idea, like this: /factory a tip calculator for groups of friends'
+const NO_LINE = `There is no factory line in this project. Start one with your app idea, like this: ${EXAMPLE}`
+
+const NOT_STARTED =
+  'Claude did not start by itself. Type: go on with the factory line'
 
 const FAILED =
   'The factory could not do that: its files or records could not be read or written. See where the line is with /factory status, then try again.'
@@ -49,40 +62,28 @@ const DAMAGED: Record<Damage, string> = {
     "The factory can't read its own records just now, so app code stays blocked. Try again in a moment.",
   approved: `The approved files under .factory/ can't be read, so app code stays blocked. Make sure they open, then try again. Or ${ENDS_IT}`,
   place:
-    "The factory can't tell which project this folder belongs to, so app code stays blocked. Ask Claude to leave the worktree it is in, then try again.",
+    "The factory can't tell which project this folder belongs to, so app code stays blocked. Ask Claude to go back to the project's main folder, then try again.",
 }
 
 /** What the person is told where there is no line that can be read. */
 export const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>): string =>
   kept.kind === 'none' ? NO_LINE : DAMAGED[kept.what]
 
-export const isApprovable = (station: Station): station is Approvable =>
-  station === 'brief' || station === 'design'
-
-/** `a`, `a and b`, or `a, b and c`. */
-const listed = (names: string[]) =>
-  names.length < 2
-    ? names.join('')
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-
-const filesListed = (paths: string[]) =>
-  listed(
-    paths.length > MOST_NAMED
-      ? [...paths.slice(0, MOST_NAMED), `${paths.length - MOST_NAMED} more`]
-      : paths,
-  )
+/** Why the person may not approve yet, whether Claude is busy or waits. */
+export const unfinished = (station: Station): string =>
+  `The ${station} is not finished yet. If Claude has asked you something, answer it. If it has stopped, /factory back ${station} sets it going again.`
 
 /** The strays as the person is told of them, or `''` where there are none. */
 export function straysTold({ paths, isWatchOff }: Strays): string {
   if (isWatchOff) {
     return paths.length === 0
       ? TOO_MANY
-      : `${TOO_MANY} These had changed before that: ${filesListed(paths)}.`
+      : `${TOO_MANY} These had changed before that: ${listOf(paths)}.`
   }
 
   return paths.length === 0
     ? ''
-    : `These files outside .factory/ changed before the design was approved: ${filesListed(paths)}. Have Claude undo them, or keep them with /factory accept.`
+    : `These files outside .factory/ changed before the design was approved: ${listOf(paths)}. Have Claude undo them, or keep them with /factory accept.`
 }
 
 /**
@@ -117,19 +118,65 @@ async function forgetCritique($: EngineInterface): Promise<void> {
 }
 
 /**
- * Has Claude start on the station. It is not waited for. In the Claude app a
- * prompt sent while a command is answered is refused, so it is sent after.
+ * Has Claude go on at the station. It gets the instructions as a note the
+ * person does not see typed, and the person sees one short prompt; where the
+ * note is not taken, the prompt carries it all. The prompt is not waited for:
+ * in the Claude app one sent while a command is answered is refused, so it is
+ * sent again after.
  */
-function setGoing($: EngineInterface, line: Line, home: string, act: string) {
-  const text = stationPrompt(line, home)
+async function setGoing(
+  $: EngineInterface,
+  line: Line,
+  home: string,
+  act: string,
+): Promise<void> {
+  const isThere =
+    line.station === 'design' &&
+    (await readDesign($, home).then(isBegun, () => false))
+  const note = stationPrompt(line, home, isThere)
+  const isNoted = await $.session
+    .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
+    .then(
+      ({ deny }) => deny === undefined,
+      () => false,
+    )
+  const text = isNoted ? stationLine(line) : note
+  const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
   void $.prompt
     .submit({ text, consent: `The person's own /factory ${act}` })
-    .catch(() =>
-      $.clock.after(1, () => {
-        void $.prompt.submit({ text }).catch(() => undefined)
-      }),
+    .then(isSent)
+    .catch(
+      () =>
+        new Promise<boolean>(resolve => {
+          $.clock.after(1, () => {
+            void $.prompt
+              .submit({ text })
+              .then(isSent)
+              .catch(() => false)
+              .then(resolve)
+          })
+        }),
     )
+    .then(async isGoing => {
+      if (isGoing) return
+
+      const content = [{ type: 'text' as const, text: NOT_STARTED }]
+
+      await $.session.append({ message: { type: 'system', content } })
+    })
+    .catch(() => undefined)
+}
+
+/** What to type, where the person's idea begins as a command does. */
+function commandMeant(line: Line, idea: string): string | undefined {
+  const word = /^(approve|accept|status|end|back)\s/i.exec(idea)?.[1]
+
+  if (word === undefined) return undefined
+
+  return word.toLowerCase() === 'back'
+    ? `To go back, type ${waysBack(line)}.`
+    : `If you meant the command, type /factory ${word.toLowerCase()} on its own.`
 }
 
 async function start(
@@ -148,13 +195,17 @@ async function start(
 
     if (kept.kind === 'damaged') return DAMAGED[kept.what]
     if (kept.kind === 'line') {
+      const meant = commandMeant(kept.line, idea)
+
+      if (meant !== undefined) return meant
+
       return `This project already has a factory line, "${kept.line.name}", at ${TITLES[kept.line.station]}. A project has one line at a time: see it with /factory status, or end it with /factory end before starting another.`
     }
 
     if (await writeLine($, place.home, line, kept.version)) {
       await resetBaseline($, place).catch(() => undefined)
       await forgetCritique($).catch(() => undefined)
-      setGoing($, line, place.home, 'start')
+      await setGoing($, line, place.home, 'start')
 
       return `The factory line "${line.name}" has started, at Brief. Claude may ask you a few questions, then writes .factory/brief.md for you to approve. App code waits until you have approved the brief and then the design.`
     }
@@ -163,95 +214,87 @@ async function start(
   return FAILED
 }
 
-const isBlank = (text: string) => text.trim() === ''
+/** Whether the line is no longer what the person was shown. */
+export const isUnseen = (line: Line, seen: Seen | undefined): boolean =>
+  seen !== undefined &&
+  (line.station !== seen.station || line.systemVersion !== seen.systemVersion)
 
-/** The parts of what is to be approved that are empty or not there. */
-async function missingFrom(
+const movedOn = ({ station }: Line) =>
+  `The line moved meanwhile and is at ${TITLES[station]}. Look at it as it is now, then approve it.`
+
+async function approve(
   $: EngineInterface,
-  home: string,
-  station: Approvable,
-): Promise<string[]> {
-  if (station === 'brief') {
-    return isBlank(await readBrief($, home)) ? ['.factory/brief.md'] : []
+  place: Place,
+  seen: Seen | undefined,
+): Promise<string> {
+  const { home } = place
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return withoutLine(kept)
+
+  const { line: before, lapse } = kept
+  const { station } = before
+  const title = TITLES[station]
+
+  if (isUnseen(before, seen)) return movedOn(before)
+  if (!isApprovable(station)) {
+    return `The line is at ${title}, where there is nothing to approve.`
+  }
+  if (before.status[station] !== 'ready') return unfinished(station)
+
+  // Taken first: files changed from here on are not what is approved.
+  const print = await fingerprint($, home, station)
+  const problems = await stationProblems($, home, station)
+
+  if (problems.length > 0) {
+    return `${title} can’t be approved yet. Ask Claude to fix this:\n${numbered(problems)}`
   }
 
-  const { flows, system, tokens, screens } = await readDesign($, home)
-  const mockups = Object.entries(screens)
-  const parts: [string, boolean][] = [
-    ['design/flows.md', isBlank(flows)],
-    ['design/system.md', isBlank(system)],
-    ['design/tokens.css', isBlank(tokens)],
-    ['design/screens/', mockups.length === 0],
-    ...mockups.map(([name, html]): [string, boolean] => [
-      `design/screens/${name}.html`,
-      isBlank(html),
-    ]),
-  ]
+  const strays = await freshStrays($, place)
 
-  return parts.filter(([, isMissing]) => isMissing).map(([part]) => part)
-}
+  if (!strays.isWatchOff && strays.paths.length > 0) return straysTold(strays)
 
-async function approve($: EngineInterface, place: Place): Promise<string> {
-  const { home } = place
-  let asked: Station | undefined
-  let unchecked = ''
+  const isThere =
+    station === 'brief' && isBegun(await readDesign($, home))
+  // Approved on another machine, brief and design alike: nothing to redo.
+  const isDone =
+    isThere &&
+    lapse === 'unrecorded' &&
+    (await stationProblems($, home, 'design')).length === 0
   const moved = await moveLine($, place, withoutLine, async line => {
-    const { station } = line
-    const title = TITLES[station]
-
-    if (!isApprovable(station)) {
-      return {
-        refused: `The line is at ${title}, where there is nothing to approve.`,
-      }
+    if (isUnseen(line, before) || line.status[station] !== 'ready') {
+      return { refused: movedOn(line) }
     }
-
-    // What the person said yes to is the station they saw.
-    if (asked !== undefined && asked !== station) {
-      return {
-        refused: `The line moved to ${title} meanwhile. Look at it, then approve it.`,
-      }
-    }
-
-    asked = station
 
     const next = approveStation(line)
 
-    if ('refused' in next) {
-      return {
-        refused: `${next.refused} Claude is still working on it, and says when it is.`,
-      }
-    }
-
-    const missing = await missingFrom($, home, station)
-
-    if (missing.length > 0) {
-      return {
-        refused: `${title} can't be approved: ${listed(missing)} ${missing.length > 1 ? 'are' : 'is'} empty or missing. Ask Claude to finish it.`,
-      }
-    }
-
-    const strays = await freshStrays($, place)
-
-    if (strays.isWatchOff) unchecked = ` ${straysTold(strays)}`
-    else if (strays.paths.length > 0) return { refused: straysTold(strays) }
+    if ('refused' in next) return next
 
     // A design is approved for the brief it was made from.
     if (station === 'brief') await dropApprovals($, home, 'design')
     // First, for the line never to claim an approval that is not on record.
-    await recordApproval($, home, station)
+    await recordApproval($, home, station, print)
 
-    return next
+    return isDone ? { line: asItWas(next.line) } : next
   })
 
   if ('refused' in moved) return moved.refused
 
-  const { line } = moved
+  const unchecked = strays.isWatchOff ? ` ${straysTold(strays)}` : ''
 
-  setGoing($, line, home, 'approve')
+  if (isDone) {
+    return `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${unchecked}`
+  }
 
-  return line.station === 'design'
-    ? `Brief is approved. The line is at Design: Claude makes the flows, the design system and a mockup of every screen, then asks you to look.${unchecked}`
-    : `Design is approved. The line is at Build: app code can be written now, and the design files are frozen. To change them, run /factory back design.${unchecked}`
+  await setGoing($, moved.line, home, 'approve')
+
+  if (station === 'design') {
+    return `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${unchecked}`
+  }
+
+  return isThere
+    ? `Brief is approved. The line is at Design: Claude asks what should change in the design you have.${unchecked}`
+    : `Brief is approved. The line is at Design: Claude makes the flows, the design system and a mockup of every screen, then asks you to look.${unchecked}`
 }
 
 async function back(
@@ -259,13 +302,21 @@ async function back(
   place: Place,
   to: string,
 ): Promise<string> {
+  const kept = await readLine($, place)
+
+  // Nothing moves, so nothing is dropped: Claude only takes it up again.
+  if (
+    kept.kind === 'line' &&
+    kept.line.station === to &&
+    kept.line.status[to] === 'working'
+  ) {
+    await setGoing($, kept.line, place.home, `back ${to}`)
+
+    return `${TITLES[to]} goes on from where it was, with its files as they are.`
+  }
+
   const moved = await moveLine($, place, withoutLine, async line => {
-    if (to === '') {
-      return {
-        refused:
-          'Say which station to go back to: /factory back brief or /factory back design.',
-      }
-    }
+    if (to === '') return { refused: `Say where to: ${waysBack(line)}.` }
 
     const next = backTo(line, to)
 
@@ -284,11 +335,12 @@ async function back(
   if (isApprovable(line.station)) {
     await resetBaseline($, place).catch(() => undefined)
   }
+  if (line.station === 'brief') await forgetCritique($).catch(() => undefined)
 
-  setGoing($, line, place.home, `back ${line.station}`)
+  await setGoing($, line, place.home, `back ${line.station}`)
 
   return isApprovable(line.station)
-    ? `The line is back at ${title}, with its files as they were. App code waits until you approve ${line.station === 'brief' ? 'the brief and then the design' : 'the design'} again.`
+    ? `The line is back at ${title}, with its files as they were. App code waits until you approve ${line.station === 'brief' ? 'the brief and then the design' : 'the design'}.`
     : `The line is back at ${title}.`
 }
 
@@ -304,13 +356,25 @@ async function accept($: EngineInterface, place: Place): Promise<string> {
 
   if (paths.length === 0) {
     return isWatchOff
-      ? TOO_MANY
+      ? 'There is nothing to accept: the project has too many files to check. You can approve without it.'
       : 'No files outside .factory/ have changed, so there is nothing to accept.'
   }
 
   await resetBaseline($, place)
 
-  return `Accepted: ${filesListed(paths)}. They no longer hold an approval back.`
+  return `Accepted: ${listOf(paths)}. They no longer hold an approval back.`
+}
+
+/** What a single word that is no command is answered with. */
+export async function unknownWord(
+  $: EngineInterface,
+  word: string,
+): Promise<string> {
+  const kept = await readLine($, await placeOf($))
+
+  return kept.kind === 'none'
+    ? `To start, describe the app in a few words, like this: ${EXAMPLE}`
+    : `There is no /factory ${word}. Type /factory approve, back <station>, accept, status or end.`
 }
 
 async function end($: EngineInterface, place: Place): Promise<string> {
@@ -348,7 +412,7 @@ export async function act(
       case 'start':
         return await start($, place, action.idea)
       case 'approve':
-        return await approve($, place)
+        return await approve($, place, action.seen)
       case 'back':
         return await back($, place, action.to)
       case 'accept':

@@ -21,6 +21,10 @@ export async function atTable(
   world: World & {
     /** Whether a prompt sent now is refused, as while a command is answered. */
     isHeld?: () => boolean
+    /** Whether a row the factory adds to the conversation is refused. */
+    refusesNotes?: boolean
+    /** Whether another hook drops the factory's prompts. */
+    drops?: boolean
   } = {},
 ) {
   const good = line
@@ -35,15 +39,32 @@ export async function atTable(
   })
   const prompts: string[] = []
   const clock = mock.clock(on)
-  let critique: Critique | null | undefined
+  const shown = new Map<string, unknown>()
 
   on('state.set', (_$, e, next) => {
-    if (e.key === 'critique') critique = e.value as Critique | null
+    shown.set(e.key, e.value)
     return next(e)
   })
 
+  if (world.refusesNotes) {
+    on('session.append', { door: 'note' }, (_$, e, next) =>
+      e.message.type === 'user' ? { deny: 'no' } : next(e),
+    )
+  }
+  const { appended } = mock.session(on)
+  const textsOf = (type: string) => () =>
+    appended()
+      .filter(({ message }) => message.type === type)
+      .map(({ message }) =>
+        message.content
+          .map(block => (block.type === 'text' ? block.text : ''))
+          .join(''),
+      )
+
   on('prompt.submit', (_$, e) => {
     if (world.isHeld?.()) throw new Error('it would wait on the turn')
+
+    if (world.drops) return { drop: 'not now' }
 
     prompts.push(e.text)
     return { text: e.text, context: e.context }
@@ -54,7 +75,13 @@ export async function atTable(
     prompts,
     clock,
     /** The critique the panes would show; undefined where none was set. */
-    critique: () => critique,
+    critique: () => shown.get('critique') as Critique | null | undefined,
+    /** The line the panes would show; undefined where none was set. */
+    shownLine: () => shown.get('line') as Line | null | undefined,
+    /** What the factory told Claude where the person does not see it typed. */
+    told: textsOf('user'),
+    /** What it showed the person outside an answer. */
+    notices: textsOf('system'),
     /** The line as the factory keeps it. */
     line: () => {
       const text = project.kept.get('line:/work')

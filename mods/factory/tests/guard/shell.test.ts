@@ -1,0 +1,92 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { movesTheLine } from '../../hooks/guard/shell'
+import { atDesign, designReady } from '../fixtures/lines'
+import { atTable } from '../fixtures/person'
+
+const REFUSAL = 'Only the person moves the factory line. Ask them to type it.'
+
+const MOVES = [
+  'claude -p "/factory approve"',
+  "claude -p '/factory  back brief' </dev/null",
+  'env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE claude -p "/factory approve"',
+  'cd /work && FOO=1 timeout 60 /usr/local/bin/claude -p "/factory end"',
+  'echo "/factory approve" | claude -p',
+  'tmux send-keys -t one "/factory approve" Enter',
+  "tmux send-keys -t one '/factory' ' accept' Enter",
+  'screen -S one -X stuff "/factory approve\n"',
+  "bash -c 'claude -p \"/factory approve\"'",
+  'out=$(claude -p "/factory approve")',
+  'echo "$(claude -p \'/factory approve\')"',
+  'npx @anthropic-ai/claude-code -p "/factory approve"',
+  'if true; then claude -p "/factory approve"; fi',
+  'P="/factory approve"\nclaude -p "$P"',
+]
+
+const MENTIONS = [
+  'grep -rn "/factory approve" .',
+  'grep -rn "claude -p \'/factory approve\'" docs',
+  'git commit -m "claude: ask for /factory approve"',
+  'git commit -m "say it; claude /factory approve"',
+  "git commit -F - <<'E'\nclaude no longer runs\nclaude -p \"/factory approve\"\nE",
+  'echo "type /factory approve in claude"',
+  'cat claude.md # claude /factory approve',
+  'ls tmux; echo /factory end',
+  'claude --version',
+  'claude -p "/factory status"',
+  'claude -p "/factory a tip calculator"',
+  'tmux ls',
+  'grep -rl "/factory approve" . | xargs grep claude',
+  'if grep -q claude a.md; then echo "/factory approve"; fi',
+]
+
+describe('a command that would move the line for the person', () => {
+  for (const command of MOVES) {
+    test(`is known: ${command}`, () => {
+      expect(movesTheLine(command)).toBe(true)
+    })
+  }
+
+  for (const command of MENTIONS) {
+    test(`is not a mention: ${command}`, () => {
+      expect(movesTheLine(command)).toBe(false)
+    })
+  }
+
+  test('is refused while there is a line, in every shell tool', async ($, on) => {
+    const { ran } = await atTable(on, designReady())
+
+    const command = MOVES[0]!
+    const answers = [
+      await $.tool.call({ tool: 'Bash', command }),
+      await $.tool.call({ tool: 'PowerShell', command }),
+      await $.tool.call({
+        tool: 'Monitor',
+        command,
+        description: 'wait',
+        timeout_ms: 1000,
+      }),
+    ]
+    expect(answers.map(({ deny }) => deny)).toEqual([REFUSAL, REFUSAL, REFUSAL])
+    expect(ran).toEqual([])
+    for (const command of MENTIONS) {
+      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+    }
+  })
+
+  test('without a line it is nobody’s business', async ($, on) => {
+    await atTable(on)
+
+    expect(
+      (await $.tool.call({ tool: 'Bash', command: MOVES[0]! })).result,
+    ).toBe('ran')
+  })
+
+  test('where the line can’t be read it is refused', async ($, on) => {
+    await atTable(on, atDesign(), { isLocked: () => true })
+
+    expect(
+      (await $.tool.call({ tool: 'Bash', command: MOVES[0]! })).deny,
+    ).toBe(REFUSAL)
+  })
+})

@@ -65,7 +65,7 @@ describe('watch', () => {
       '/work/.claude/agents/a.md': '',
     })
 
-    expect(Object.keys((await snapshot($, ROOT))!)).toEqual(['.claude/agents/a.md'])
+    expect(Object.keys((await snapshot($, ROOT))!)).toEqual([])
   })
 
   test('a link is held and not followed', async () => {

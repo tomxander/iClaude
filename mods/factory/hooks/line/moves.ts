@@ -2,13 +2,22 @@ import type { Line, Station, Status } from '../../types'
 
 export type Moved = { line: Line } | { refused: string }
 
-const STATIONS: readonly Station[] = [
+export const STATIONS: readonly Station[] = [
   'brief',
   'design',
   'build',
   'review',
   'ship',
 ]
+
+/** The stations the person approves, in the order the line reaches them. */
+export const APPROVABLE = ['brief', 'design'] as const
+
+export type Approvable = (typeof APPROVABLE)[number]
+
+/** Whether the line is where the person approves and app code waits. */
+export const isApprovable = (station: Station): station is Approvable =>
+  APPROVABLE.some(each => each === station)
 
 /** Each station as the person reads it. */
 export const TITLES: Record<Station, string> = {
@@ -101,10 +110,25 @@ export function approveStation(line: Line): Moved {
   }
 }
 
+/**
+ * Has a design that is there already wait for the person at the version it
+ * has: one approved elsewhere needs no work here.
+ */
+export const asItWas = (line: Line): Line => ({
+  ...withStatus(line, 'design', 'ready'),
+  systemVersion: Math.max(line.systemVersion, 1),
+})
+
+/** The ways back there are, as the person types them. */
+export const waysBack = ({ station }: Line): string =>
+  STATIONS.slice(0, STATIONS.indexOf(station) + 1)
+    .map(each => `/factory back ${each}`)
+    .join(' or ')
+
 export function backTo(line: Line, station: string): Moved {
   if (!isStation(station)) {
     return {
-      refused: `There is no station "${station}". Stations: ${STATIONS.join(', ')}.`,
+      refused: `There is no station "${station}". Type ${waysBack(line)}.`,
     }
   }
 

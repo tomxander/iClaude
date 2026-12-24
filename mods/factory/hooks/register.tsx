@@ -2,12 +2,14 @@ import type { On } from 'claude-code'
 
 import { moveWithLine } from './guard/move'
 import { refusedWrite } from './guard/paths'
+import { refusedCommand } from './guard/shell'
 import { prepare, watchCommand, watchTurn } from './guard/watch'
 import { TOOL_DESCRIPTION, standingText } from './guide/text'
 import { runFactory } from './line/command'
 import { TOOL_INPUT, handOff } from './line/hand-off'
 import { readLine } from './line/keep'
 import { placeOf } from './line/place'
+import { noteTurnEnd } from './line/readied'
 
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
@@ -25,10 +27,19 @@ export function register(on: On) {
     return refusal === undefined ? next(e) : { deny: refusal }
   }).catch((_$, e, next) => (next.called ? next(e) : { deny: UNCHECKED }))
 
-  // These look at what a command did and refuse nothing, so one that fails
-  // lets it run.
-  on('tool.call', { tool: ['Bash', 'PowerShell', 'Monitor'] }, ($, e, next) =>
-    watchCommand($, () => next(e), () => next.signal.aborted),
+  // One refusal, of a command that would move the line, which fails closed by
+  // itself. Past it this only looks at what a command did, so where the watch
+  // fails the command runs.
+  on(
+    'tool.call',
+    { tool: ['Bash', 'PowerShell', 'Monitor'] },
+    async ($, e, next) => {
+      const refusal = await refusedCommand($, String(e.command))
+
+      return refusal === undefined
+        ? watchCommand($, () => next(e), () => next.signal.aborted)
+        : { deny: refusal }
+    },
   ).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'EnterWorktree' }, ($, e, next) =>
@@ -43,6 +54,8 @@ export function register(on: On) {
       name: 'factory',
       description: 'Take an app idea through brief and design before any code',
       argumentHint: '<idea> | approve | back <station> | accept | status | end',
+      // One that waited for the turn would approve what came of it unseen.
+      immediate: true,
     })
     await $.tool.register({
       name: 'station',
@@ -87,6 +100,8 @@ export function register(on: On) {
     const done = await next(e)
 
     await watchTurn($).catch(() => undefined)
+    // Last: a command that waited for the turn is run after this.
+    if (e.agentId === undefined) await noteTurnEnd($).catch(() => undefined)
 
     return done
   })

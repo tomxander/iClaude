@@ -44,6 +44,8 @@ export type Finding = {
 export type Critique = {
   scores: Record<Finding['area'], number> // 1..5
   findings: Finding[]
+  // the version judged: the one the design has, or gets once it is ready
+  systemVersion: number
 }
 export type Paint =
   | {
@@ -96,6 +98,8 @@ declare module 'claude-code' {
       width: 390 | 1440
       state: StateName
       critique: Critique | null
+      // When a station last became ready, or when the turn it did so in ended.
+      readied: { at: number; isTurnOver: boolean }
       strays: Strays
       // The project of the session while its root is `at`, whatever git says;
       // `isLeaving` while Claude moves it to a worktree.

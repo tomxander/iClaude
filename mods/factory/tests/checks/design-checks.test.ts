@@ -230,4 +230,37 @@ describe('the gate on "design ready"', () => {
     )
     expect(rawValues('<p title="set style=gap:3px">')).toEqual([])
   })
+
+  test('a mockup that neither the brief nor a flow names', () => {
+    const screens = { ...SCREENS, 'old-app': '<p style="gap:3px">' }
+
+    expect(problems({ screens })).toEqual([
+      'screens/old-app.html is in neither brief.md nor flows.md; delete it, or give it a step.',
+    ])
+    expect(
+      problems({
+        screens: { ...SCREENS, cart: mockup(['default']) },
+        flows: `${FLOWS}3. [cart] Pay`,
+      }),
+    ).toEqual([])
+    // A list that can't be read whole may be the one that names it.
+    expect(problems({ screens, flows: `${FLOWS}3. cart: Pay` })).not.toContain(
+      'screens/old-app.html is in neither brief.md nor flows.md; delete it, or give it a step.',
+    )
+  })
+
+  test('a token that is declared nowhere', () => {
+    const home = `${mockup(['default'])}${styled(
+      ':root{--gap:var(--space-1)} /* var(--color-old) */ .a--b:hover{gap:var(--gap);color:var( --color-acent, var(--color-ink))}',
+    )}<p style="margin:var(--b)"><svg fill="var(--color-acent)"></svg>`
+
+    expect(
+      designProblems({ ...FILES, screens: { ...SCREENS, home } }).filter(
+        problem => problem.includes('var('),
+      ),
+    ).toEqual([
+      'screens/home.html uses var(--color-acent), which tokens.css does not declare.',
+      'screens/home.html uses var(--b), which tokens.css does not declare.',
+    ])
+  })
 })

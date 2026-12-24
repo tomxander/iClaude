@@ -130,9 +130,26 @@ const statesIn = (markup: string) =>
     ].map(found => found[1]!),
   )
 
+/** The variables a mockup reads that neither it nor `declared` declares. */
+function undeclaredIn(markup: string, declared: Set<string>) {
+  const css = markup.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ')
+  const own = new Set(
+    [...css.matchAll(/(?<![\w-])(--[\w-]+)\s*[:{]/g)].map(found => found[1]!),
+  )
+  const read = [...css.matchAll(/\bvar\(\s*(--[^\s,)]+)/gi)].map(
+    found => found[1]!,
+  )
+
+  return read.filter(name => !declared.has(name) && !own.has(name))
+}
+
 type Mockup = { markup: string; states: Set<string> }
 
-function screenProblems(name: string, { markup, states }: Mockup) {
+function screenProblems(
+  name: string,
+  { markup, states }: Mockup,
+  declared: Set<string>,
+) {
   const file = `screens/${name}.html`
   const problems: string[] = []
 
@@ -164,6 +181,15 @@ function screenProblems(name: string, { markup, states }: Mockup) {
     problems.push(
       `${file} writes out "${literal}"; use a token from tokens.css with var() instead.`,
     )
+  }
+
+  // With no tokens at all, that is the thing to mend.
+  if (declared.size > 0) {
+    for (const variable of undeclaredIn(markup, declared)) {
+      problems.push(
+        `${file} uses var(${variable}), which tokens.css does not declare.`,
+      )
+    }
   }
 
   return problems
@@ -216,7 +242,9 @@ export function designProblems(files: {
     }
   }
 
-  for (const { screen, state } of flows.flows.flatMap(flow => flow.steps)) {
+  const steps = flows.flows.flatMap(flow => flow.steps)
+
+  for (const { screen, state } of steps) {
     const mockup = mockups.get(screen)
 
     if (mockup === undefined) {
@@ -233,8 +261,19 @@ export function designProblems(files: {
     }
   }
 
+  const declared = new Set(tokens.tokens.map(token => token.name))
+  const named = new Set([...listed, ...steps.map(step => step.screen)])
+  // In a list that is out of form, a name may stand unread.
+  const isListWhole = brief.problems.length + flows.problems.length === 0
+
   for (const [name, mockup] of mockups) {
-    problems.push(...screenProblems(name, mockup))
+    if (isListWhole && SCREEN_NAME.test(name) && !named.has(name)) {
+      problems.push(
+        `screens/${name}.html is in neither brief.md nor flows.md; delete it, or give it a step.`,
+      )
+    } else {
+      problems.push(...screenProblems(name, mockup, declared))
+    }
   }
 
   return [...new Set(problems)]
