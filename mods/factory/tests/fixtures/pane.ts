@@ -1,6 +1,8 @@
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface } from 'claude-code'
 
+import { pressDone } from './still'
+
 export type Seat = {
   bodyColumns?: number
   bodyRows?: number
@@ -8,7 +10,7 @@ export type Seat = {
 }
 
 /** One of the factory's panes as a surface draws it. */
-export const mountedAs = (
+export const bare = (
   requestId: string,
   $: Engine,
   surface: RenderSurface = 'terminal',
@@ -28,6 +30,31 @@ export const mountedAs = (
       view: {},
     },
   })
+
+type Bare = Awaited<ReturnType<typeof bare>>
+
+/** The same, whose presses and fields are waited for until they are through. */
+export async function mountedAs(...of: Parameters<typeof bare>) {
+  const ui = await bare(...of)
+  const { press } = ui
+  const { input } = ui as Bare & { input: Bare['press'] }
+
+  return {
+    ...ui,
+    press: async (target: Parameters<typeof press>[0]) => {
+      const pressed = await press.call(ui, target)
+      await pressDone()
+
+      return pressed
+    },
+    input: async (target: Parameters<typeof input>[0]) => {
+      const sent = await input.call(ui, target)
+      await pressDone()
+
+      return sent
+    },
+  }
+}
 
 export const startTurn = ($: Engine) => $.turn.start({ text: 'go', turnId: 't1' })
 

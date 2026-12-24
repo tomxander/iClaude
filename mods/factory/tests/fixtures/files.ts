@@ -1,5 +1,7 @@
 import type { EngineInterface, FsEntry, FsStat, On } from 'claude-code'
 
+import { stir } from './still'
+
 type Answer<T> = { value: T } | { deny: string }
 
 export type Files = Record<string, string | Uint8Array>
@@ -193,17 +195,34 @@ export function filesIn(
   const fs = memoryFs(files, disk)
 
   on('fs.read', (_$, e) => {
+    stir()
     if (e.as !== 'bytes') reads.push(e.path)
 
     return fs.read(e.path, e)
   })
-  on('fs.write', (_$, e) => fs.write(e.path, e.text))
-  on('fs.list', (_$, e) => fs.list(e.path))
+  on('fs.write', (_$, e) => {
+    stir()
+
+    return fs.write(e.path, e.text)
+  })
+  on('fs.list', (_$, e) => {
+    stir()
+
+    return fs.list(e.path)
+  })
   on('fs.exists', (_$, e) => fs.exists(e.path))
-  on('fs.stat', (_$, e) => fs.stat(e.path))
+  on('fs.stat', (_$, e) => {
+    stir()
+
+    return fs.stat(e.path)
+  })
   on('fs.remove', (_$, e) => fs.remove(e.path))
   on('fs.copy', (_$, e) => fs.copy(e.from, e.to))
-  on('fs.rename', (_$, e) => fs.rename(e.from, e.to))
+  on('fs.rename', (_$, e) => {
+    stir()
+
+    return fs.rename(e.from, e.to)
+  })
 }
 
 const call =

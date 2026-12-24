@@ -45,8 +45,10 @@ async function asked($: Engine, on: On, line: Line, world: World = {}) {
   const table = await atStudio(on, line, { ...world, drops })
   const ui = await mounted($)
   await startTurn($)
-  void ask(ui, 'bigger buttons')
+  const asking = ask(ui, 'bigger buttons')
   await settled(table)
+  // A press that outlives its test finds the mod gone.
+  await asking
 
   return { table, ui, ...prompt }
 }
@@ -271,8 +273,9 @@ describe('one dropped at a design that needed approval again', () => {
     expect(await read(ui)).toContain(AGAIN)
     const before = table.kept.get('line:/work')
     await startTurn($)
-    void ask(ui, 'bigger buttons')
+    const asking = ask(ui, 'bigger buttons')
     await settled(table)
+    await asking
     expect(table.line()?.status.design).toBe('working')
 
     return { table, ui, isDropped, before }

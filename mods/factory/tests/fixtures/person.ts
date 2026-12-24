@@ -10,6 +10,7 @@ import type { Files } from './files'
 import { projectAt } from './lines'
 import { session } from './session'
 import type { World } from './session'
+import { afresh, stir, stirPress } from './still'
 
 export const LINE_FILE = '/work/.factory/line.json'
 
@@ -45,12 +46,17 @@ export async function atTable(
   const clock = mock.clock(on)
   const shown = new Map<string, unknown>()
 
+  afresh()
+
   on('state.set', (_$, e, next) => {
     if (world.refusesState?.(e.key)) {
       return { deny: 'it was made while ui.render is being dispatched' }
     }
 
     shown.set(e.key, e.value)
+    stir()
+    if (e.key === 'pressed') stirPress(e.value)
+
     return next(e)
   })
 

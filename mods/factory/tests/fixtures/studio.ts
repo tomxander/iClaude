@@ -9,9 +9,7 @@ import { designReady } from './lines'
 import { endTurn, mountedAs, startTurn } from './pane'
 import type { Mounted, Seat } from './pane'
 import { atTable } from './person'
-
-/** There where tests run, and in no types of theirs. */
-declare const setTimeout: (run: () => void, ms: number) => unknown
+import { aWhile, still } from './still'
 
 export const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
@@ -126,7 +124,7 @@ export async function drawn({
   for (let tries = 0; tries < 200 && still < 8; tries++) {
     await clock.advance(1)
     await clock.settle()
-    await new Promise<void>(resolve => setTimeout(resolve, 4))
+    await aWhile(4)
     const now = `${shots.length} ${runs.now}`
     still = now === before ? still + 1 : 0
     before = now
@@ -178,9 +176,8 @@ export function waits() {
   }
 }
 
-export const settled = async ({ clock }: Pick<Table, 'clock'>) => {
-  for (let i = 0; i < 10; i++) await clock.settle()
-}
+/** Waits until the mod does nothing more, in real time too. */
+export const settled = ({ clock }: Pick<Table, 'clock'>) => still(clock)
 
 /** Types into any field of the studio and sends it. */
 export const enter = (ui: Mounted, key: string, text: string) =>
