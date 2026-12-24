@@ -11,7 +11,7 @@ import {
   noteBegun,
   noteMissed,
 } from './going'
-import { fingerprint, readLine } from './keep'
+import { fingerprint, readLine, writeLine } from './keep'
 import { reviseStation } from './moves'
 import { placeOf } from './place'
 
@@ -222,20 +222,24 @@ export async function beginTurn(
 }
 
 /**
- * Has the design wait for the person as before a wish that never began: at the
- * version it had, if it is what it was and nobody wrote the line since.
+ * Has the line stand as before a wish that never began, an approval that lapsed
+ * included, if the design is what it was and nobody wrote the line since.
  */
 async function giveBack($: EngineInterface, { was }: Wish): Promise<void> {
   if (!was) return
 
   const place = await placeOf($)
   const isSame = (await fingerprint($, place.home, 'design')) === was.print
+  const kept = await readLine($, place)
 
-  await moveLine($, place, withoutLine, (line, { version }) =>
-    isSame && version === was.version && line.status.design === 'working'
-      ? { line: { ...line, status: { ...line.status, design: 'ready' } } }
-      : { refused: '' },
-  )
+  if (!isSame || kept.kind !== 'line' || kept.version !== was.version) return
+
+  const { line } = kept
+
+  await writeLine($, place.home, was.line, was.version, {
+    ...line,
+    status: { ...line.status, design: 'ready' },
+  })
 }
 
 /** Notes that Claude was never set going with it, and undoes what waited so. */

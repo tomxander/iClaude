@@ -378,7 +378,8 @@ describe('another session at work on the design', () => {
 
   test('is told of', async ($, on) => {
     const { ui } = await elsewhere($, on)
-    expect(await read(ui)).toContain('Another session may be at work on the design')
+    expect(await read(ui)).toContain('If no other session is on it, have Claude finish it here.')
+    expect(await read(ui)).not.toContain('at work in another session')
     expect(await has(ui, 'check')).toBe(true)
     expect(await has(ui, 'variants')).toBe(false)
   })

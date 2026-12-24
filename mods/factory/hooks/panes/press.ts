@@ -5,6 +5,7 @@ import { actOnPress, isDesignAct, straysTold } from '../line/act'
 import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
 import { beginTurn, lookForBegun } from '../line/begin'
+import { noteHand } from '../line/change-design'
 import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
 import { noteAccepted, pressedTooSoon } from '../line/readied'
@@ -164,6 +165,8 @@ export async function noteTurnStart(
 
   await $.state.set(TURN, { count: (value?.count ?? 0) + 1, isRunning: true })
   await beginTurn($, text)
+  // After it: a ready design may be taken back as the turn begins.
+  await noteHand($)
 }
 
 /**

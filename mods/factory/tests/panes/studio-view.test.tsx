@@ -376,23 +376,38 @@ describe('in few rows', () => {
     expect(await read(ui)).toContain('Choose one, then you can approve.')
   })
 
-  for (const rows of [6, 7, 8, 9, 10, 12, 15]) {
-    test(`in ${rows} nothing jumps between the original and a variant`, async ($, on) => {
-      const table = await atStudio(on, designReady(), { files: VARIANTS })
-      const ui = await short($, rows)
-      await drawn(table)
-      const controls = async () => [
-        await has(ui, 'width-390'),
-        (await field(ui)) !== undefined,
-      ]
-      const before = await controls()
-      expect(before[0]).toBe(true)
-      expect(await read(ui)).not.toContain('Approving takes')
-      expect(await has(ui, 'approve')).toBe(true)
-      await ui.press({ key: 'look-b' })
-      await drawn(table)
-      expect(await controls()).toEqual(before)
-    })
+  const PICTURES = {
+    'with pictures': {},
+    'with no browser': { isWithout: true },
+    'with pictures that fail': { fails: { exitCode: 3, stderr: 'x' } },
+  } as Record<string, { isWithout?: true; fails?: { exitCode: number; stderr: string } }>
+
+  for (const [how, { isWithout, fails }] of Object.entries(PICTURES)) {
+    for (const rows of [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
+      test(`in ${rows} ${how} nothing jumps between the original and a variant`, async ($, on) => {
+        const table = await atStudio(on, designReady(), { files: VARIANTS }, shot =>
+          fails ?? JSON.stringify(answerOf(shot)),
+        )
+        if (isWithout) delete table.files[CHROME]
+        const ui = await short($, rows)
+        await drawn(table)
+        const controls = async () => [
+          await has(ui, 'width-390'),
+          (await field(ui)) !== undefined,
+        ]
+        const before = await controls()
+        expect(before[0]).toBe(rows > 5)
+        expect(await read(ui)).not.toContain('Approving takes')
+        expect(await read(ui)).not.toContain('There is no picture')
+        // It is told where the picture would be.
+        if (isWithout) expect(await read(ui)).toContain('Pictures need')
+        if (fails) expect(await read(ui)).toContain('did not come out')
+        expect(await has(ui, 'approve')).toBe(true)
+        await ui.press({ key: 'look-b' })
+        await drawn(table)
+        expect(await controls()).toEqual(before)
+      })
+    }
   }
 
   test('an approval there says that it was of the originals', async ($, on) => {

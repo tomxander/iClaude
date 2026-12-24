@@ -545,6 +545,12 @@ async function showLine($: EngineInterface, line: Line | null): Promise<void> {
       .set({ plugin: 'factory', key: 'words' }, null)
       .catch(() => undefined)
   }
+  // What was at work here is done with: another session may take it up again.
+  if (line?.status.design !== 'working') {
+    await $.state
+      .set({ plugin: 'factory', key: 'hand' }, null)
+      .catch(() => undefined)
+  }
   await $.state.set({ plugin: 'factory', key: 'line' }, line)
 }
 
@@ -553,12 +559,15 @@ async function showLine($: EngineInterface, line: Line | null): Promise<void> {
  * writes it to `line.json` for people to read and commit; that copy failing
  * changes nothing. False, with nothing written, where the line has moved
  * since: read it again and make the move on that.
+ *
+ * `asRead` is the line as it reads where `line` has an approval that lapsed.
  */
 export async function writeLine(
   $: EngineInterface,
   home: string,
   line: Line,
   version: number,
+  asRead = line,
 ): Promise<boolean> {
   if (version < 0) {
     // The record was read with no version; making room may give it one.
@@ -577,12 +586,12 @@ export async function writeLine(
   if (!isSet) return false
 
   // Past Design the app is being built, and no change to it is a stray.
-  if (!isApprovable(line.station)) {
+  if (!isApprovable(asRead.station)) {
     await dropBaselines($, home).catch(() => undefined)
   }
 
   await $.fs.write(lineFile(home), text).catch(() => undefined)
-  await showLine($, line).catch(() => undefined)
+  await showLine($, asRead).catch(() => undefined)
 
   return true
 }

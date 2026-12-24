@@ -31,7 +31,7 @@ export type Shown = {
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
-  isElsewhere: boolean // the design is at work by another session's doing
+  isElsewhere: boolean // the design may be at work by another session's doing
   undecided: string[] // the screens with variants not chosen between yet
   // Of the studio: the screen whose variant is on show, of which there is no
   // approval, and the one there is no picture of as it is now.
@@ -82,6 +82,10 @@ export type Content = {
 const TO_BUILD = `To have Claude build the app, type: ${GO_ON}`
 
 const NOT_STARTED = 'Claude did not start'
+
+/** Of a design at work that this session had no part in. */
+const IF_ALONE = 'If no other session is on it, have Claude finish it here.'
+const MAYBE_ANOTHERS = 'Another session may be on it.'
 
 const TELL_CLAUDE = 'To change something, tell Claude what.'
 
@@ -332,6 +336,7 @@ function contentFor(
     // Claude stopped with the design unfinished, or never began.
     const isLeft = !isRunning && !isAsked && going?.is !== 'asked'
     const isAnothers = isLeft && shown.isElsewhere
+    const anothers = isAnothers ? [[{ text: MAYBE_ANOTHERS }]] : []
 
     return {
       ...plain,
@@ -339,32 +344,29 @@ function contentFor(
         ? answer.text
         : missedItem.length > 0
           ? NOT_STARTED
-          : isAnothers
-            ? `Another session may be at work on the ${station}`
-            : isRunning && isStudio
-              ? `Claude is at work on the ${station}`
-              : notFinished(station),
+          : isRunning && isStudio
+            ? `Claude is at work on the ${station}`
+            : notFinished(station),
       state: isAsked
         ? answer.text
         : missedItem.length > 0
           ? NOT_STARTED
-          : isAnothers
-            ? 'at work in another session'
-            : isRunning
-              ? 'Claude is at work'
-              : 'not finished yet',
+          : isRunning
+            ? 'Claude is at work'
+            : 'not finished yet',
       isTrouble: missedItem.length > 0,
       body: isAsked
         ? [[{ text: 'It tells you when to look again.' }], ...tooMany]
         : isStudio
           ? [
               ...said,
+              ...(isAnothers ? [[{ text: IF_ALONE }]] : []),
               ...(going && missed ? [[{ text: `Or type: ${going.typed}` }]] : []),
               ...tooMany,
             ]
           : isShort
-            ? [goOn, ...said, ...tooMany]
-            : [...said, goOn, ...tooMany],
+            ? [goOn, ...anothers, ...said, ...tooMany]
+            : [...said, ...anothers, goOn, ...tooMany],
       buttons:
         isStudio && isLeft
           ? [

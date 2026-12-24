@@ -6,8 +6,8 @@ import type { Line } from '../../types'
 import { recordApproval } from '../../hooks/line/keep'
 import { CHROME } from '../fixtures/browser'
 import { engineOver } from '../fixtures/files'
-import { atDesign, designReady } from '../fixtures/lines'
-import { endTurn, has, read, startTurn } from '../fixtures/pane'
+import { atBuild, atDesign, designReady } from '../fixtures/lines'
+import { endTurn, has, mountedAs, read, startTurn } from '../fixtures/pane'
 import { factory, station } from '../fixtures/person'
 import {
   ask,
@@ -254,6 +254,69 @@ describe('a request dropped at a design that was ready', () => {
   })
 })
 
+describe('one dropped at a design that needed approval again', () => {
+  const AGAIN =
+    'It changed after you approved it, so it needs your approval again'
+
+  /** Approved, and a screen changed by hand since. */
+  const lapsed = async ($: Engine, on: On) => {
+    const { drops, isDropped } = waits()
+    const table = await atStudio(on, designReady(), { drops })
+    const ui = await mounted($)
+    await recordApproval(engineOver(table.files, table.kept), '/work', 'design')
+    table.writeKept('line:/work', JSON.stringify(atBuild()))
+    table.files[at('home')] += '<p>by hand</p>'
+    await startTurn($)
+    await endTurn($)
+    expect(await read(ui)).toContain(AGAIN)
+    const before = table.kept.get('line:/work')
+    await startTurn($)
+    void ask(ui, 'bigger buttons')
+    await settled(table)
+    expect(table.line()?.status.design).toBe('working')
+
+    return { table, ui, isDropped, before }
+  }
+
+  test('gives that back, with its reason', async ($, on) => {
+    const { table, ui, isDropped, before } = await lapsed($, on)
+    isDropped()
+    await settled(table)
+    await endTurn($)
+    await table.clock.advance(4000)
+
+    expect(JSON.parse(String(table.kept.get('line:/work')))).toEqual(
+      JSON.parse(String(before)),
+    )
+    expect(await read(ui)).toContain('needs your approval again')
+    expect(await read(ui)).toContain(AGAIN)
+    expect(await read(ui)).toContain(DROPPED)
+    expect(await factory($, 'status')).toContain(AGAIN)
+    expect(await has(ui, 'approve')).toBe(true)
+    // The words for it count still.
+    await turn($, TYPED)
+    await settled(table)
+    expect(table.line()?.status.design).toBe('working')
+    expect(await read(ui)).toContain('Claude is changing home')
+  })
+
+  test('and app files are held back as before', async ($, on) => {
+    const { table, isDropped } = await lapsed($, on)
+    isDropped()
+    await settled(table)
+    await endTurn($)
+    const { deny } = (await $.tool.call({
+      tool: 'Write',
+      file_path: '/work/app.ts',
+      content: 'x',
+    })) as { deny?: string }
+    expect(deny).toBeDefined()
+    expect([...table.kept.keys()].some(key => key.startsWith('baseline'))).toBe(
+      true,
+    )
+  })
+})
+
 describe('commands while a request waits', () => {
   test('/factory approve names it, at a design at work too', async ($, on) => {
     await asked($, on, atDesign())
@@ -389,16 +452,18 @@ describe('what Claude is told of a request', () => {
 })
 
 describe('a session that has not touched the design', () => {
-  const MAYBE = 'Another session may be at work on the design'
+  const ALONE = 'If no other session is on it, have Claude finish it here.'
+  const ELSEWHERE = /nother session/
 
-  test('says that another may be at work on it, and can take it over', async ($, on) => {
+  test('says what is known, and how to go on here', async ($, on) => {
     const table = await atStudio(on, atDesign())
     const ui = await mounted($)
     await $.session.start({ cwd: '/work', surface: null, isInteractive: false })
-    await startTurn($)
-    await endTurn($)
 
-    expect(await read(ui)).toContain(MAYBE)
+    expect(await read(ui)).toContain('Design 2/5 · not finished yet')
+    expect(await read(ui)).toContain('The design is not finished yet')
+    expect(await read(ui)).toContain(ALONE)
+    expect(await read(ui)).not.toMatch(ELSEWHERE)
     expect(await has(ui, 'variants')).toBe(false)
     await ui.press({ key: 'check' })
     await settled(table)
@@ -407,7 +472,53 @@ describe('a session that has not touched the design', () => {
     await endTurn($)
     // It is this one's now.
     expect(await read(ui)).toContain('The design is not finished yet')
-    expect(await read(ui)).not.toContain(MAYBE)
+    expect(await read(ui)).not.toContain(ALONE)
+  })
+
+  test('the pane of the line says so too, and states no other as a fact', async ($, on) => {
+    await atStudio(on, atDesign())
+    const ui = await mountedAs('factory', $)
+    expect(await read(ui)).toContain('The design is not finished yet')
+    expect(await read(ui)).toContain('Another session may be on it.')
+    await startTurn($)
+    await endTurn($)
+    expect(await read(ui)).not.toMatch(ELSEWHERE)
+  })
+
+  test('a turn of its own makes the design its own work', async ($, on) => {
+    const table = await atStudio(on, atDesign(), { files: VARIANTS })
+    const ui = await mounted($)
+    await turn($, 'go on with the factory line')
+    await endTurn($)
+
+    expect(await read(ui)).toContain('The design is not finished yet')
+    expect(await read(ui)).not.toContain(ALONE)
+    // So a choice hands it over.
+    await ui.press({ key: 'look-a' })
+    await ui.press({ key: 'use' })
+    await drawn(table)
+    expect(table.line()?.status.design).toBe('ready')
+  })
+
+  test('the turn of an agent does not', async ($, on) => {
+    await atStudio(on, atDesign())
+    const ui = await mounted($)
+    await $.turn.start({ text: 'x', turnId: 't1', agentId: 'a1' })
+    expect(await read(ui)).toContain(ALONE)
+  })
+
+  test('nor one that began while the design was ready', async ($, on) => {
+    const table = await atStudio(on, designReady())
+    const ui = await mounted($)
+    await startTurn($)
+    await endTurn($)
+    table.writeKept(
+      'line:/work',
+      JSON.stringify({ ...table.line()!, status: atDesign().status }),
+    )
+    await $.session.start({ cwd: '/work', surface: null, isInteractive: false })
+    await ui.press({ key: 'next' })
+    expect(await read(ui)).toContain(ALONE)
   })
 
   test('hands nothing over by a choice, and says what to do', async ($, on) => {
@@ -418,21 +529,32 @@ describe('a session that has not touched the design', () => {
     await settled(table)
     expect(table.line()?.status.design).toBe('working')
     expect(await read(ui)).toContain('A is the home screen now.')
-    expect(await read(ui)).toContain('If none is, have Claude finish it here.')
+    expect(await read(ui)).toContain(ALONE)
     expect(await has(ui, 'check')).toBe(true)
   })
 
   test('one whose Claude wrote its files is at work on it itself', async ($, on) => {
     await atStudio(on, atDesign())
     const ui = await mounted($)
-    await startTurn($)
     await $.tool.call({
       tool: 'Write',
       file_path: `${DESIGN}/system.md`,
       content: '# x',
     })
-    await endTurn($)
     expect(await read(ui)).toContain('The design is not finished yet')
-    expect(await read(ui)).not.toContain(MAYBE)
+    expect(await read(ui)).not.toContain(ALONE)
+  })
+
+  test('in 6 rows there is the button, and two rows of the screen', async ($, on) => {
+    const table = await atStudio(on, atDesign(), { env: { TMUX: 'x' } })
+    const ui = await mounted($, 'terminal', {
+      placement: 'inline',
+      bodyColumns: 56,
+      bodyRows: 6,
+    })
+    await drawn(table)
+    expect(await has(ui, 'check')).toBe(true)
+    expect(await read(ui)).toContain('Split it')
+    expect(await read(ui)).toContain('not finished yet')
   })
 })

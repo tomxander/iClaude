@@ -79,9 +79,14 @@ export async function atWork(
   const print = await fingerprint($, place.home, 'design').catch(
     () => undefined,
   )
-  const moved = await moveLine($, place, withoutLine, line =>
-    isUnseen(line, seen) ? { refused: movedOn(line) } : reviseStation(line),
-  )
+  let before = found.kept.line
+  const moved = await moveLine($, place, withoutLine, (line, { claimed }) => {
+    before = claimed ?? line
+
+    return isUnseen(line, seen)
+      ? { refused: movedOn(line) }
+      : reviseStation(line)
+  })
 
   if ('refused' in moved) return moved
 
@@ -89,13 +94,13 @@ export async function atWork(
 
   return 'refused' in taken || print === undefined
     ? taken
-    : { ...taken, was: { print, version: taken.kept.version } }
+    : { ...taken, was: { print, line: before, version: taken.kept.version } }
 }
 
 /**
- * Whether the design may be at work by another session's doing: this one wrote
- * the line last, and it was not at work then; or it never wrote the line, asked
- * nothing of Claude for it and had no design file written at that version.
+ * Whether the design may be at work by another session's doing: no turn here
+ * began while it was, and this one wrote the line last, when it was not at work;
+ * or it never wrote the line, and asked nothing of Claude for it.
  */
 export async function isElsewhere(
   $: EngineInterface,
@@ -104,7 +109,9 @@ export async function isElsewhere(
   if (status.design !== 'working') return false
 
   const { value: own } = await $.state.get({ plugin: 'factory', key: 'line' })
+  const { value: hand } = await $.state.get({ plugin: 'factory', key: 'hand' })
 
+  if (hand === systemVersion) return false
   if (own !== undefined) {
     return (
       own?.status.design !== 'working' || own.systemVersion !== systemVersion
@@ -115,17 +122,15 @@ export async function isElsewhere(
     plugin: 'factory',
     key: 'going',
   })
-  const { value: hand } = await $.state.get({ plugin: 'factory', key: 'hand' })
-  const isAsked = going !== undefined && going?.what !== 'browser'
 
-  return !isAsked && hand !== systemVersion
+  return going === undefined || going?.what === 'browser'
 }
 
-/** Notes that this session's Claude is at work on the design's files. */
+/** Notes that this session's Claude is at work on the design, where it is. */
 export async function noteHand($: EngineInterface): Promise<void> {
   const kept = await readLine($, await placeOf($))
 
-  if (kept.kind === 'line' && kept.line.station === 'design') {
+  if (kept.kind === 'line' && kept.line.status.design === 'working') {
     await $.state.set(
       { plugin: 'factory', key: 'hand' },
       kept.line.systemVersion,
@@ -269,7 +274,7 @@ export async function changeDesign(
     if (isAnothers) {
       return {
         is: 'done',
-        text: `${told} Another session may be at work on the design. If none is, have Claude finish it here.`,
+        text: `${told} It is not handed over, for another session may be on it.`,
       }
     }
 

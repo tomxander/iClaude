@@ -424,7 +424,10 @@ export async function studio(
     // In few rows the variants' row says it, as `Keep the original`; what an
     // approval took is told after it. So nothing jumps from one to the other.
     ...(isShort && onShown && onShown.picks.length > 0 && { undecided: [] }),
-    ...(onShown && picture?.failure && { unseen: onShown.look.screen }),
+    // Nor this: why there is none is told in its place.
+    ...(!isShort &&
+      onShown &&
+      picture?.failure && { unseen: onShown.look.screen }),
   }
   const seen: Seen = {
     station: line.station,
@@ -497,7 +500,7 @@ export async function studio(
     mayAsk &&
     !shown.isRunning &&
     picks.length === 0 &&
-    content.state !== 'at work in another session' &&
+    !shown.isElsewhere &&
     (shown.pressed?.answer?.is !== 'asked' || (isReady && isDropped)) &&
     // In few rows what is unfinished comes first.
     (isReady || !isShort)
