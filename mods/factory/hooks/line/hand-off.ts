@@ -144,7 +144,7 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
   const what =
     station === 'brief'
       ? `Brief is ready, in ${place.home}/.factory/brief.md. You can show it here if they ask.`
-      : `Design is ready, version ${moved.line.systemVersion}. Its screens open in a browser from ${place.home}/.factory/design/screens/. Tell the person: ${HOW_TO_LOOK}${unchecked ? ` ${unchecked} Tell the person that too.${all}` : ''}`
+      : `Design is ready, version ${moved.line.systemVersion}. Tell the person to look through the screens with /studio, or to open them in a browser from ${place.home}/.factory/design/screens/: ${HOW_TO_LOOK}${unchecked ? ` ${unchecked} Tell the person that too.${all}` : ''}`
 
   return `${what} ${STOP}`
 }

@@ -12,15 +12,27 @@ import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
 import { brokenPane, linePane } from './panes/line-pane'
 import { noteTurnOver, noteTurnStart } from './panes/press'
+import { studio } from './panes/studio'
+import { runStudio } from './panes/studio-command'
 
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
+
+/** Whether a path may be of the design, however it is spelled. */
+const isOfDesign = (path: string) => /\bdesign[\\/]/i.test(path)
 
 export function register(on: On) {
   on('tool.call', { tool: ['Write', 'Edit'] }, async ($, e, next) => {
     const refusal = await refusedWrite($, e.file_path)
 
-    return refusal === undefined ? next(e) : { deny: refusal }
+    if (refusal !== undefined) return { deny: refusal }
+
+    const done = await next(e)
+
+    // The studio reads the files as it is drawn.
+    if (isOfDesign(String(e.file_path))) $.ui.invalidate('ui.render')
+
+    return done
   }).catch((_$, e, next) => (next.called ? next(e) : { deny: UNCHECKED }))
 
   on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
@@ -38,9 +50,18 @@ export function register(on: On) {
     async ($, e, next) => {
       const refusal = await refusedCommand($, String(e.command), e.tool)
 
-      return refusal === undefined
-        ? watchCommand($, () => next(e), () => next.signal.aborted)
-        : { deny: refusal }
+      if (refusal !== undefined) return { deny: refusal }
+
+      const done = await watchCommand(
+        $,
+        () => next(e),
+        () => next.signal.aborted,
+      )
+
+      // It may have changed any file, those of the design too.
+      $.ui.invalidate('ui.render')
+
+      return done
     },
   ).catch((_$, e, next) => next(e))
 
@@ -59,6 +80,12 @@ export function register(on: On) {
       // One that waited for the turn would approve what came of it unseen.
       immediate: true,
     })
+    await $.command.register({
+      name: 'studio',
+      description: 'Look through the screens and flows of the factory design',
+      argumentHint: 'screens | flows | <screen> [state] [phone | desktop]',
+      immediate: true,
+    })
     await $.tool.register({
       name: 'station',
       description: TOOL_DESCRIPTION,
@@ -74,6 +101,10 @@ export function register(on: On) {
   })).catch(() => ({
     text: 'The factory could not check who asked, so nothing was done. Try again.',
   }))
+
+  on('command.run', { command: 'studio' }, async ($, e) => ({
+    text: await runStudio($, e.args, e.origin),
+  })).catch(() => ({ text: NOT_READ }))
 
   // Answered here and not at tool.run, for the person not to be asked to
   // allow it: it changes nothing but the factory's own record of its work.
@@ -109,14 +140,20 @@ export function register(on: On) {
     if (e.agentId === undefined) {
       await noteTurnEnd($).catch(() => undefined)
       await noteTurnOver($).catch(() => undefined)
-      // Files changed by hand move no line, and may have an approval lapse.
-      $.ui.invalidate('ui.render')
     }
+
+    // Files changed by hand, or by an agent's command still running, move no
+    // line, and may have an approval lapse or a picture grow old.
+    $.ui.invalidate('ui.render')
 
     return done
   })
 
   on('ui.render', { component: 'Pane', requestId: 'factory' }, ($, e) =>
     linePane($, e),
+  ).catch(($, e) => brokenPane($, e, NOT_READ))
+
+  on('ui.render', { component: 'Pane', requestId: 'studio' }, ($, e) =>
+    studio($, e),
   ).catch(($, e) => brokenPane($, e, NOT_READ))
 }

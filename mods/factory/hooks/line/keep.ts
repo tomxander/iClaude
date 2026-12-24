@@ -305,6 +305,16 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   ).join('')
 }
 
+/** SHA-256 of a file's bytes, or null where there is none. */
+export async function contentPrint(
+  $: EngineInterface,
+  path: string,
+): Promise<string | null> {
+  const bytes = await bytesAt($, path)
+
+  return bytes === null ? null : sha256(bytes)
+}
+
 /** The design's files, as paths from `.factory/`; none where it is missing. */
 export function designPaths(
   $: EngineInterface,

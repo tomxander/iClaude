@@ -85,3 +85,19 @@ export async function forgetGoing(
     await $.state.set(KEY, null)
   }
 }
+
+/**
+ * Whether Claude is at work: in a turn of the main conversation, or with one of
+ * the factory's own agents, which go on beside it after a turn has ended.
+ */
+export async function isClaudeAtWork($: EngineInterface): Promise<boolean> {
+  const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
+
+  if (turn?.isRunning) return true
+
+  const agents = await $.agent.list().catch(() => [])
+
+  return agents.some(
+    ({ type, status }) => type.startsWith('factory:') && status === 'running',
+  )
+}

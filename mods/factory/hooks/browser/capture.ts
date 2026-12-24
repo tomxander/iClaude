@@ -140,7 +140,10 @@ export async function capture(
     folder?: Folder
   },
 ): Promise<Capture | Failed> {
-  if (!SCREEN_NAME.test(screen)) {
+  // A variant's is its screen's with a letter, which a long one has room for.
+  const named = folder === 'variants' ? screen.replace(/-[abc]$/, '') : screen
+
+  if (!SCREEN_NAME.test(named)) {
     return { failed: `"${screen}" is no screen name; use ${NAME_FORM}` }
   }
 

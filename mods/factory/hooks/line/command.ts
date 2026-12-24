@@ -71,13 +71,13 @@ export const LAPSED: Record<Lapse, string> = {
 export const WHERE_TO_LOOK: Record<Approvable, string> = {
   brief: 'Read .factory/brief.md, or ask Claude to show it here.',
   design:
-    'Open the screens from .factory/design/screens/ in a browser, or ask Claude to describe them.',
+    'Look through the screens with /studio, or open them from .factory/design/screens/ in a browser.',
 }
 
 /** The same in few words, for where there is little room. */
 export const LOOK_FIRST: Record<Approvable, string> = {
   brief: 'Read .factory/brief.md first.',
-  design: 'See .factory/design/screens/ first.',
+  design: 'Look through it with /studio first.',
 }
 
 export const TO_REOPEN = 'To change the design, type /factory back design.'
@@ -120,7 +120,7 @@ async function show($: EngineInterface, origin: PromptOrigin): Promise<string> {
 
   if (kept.kind === 'none' || !isPerson(origin)) return status($)
 
-  const toggled = await togglePane($)
+  const toggled = await togglePane($, 'factory')
 
   if (toggled === 'hidden') return 'Factory pane hidden.'
   if (toggled === 'unplaced') return status($)

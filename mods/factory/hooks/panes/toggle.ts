@@ -1,39 +1,55 @@
 import type { EngineInterface } from 'claude-code'
 
-/** The line pane, as Claude Code knows it. */
-export const PANE = 'factory'
+/** The factory's panes, by the names Claude Code knows them by. */
+export type PaneId = 'factory' | 'studio'
 
-/** Enough for the two longest buttons on one row. */
-const COLUMNS = 52
-
-/** What a ready station takes, for the pane above the prompt to show it all. */
-const ROWS = 20
+/** What each asks for; a surface gives what it has. */
+const SEATS: Record<PaneId, { title: string; columns: number; rows: number }> = {
+  // Enough for the two longest buttons on one row, and above the prompt for
+  // all of a ready station.
+  factory: { title: 'Factory', columns: 52, rows: 20 },
+  // Pictures take all the room there is.
+  studio: { title: 'Studio', columns: 120, rows: 60 },
+}
 
 /**
- * Hides the pane where the person sees it, and shows it otherwise: for their
- * own command alone, which seats it at any width. Where nothing can show it,
- * none is left waiting to come up later by itself.
+ * Shows the pane in front, for the person's own command or press alone, which
+ * seats it at any width. Where nothing can show it, none is left waiting to
+ * come up later by itself.
  */
+export async function showPane(
+  $: EngineInterface,
+  id: PaneId,
+): Promise<boolean> {
+  const panes = await $.ui.panes().catch(() => [])
+  const pane = panes.find(each => each.id === id)
+
+  if (pane?.isPlaced && pane.isShown) return true
+  // One behind another pane is only brought forward by opening it anew.
+  if (pane) await $.ui.close({ id }).catch(() => undefined)
+
+  const isPlaced = await $.ui.open({ id, ...SEATS[id] }).then(
+    opened => opened.isPlaced,
+    () => false,
+  )
+
+  if (!isPlaced) await $.ui.close({ id }).catch(() => undefined)
+
+  return isPlaced
+}
+
+/** Hides the pane where the person sees it, and shows it otherwise. */
 export async function togglePane(
   $: EngineInterface,
+  id: PaneId,
 ): Promise<'shown' | 'hidden' | 'unplaced'> {
   const panes = await $.ui.panes().catch(() => [])
-  const pane = panes.find(({ id }) => id === PANE)
 
-  // One behind another pane is only brought forward by opening it anew.
-  if (pane) await $.ui.close({ id: PANE }).catch(() => undefined)
-  if (pane?.isPlaced && pane.isShown) return 'hidden'
+  if (panes.some(each => each.id === id && each.isPlaced && each.isShown)) {
+    await $.ui.close({ id }).catch(() => undefined)
 
-  const isPlaced = await $.ui
-    .open({ id: PANE, title: 'Factory', columns: COLUMNS, rows: ROWS })
-    .then(
-      opened => opened.isPlaced,
-      () => false,
-    )
+    return 'hidden'
+  }
 
-  if (isPlaced) return 'shown'
-
-  await $.ui.close({ id: PANE }).catch(() => undefined)
-
-  return 'unplaced'
+  return (await showPane($, id)) ? 'shown' : 'unplaced'
 }

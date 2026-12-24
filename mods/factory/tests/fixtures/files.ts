@@ -2,7 +2,6 @@ import type { EngineInterface, FsEntry, FsStat, On } from 'claude-code'
 
 type Answer<T> = { value: T } | { deny: string }
 
-
 export type Files = Record<string, string | Uint8Array>
 
 /** What a disk has besides its files' content. */
@@ -11,6 +10,8 @@ export type Disk = {
   links?: Record<string, string>
   /** When a file was last changed; 0 where not named. */
   mtimes?: Record<string, number>
+  /** What happens to a copy or a move: it fails, or a copy is cut short. */
+  fails?: 'copy' | 'rename' | 'half'
 }
 
 type Range = { as?: 'text' | 'bytes'; offset?: number; length?: number }
@@ -33,7 +34,7 @@ function base64Of(bytes: Uint8Array) {
  * `$.fs` over the named files (absolute path to text or bytes); a folder is
  * there while a file is under it. Writes and removals change `files` itself.
  */
-function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
+function memoryFs(files: Files, { links = {}, mtimes = {}, fails }: Disk = {}) {
   const real = (path: string): string => {
     const link = Object.keys(links).find(
       name => path === name || path.startsWith(`${name}/`),
@@ -153,6 +154,27 @@ function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
 
       return { value: undefined }
     },
+    copy: (from: string, to: string): Answer<undefined> => {
+      const content = files[from]
+
+      if (content === undefined) return missing(from)
+      if (fails === 'copy') return { deny: 'the disk is full' }
+
+      files[to] = fails === 'half' ? 'half' : content
+
+      return { value: undefined }
+    },
+    rename: (from: string, to: string): Answer<undefined> => {
+      const content = files[from]
+
+      if (content === undefined) return missing(from)
+      if (fails === 'rename') return { deny: 'the disk is full' }
+
+      files[to] = content
+      delete files[from]
+
+      return { value: undefined }
+    },
   }
 }
 
@@ -176,6 +198,8 @@ export function filesIn(
   on('fs.exists', (_$, e) => fs.exists(e.path))
   on('fs.stat', (_$, e) => fs.stat(e.path))
   on('fs.remove', (_$, e) => fs.remove(e.path))
+  on('fs.copy', (_$, e) => fs.copy(e.from, e.to))
+  on('fs.rename', (_$, e) => fs.rename(e.from, e.to))
 }
 
 const call =

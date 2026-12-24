@@ -22,6 +22,9 @@ export type Shown = {
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
+  // Of the design files, where pictures of them are drawn: what an approval
+  // there is of. `''`, which is no print, while a picture is an old one.
+  print?: string
 }
 
 /** One text of the pane. */
@@ -40,7 +43,14 @@ export type Row = {
   has?: string
 }
 
-export type Press = 'fix' | 'approve' | 'accept' | 'undo' | 'again'
+export type Press =
+  | 'fix'
+  | 'approve'
+  | 'accept'
+  | 'undo'
+  | 'again'
+  | 'check'
+  | 'studio'
 
 /** All that the pane says of a line, however much room there is. */
 export type Content = {
@@ -80,9 +90,17 @@ function answerIn(shown: Shown): Omit<Outcome, 'short'> | undefined {
       return isHeldBack(shown) ? answer : undefined
     case 'done':
       return isHeldBack(shown) ? undefined : answer
+    case 'asked':
+    case 'failed':
+      return answer
     // Where nothing waits for an approval, there is none to be refused.
     case 'refused':
       return isReady(shown) || isHeldBack(shown) ? answer : undefined
+    case 'fixing':
+    case 'unfit':
+      return isApprovable(shown.kept.line.station) && !isHeldBack(shown)
+        ? answer
+        : undefined
     default:
       return isReady(shown) && !isHeldBack(shown) ? answer : undefined
   }
@@ -104,15 +122,31 @@ const strayItems = (paths: string[]): Item[] => [
   ),
 ]
 
-/** Where the line is and what the person can do now, the first thing first. */
-export function contentOf(shown: Shown, isShort: boolean): Content {
+/**
+ * Where the line is and what the person can do now, the first thing first.
+ * `isStudio` is for the pane where they look at the design as they read it.
+ */
+export function contentOf(
+  shown: Shown,
+  isShort: boolean,
+  isStudio = false,
+): Content {
   const { kept, strays, unchecked, isRunning, going } = shown
   const { line, lapse } = kept
   const { station } = line
   const answer = answerIn(shown)
-  const said: Item[][] = answer?.is === 'done' ? [[{ text: answer.text }]] : []
+  const said: Item[][] =
+    answer?.is === 'done'
+      ? [[{ text: answer.text }]]
+      : answer?.is === 'failed'
+        ? [[{ text: answer.text, isWarning: true }]]
+        : []
   const plain = { isTrouble: false, buttons: [] }
   const missed = going?.is === 'missed' ? going.what : undefined
+  const studio =
+    !isStudio && station === 'design' && shown.screens > 0
+      ? [{ press: 'studio' as const, label: 'Open studio' }]
+      : []
   const missedItem: Item[] =
     going && missed
       ? [{ text: `${NOT_STARTED}. Type: ${going.typed}`, isWarning: true }]
@@ -185,16 +219,6 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
     ? [[{ text: straysTold(strays), isWarning: true }]]
     : []
 
-  if (!isReady(shown)) {
-    return {
-      ...plain,
-      heading: notFinished(station),
-      body: isShort
-        ? [goOn, ...said, ...tooMany]
-        : [...said, goOn, ...tooMany],
-    }
-  }
-
   const approve = { press: 'approve' as const, label: `Approve the ${station}` }
   const notes: Item[][] = [
     ...tooMany,
@@ -208,6 +232,7 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
         ...plain,
         heading: `Claude is fixing the ${station}`,
         body: [[{ text: 'It tells you when to look again.' }]],
+        buttons: studio,
       }
     case 'unfit':
       return {
@@ -225,7 +250,8 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
         ],
         buttons: [
           { press: 'fix', label: 'Have Claude fix this', isMain: true },
-          approve,
+          ...(isReady(shown) ? [approve] : []),
+          ...studio,
         ],
       }
     case 'soon':
@@ -234,19 +260,55 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
         heading: `The ${station} is not approved yet`,
         isTrouble: true,
         body: [[{ text: answer!.text }], ...notes],
-        buttons: [approve],
+        buttons: [approve, ...studio],
       }
   }
 
+  if (!isReady(shown)) {
+    const isAsked = answer?.is === 'asked' && missed === undefined
+    // Claude stopped with the design unfinished, or never began.
+    const isLeft = !isRunning && !isAsked && going?.is !== 'asked'
+
+    return {
+      ...plain,
+      heading: isAsked
+        ? answer.text
+        : missedItem.length > 0
+          ? NOT_STARTED
+          : isRunning && isStudio
+            ? `Claude is at work on the ${station}`
+            : notFinished(station),
+      isTrouble: missedItem.length > 0,
+      body: isAsked
+        ? [[{ text: 'It tells you when to look again.' }], ...tooMany]
+        : isStudio
+          ? [
+              ...said,
+              ...(going && missed ? [[{ text: `Or type: ${going.typed}` }]] : []),
+              ...tooMany,
+            ]
+          : isShort
+            ? [goOn, ...said, ...tooMany]
+            : [...said, goOn, ...tooMany],
+      buttons:
+        isStudio && isLeft
+          ? [{ press: 'check', label: 'Have Claude finish it' }]
+          : studio,
+      ...(isStudio && { hint: 'To change something, tell Claude what.' }),
+    }
+  }
+
   const why: Item[] = lapse ? [{ text: LAPSED[lapse] }] : []
-  const look: Item[] = isShort
-    ? [{ text: LOOK_FIRST[station] }]
-    : [
-        { text: WHERE_TO_LOOK[station] },
-        ...(station === 'design'
-          ? [{ text: HOW_TO_LOOK, isDim: true as const }]
-          : []),
-      ]
+  const look: Item[] = isStudio
+    ? []
+    : isShort
+      ? [{ text: LOOK_FIRST[station] }]
+      : [
+          { text: WHERE_TO_LOOK[station] },
+          ...(station === 'design'
+            ? [{ text: HOW_TO_LOOK, isDim: true as const }]
+            : []),
+        ]
 
   return {
     ...plain,
@@ -256,7 +318,7 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
     body: isShort
       ? [look, ...notes, why, ...said]
       : [...said, ...notes, [...why, ...look]],
-    buttons: [{ ...approve, isMain: true }],
+    buttons: [{ ...approve, isMain: true }, ...studio],
     hint: 'Or type /factory approve. To change something, tell Claude what.',
   }
 }
@@ -282,7 +344,12 @@ export function workingOn({ working }: Pressed): string {
     case 'fix':
     case 'undo':
     case 'again':
+    case 'change':
+    case 'variants':
+    case 'check':
       return 'Asking Claude…'
+    case 'use':
+      return 'Changing the screen and checking the design…'
     default:
       // Its screens are looked at in a browser.
       return working?.station === 'design'

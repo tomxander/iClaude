@@ -15,6 +15,13 @@ import {
   stationPrompt,
   undoLine,
 } from '../guide/text'
+import {
+  changeScreen,
+  checkDesign,
+  makeVariants,
+  useVariant,
+} from './design-acts'
+import type { DesignAct } from './design-acts'
 import { forgetGoing, noteAsked, noteMissed, noteTaken } from './going'
 import {
   dropApprovals,
@@ -38,8 +45,11 @@ import type { Moved } from './moves'
 import { placeOf } from './place'
 import { TOO_SOON, isJustReady, noteReadyByApprove } from './readied'
 
-/** What was shown to the person who approves, where a pane shows it. */
-export type Seen = Pick<Line, 'station' | 'systemVersion'>
+/**
+ * What was shown to the person who presses a button. `print` is of the design
+ * files where pictures of them were drawn too.
+ */
+export type Seen = Pick<Line, 'station' | 'systemVersion'> & { print?: string }
 
 /** What the person can do to the line, by a command or a button. */
 export type Action =
@@ -51,9 +61,11 @@ export type Action =
 export type Pressable =
   | { do: 'approve'; seen: Seen }
   | { do: 'accept'; seen: string[] }
-  | { do: 'fix'; seen: Seen; problems: string[] }
+  // `isAtWork`: found by a check of the studio's, before a handover.
+  | { do: 'fix'; seen: Seen; problems: string[]; isAtWork: boolean }
   | { do: 'undo'; seen: string[] }
   | { do: 'again'; seen: Seen }
+  | DesignAct
 
 /** Tries at a move that others keep getting ahead of. */
 const MOST_TRIES = 5
@@ -171,7 +183,7 @@ type Prompt = {
   asked: Pick<Going, 'what' | 'typed'>
 }
 
-const BY_BUTTON = "The person's press of a button in the factory pane"
+const BY_BUTTON = "The person's press of a button in the factory's panes"
 
 /**
  * Sends a prompt that answers what the person just did, with a note to Claude
@@ -320,8 +332,11 @@ export const isUnseen = (line: Line, seen: Seen | undefined): boolean =>
   seen !== undefined &&
   (line.station !== seen.station || line.systemVersion !== seen.systemVersion)
 
-const movedOn = ({ station, status }: Line) =>
+export const movedOn = ({ station, status }: Line) =>
   `The line moved meanwhile and is at ${TITLES[station]}.${status[station] === 'ready' ? ' Look at it as it is now, then approve it.' : ''}`
+
+const CHANGED_SINCE =
+  'The design changed since it was drawn here. Look at it as it is now, then approve it.'
 
 const refused = (text: string): Outcome => ({ is: 'refused', text })
 
@@ -375,6 +390,11 @@ async function approve(
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
+
+  if (seen?.print !== undefined && seen.print !== print) {
+    return refused(CHANGED_SINCE)
+  }
+
   const { problems, unchecked } = await checkStation($, home, station)
 
   await noteUnchecked($, before.systemVersion, unchecked)
@@ -563,8 +583,7 @@ async function accept(
 async function fix(
   $: EngineInterface,
   place: Place,
-  seen: Seen,
-  problems: string[],
+  { seen, problems, isAtWork }: Pressable & { do: 'fix' },
 ): Promise<Outcome> {
   const kept = await readLine($, place)
 
@@ -574,7 +593,9 @@ async function fix(
   const { station, status } = line
 
   if (isUnseen(line, seen)) return refused(movedOn(line))
-  if (status[station] !== 'ready') return refused(unfinished(station))
+  if (status[station] !== (isAtWork ? 'working' : 'ready')) {
+    return refused(unfinished(station))
+  }
 
   return sendFor($, place, kept, {
     is: 'fixing',
@@ -624,15 +645,37 @@ async function again(
   return { is: 'done', text: 'Claude goes on from here.' }
 }
 
-/** Sends what a button asks of Claude, with where the line is beside it. */
-async function sendFor(
+/** Whether what Claude was last asked is neither taken nor refused yet. */
+export const isOnItsWay = (going: Going | null | undefined): boolean =>
+  going?.is === 'asked' && !going.isTaken
+
+export const STILL_ASKING =
+  'What you asked last has not reached Claude yet. Wait a moment, then try again.'
+
+/**
+ * Sends what a button asks of Claude, with where the line is beside it, and
+ * `how` it is to be done.
+ */
+export async function sendFor(
   $: EngineInterface,
   { home }: Place,
   kept: Kept & { kind: 'line' },
-  { asked, ...outcome }: Outcome & Pick<Prompt, 'asked'>,
+  {
+    asked,
+    how,
+    whenTaken,
+    ...outcome
+  }: Outcome &
+    Pick<Prompt, 'asked'> & { how?: string; whenTaken?: () => Promise<unknown> },
 ): Promise<Outcome> {
+  const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
+
+  if (isOnItsWay(going)) return refused(STILL_ASKING)
+
   const { text } = outcome
-  const where = standingText(kept, home) ?? ''
+  const where = [standingText(kept, home) ?? '', ...(how ? [how] : [])].join(
+    '\n\n',
+  )
   const { isGoing } = await send($, {
     text,
     note: where,
@@ -645,7 +688,7 @@ async function sendFor(
   // What to do is not lost with the prompt: they may type it.
   void isGoing
     .then(async isStarted => {
-      if (isStarted) return
+      if (isStarted) return whenTaken?.()
 
       await $.session.append({
         message: { type: 'user', content: [{ type: 'text', text }] },
@@ -730,7 +773,7 @@ export async function actOnPress(
       case 'accept':
         return await accept($, place, action.seen)
       case 'fix':
-        return await fix($, place, action.seen, action.problems)
+        return await fix($, place, action)
       case 'undo':
         return await undo($, place, action.seen)
       case 'again': {
@@ -741,6 +784,14 @@ export async function actOnPress(
 
         return await again($, place, kept)
       }
+      case 'change':
+        return await changeScreen($, place, action)
+      case 'variants':
+        return await makeVariants($, place, action)
+      case 'use':
+        return await useVariant($, place, action)
+      case 'check':
+        return await checkDesign($, place, action.seen)
     }
   } catch {
     return refused(FAILED)

@@ -75,7 +75,7 @@ const designPrompt = (home: string, found?: Found) => {
 3. Send the designer the findings you agree with, and what the critic said to keep.
 4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.
 5. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again. Delete the mockups it says to delete yourself.
-6. Then stop. Tell the person in a few lines what the design is going for, what the last critique says is still wrong, and that the screens open in a browser from ${home}/.factory/design/screens/. ${HOW_TO_LOOK} Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
+6. Then stop. Tell the person in a few lines what the design is going for, what the last critique says is still wrong, and that they can look through the screens with /studio, or open them in a browser from ${home}/.factory/design/screens/. ${HOW_TO_LOOK} Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 }
 
 const buildPrompt = (_line: Line, home: string) =>
@@ -136,6 +136,22 @@ export function stationPrompt(
 /** After a change to a design that was ready. */
 export const JUDGE_AGAIN = `Before "ready", run factory:design-critic once on the changed design and pass its JSON with action "critique", with no further round of fixes.`
 
+const FROM_STUDIO = `The person asked for this in the design studio. The design is back at work for it already, so don't call "revise".`
+
+/** How a change asked for in the studio is made; their words go beside it. */
+export const HOW_TO_CHANGE = `${FROM_STUDIO} Give their words to the agent factory:designer as they are, with the screen, state and width. ${JUDGE_AGAIN}`
+
+/** Of variants in design/variants/: what Claude does where the person picks one in the chat. */
+const PICKED = `If they tell you in the chat which one they want, call ${TOOL} with "revise", put it in place of the screen in design/screens/, delete the three, and call it with "ready".`
+
+/** How variants of a screen are made. */
+export const HOW_TO_VARY = `${FROM_STUDIO} One factory:designer makes all three and changes nothing else. No critic: the person judges them. Then call ${TOOL} with "ready", and tell them in a line each how the three differ, and to look through them with /studio and press "Use this one". ${PICKED}`
+
+/** How a design that was left at work is handed over. */
+export const HOW_TO_CHECK = `The person pressed a button for this. Finish what is unfinished under design/, then call ${TOOL} with "ready" and mend what it lists.`
+
+const VARIANTS = `Three variants of a screen, where the person asks for them, are made by factory:designer in design/variants/<screen>-a.html, -b.html and -c.html, with the screen left as it is; the person picks one in /studio. ${PICKED}`
+
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
   changed:
@@ -156,8 +172,8 @@ function stationText(line: Line): string {
         : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
     case 'design':
       return isReady
-        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN}`
-        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done.`
+        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${VARIANTS}`
+        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS}`
     default:
       return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
   }

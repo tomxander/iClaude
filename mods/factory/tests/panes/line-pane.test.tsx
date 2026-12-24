@@ -5,6 +5,17 @@ import type { On, RenderSurface } from 'claude-code'
 import type { Line } from '../../types'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { atBrief, atBuild, atDesign, briefReady, designReady } from '../fixtures/lines'
+import {
+  endTurn,
+  has,
+  mountedAs,
+  paneHost,
+  read,
+  startSession,
+  startTurn,
+  until,
+} from '../fixtures/pane'
+import type { Mounted, Seat } from '../fixtures/pane'
 import { atTable, factory, station, withPrint } from '../fixtures/person'
 
 /** What the person can type for Claude to go on. */
@@ -12,62 +23,9 @@ const GO_ON = 'go on with the factory line'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
-type Seat = {
-  bodyColumns?: number
-  bodyRows?: number
-  placement?: 'dock' | 'inline' | 'widget'
-}
-
-/** The pane as a surface draws it. */
-const mounted = (
-  $: Engine,
-  surface: RenderSurface = 'terminal',
-  { bodyColumns = 48, bodyRows = 40, placement = 'dock' }: Seat = {},
-) =>
-  $.ui.mount({
-    plugin: 'factory',
-    component: 'Pane',
-    requestId: 'factory',
-    surface,
-    props: {
-      title: 'Factory',
-      isFocused: false,
-      bodyColumns,
-      placement,
-      scroll: { offset: 0, bodyRows },
-      view: {},
-    },
-  })
-
-const startTurn = ($: Engine) => $.turn.start({ text: 'go', turnId: 't1' })
-
-const endTurn = ($: Engine) =>
-  $.turn.complete({
-    turnId: 't1',
-    answer: '',
-    durationMs: 1,
-    isAborted: false,
-    reason: 'answer',
-  })
-
-const startSession = ($: Engine) =>
-  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
-
-type Mounted = Awaited<ReturnType<typeof mounted>>
-
-/** Every text and button of the drawing, and what it is busy with. */
-const read = async (ui: Mounted) =>
-  [
-    ...(await ui.findAll({ type: 'Text' })),
-    ...(await ui.findAll({ type: 'Button' })),
-    // The terminal draws one itself; elsewhere it comes as a Text.
-    ...(await ui.findAll({ type: 'Progress' })),
-  ]
-    .map(({ text, props }) => text || String(props?.label ?? ''))
-    .join('\n')
-
-const has = async (ui: Mounted, key: string) =>
-  (await ui.find({ type: 'Button', key })) !== undefined
+/** The line pane as a surface draws it. */
+const mounted = ($: Engine, surface?: RenderSurface, seat?: Seat) =>
+  mountedAs('factory', $, surface, seat)
 
 const MORE_SCREENS = Object.fromEntries(
   ['pay', 'settings', 'help'].map(name => [
@@ -77,37 +35,6 @@ const MORE_SCREENS = Object.fromEntries(
 )
 
 const secondVersion = (): Line => ({ ...designReady(), systemVersion: 2 })
-
-/** The panes the factory has open, as Claude Code would hold them. */
-function paneHost(on: On, { isPlaced = true, isShown = true } = {}) {
-  const open: string[] = []
-
-  on('ui.open', (_$, e) => {
-    if (!open.includes(e.id)) open.push(e.id)
-
-    return {
-      value: isPlaced
-        ? { isPlaced }
-        : { isPlaced, reason: 'no-surface: none is attached' },
-    }
-  })
-  on('ui.close', (_$, e) => {
-    open.splice(open.indexOf(e.id), 1)
-
-    return { value: undefined }
-  })
-  on('ui.panes', () => ({
-    value: open.map(id => ({
-      id,
-      title: 'Factory',
-      isShown,
-      isFocused: false,
-      isPlaced,
-    })),
-  }))
-
-  return open
-}
 
 /** Holds back every read of a file until it is let go. */
 function gate(on: On, name: string) {
@@ -132,16 +59,6 @@ function gate(on: On, name: string) {
       isShut = false
       letGo()
     },
-  }
-}
-
-/** Lets what runs go on until it has come so far. */
-async function until(
-  clock: { settle: () => Promise<unknown> },
-  isThere: () => boolean | Promise<boolean>,
-) {
-  for (let tries = 0; tries < 50 && !(await isThere()); tries++) {
-    await clock.settle()
   }
 }
 
@@ -428,6 +345,7 @@ describe('the line pane: approving', () => {
     ).toEqual([
       ['Have Claude fix this', 'primary'],
       ['Approve the design', 'secondary'],
+      ['Open studio', 'secondary'],
     ])
 
     await station($, { action: 'revise' })
@@ -711,7 +629,9 @@ describe('the line pane: having Claude do it', () => {
     expect(told().at(-1)).toContain('"revise"')
     expect(line()?.status.design).toBe('ready')
     expect(await read(ui)).toContain('Claude is fixing the design')
-    expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+    expect(
+      (await ui.findAll({ type: 'Button' })).map(({ key }) => key),
+    ).toEqual(['studio'])
 
     await startTurn($)
     await endTurn($)
@@ -1106,7 +1026,7 @@ describe('the line pane: in little room above the prompt', () => {
         'a-recipe-app',
         '▶ Design',
         'The design is ready for you',
-        'See .factory/design/screens/ first.',
+        'Look through it with /studio first.',
         'Approve the design',
         '↓ More below',
       ]) {

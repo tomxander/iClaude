@@ -108,8 +108,11 @@ describe('what sets Claude going', () => {
     }
   })
 
-  test('no text names the studio, which is not there yet', () => {
-    for (const line of [atBrief(), designReady(), atBuild()]) {
+  test('the studio is named where there is a design to look at', () => {
+    for (const line of [atDesign(), designReady()]) {
+      expect(at(line)).toContain('/studio')
+    }
+    for (const line of [atBrief(), atBuild()]) {
       expect(at(line) + stationPrompt(line, '/work')).not.toContain('studio')
     }
   })

@@ -15,6 +15,9 @@ const TURN = { plugin: 'factory', key: 'turn' } as const
 /** This load of the code: a press that another began ended with that load. */
 const LOAD = crypto.randomUUID()
 
+const ONLY_BY_HAND =
+  'Only the person changes the design from here, and Claude started this session, so nothing was done.'
+
 /** What an answer to a press is about: the line as it was left. */
 export const markOf = ({ station, status, systemVersion }: Line): string =>
   `${station} ${status[station]} ${systemVersion}`
@@ -63,9 +66,18 @@ async function carryOut(
   // A press says nothing of who made it, and only the person has a surface to
   // press on, except in a session Claude itself drives.
   if (await isChildSession($)) {
-    const typed = action.do === 'accept' ? 'accept' : 'approve'
-
-    return { is: 'refused', text: onlyThePerson(typed) }
+    switch (action.do) {
+      case 'change':
+      case 'variants':
+      case 'use':
+      case 'check':
+        return { is: 'failed', text: ONLY_BY_HAND }
+      default:
+        return {
+          is: 'refused',
+          text: onlyThePerson(action.do === 'accept' ? 'accept' : 'approve'),
+        }
+    }
   }
 
   // The button of what comes next may be drawn under a second click.

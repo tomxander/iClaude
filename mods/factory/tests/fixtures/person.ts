@@ -112,9 +112,10 @@ export async function factory(
   $: Engine,
   args = '',
   origin: PromptOrigin = { kind: 'composer' },
+  command = 'factory',
 ): Promise<string> {
   const { text } = await $.command.run({
-    command: 'factory',
+    command,
     args,
     origin,
     presentation: { isFullscreen: false, columns: 100 },
@@ -135,3 +136,7 @@ export async function station(
 
   return typeof result === 'string' ? result : (deny ?? text ?? '')
 }
+
+/** What `/studio <args>` answers. */
+export const studio = ($: Engine, args = '', origin?: PromptOrigin) =>
+  factory($, args, origin, 'studio')

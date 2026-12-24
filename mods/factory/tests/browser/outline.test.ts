@@ -44,6 +44,15 @@ describe('outline', () => {
     ).toEqual(['Tip: 12%', 'Note: Thanks', '[Go]'])
   })
 
+  test('words set apart by tags alone are apart, and a mark stays at its word', () => {
+    expect(
+      outline(
+        '<section data-state="default"><label><input type="checkbox"><span>Tiramisù ×2<small>Nobody yet</small></span><strong>€13.00</strong></label><h1>Pay <strong>€5</strong>, <em>n</em>ow</h1></section>',
+        'default',
+      ),
+    ).toEqual(['Tiramisù ×2 Nobody yet €13.00: no', '# Pay €5, now'])
+  })
+
   test('nothing where the state or the page is missing', () => {
     expect(outline(PAGE, 'error')).toEqual([])
     expect(outline('', 'default')).toEqual([])

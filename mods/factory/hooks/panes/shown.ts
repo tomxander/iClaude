@@ -1,0 +1,46 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { Place } from '../../types'
+import { screenNames } from '../docs/files'
+import { isClaudeAtWork } from '../line/going'
+import type { Kept } from '../line/keep'
+import type { Shown } from './content'
+
+/**
+ * What the panes say of a line. Reading it has a pane drawn again as the
+ * strays, a press or Claude's turns change.
+ */
+export async function shownOf(
+  $: EngineInterface,
+  { home }: Place,
+  kept: Kept & { kind: 'line' },
+): Promise<Shown> {
+  const { value: strays = { paths: [], isWatchOff: false } } =
+    await $.state.get({ plugin: 'factory', key: 'strays' })
+  const { value: unchecked } = await $.state.get({
+    plugin: 'factory',
+    key: 'unchecked',
+  })
+  const { value: pressed } = await $.state.get({
+    plugin: 'factory',
+    key: 'pressed',
+  })
+  const { value: going } = await $.state.get({
+    plugin: 'factory',
+    key: 'going',
+  })
+
+  return {
+    kept,
+    screens: (await screenNames($, home).catch(() => [])).length,
+    strays,
+    unchecked:
+      kept.line.station === 'design' &&
+      unchecked?.systemVersion === kept.line.systemVersion
+        ? unchecked.text
+        : undefined,
+    pressed,
+    isRunning: await isClaudeAtWork($),
+    going: going?.station === kept.line.station ? going : undefined,
+  }
+}

@@ -56,6 +56,19 @@ function sectionOf(pieces: Piece[], state: StateName): Piece[] {
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+/** Tags that stand within a word as well as around one. */
+const WITHIN_WORDS = /^(a|abbr|b|code|em|i|mark|s|sub|sup|u)$/
+
+/** The words of these pieces: what a page sets apart by a tag alone is apart. */
+const wordsOf = (pieces: Piece[]) =>
+  tidy(
+    pieces
+      .map(({ name, text }) =>
+        name === '' || WITHIN_WORDS.test(name) ? text : ' ',
+      )
+      .join(''),
+  ).replace(/ ([.,;:!?)])/g, '$1')
+
 /** The text from `at` to the tag that closes `name`, or to the end. */
 function textFrom(pieces: Piece[], at: number, name: string): string {
   const end = pieces.findIndex(
@@ -65,12 +78,7 @@ function textFrom(pieces: Piece[], at: number, name: string): string {
       (piece.close ? piece.name === name : /^h[1-6]$/.test(piece.name)),
   )
 
-  return tidy(
-    pieces
-      .slice(at + 1, end < 0 ? undefined : end)
-      .map(({ text }) => text)
-      .join(''),
-  )
+  return wordsOf(pieces.slice(at + 1, end < 0 ? undefined : end))
 }
 
 /** What a `<select>` shows: the option selected, else the first. */
@@ -93,17 +101,19 @@ const FIELD = /^(select|textarea|button)$/
 /** The words of a label without those of the fields in it. */
 function labelFrom(pieces: Piece[], at: number): string {
   let field = ''
-  const words: string[] = []
+  const words: Piece[] = []
 
-  for (const { close, name, text } of pieces.slice(at + 1)) {
+  for (const piece of pieces.slice(at + 1)) {
+    const { close, name } = piece
+
     if (field) {
       if (close && name === field) field = ''
     } else if (close && name === 'label') break
     else if (!close && FIELD.test(name)) field = name
-    else words.push(text)
+    else words.push(piece)
   }
 
-  return tidy(words.join(''))
+  return wordsOf(words)
 }
 
 /** The label of each field by the id it names, and of the one it is around. */

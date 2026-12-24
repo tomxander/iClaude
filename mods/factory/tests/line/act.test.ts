@@ -389,10 +389,10 @@ describe('/factory accept, status and end', () => {
     expect(await factory($, 'status')).toMatch(/a\.ts.*\/factory accept/)
   })
 
-  test('status names no command that is not there yet', async ($, on) => {
+  test('status names the studio while there is a design to look at', async ($, on) => {
     await atTable(on, designReady())
 
-    expect(await factory($, 'status')).not.toContain('/studio')
+    expect(await factory($, 'status')).toContain('/studio')
     expect(await factory($, 'approve')).not.toContain('/studio')
   })
 

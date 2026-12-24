@@ -1,25 +1,27 @@
 /* @jsxRuntime classic */
 /* @jsx h */
 /* @jsxFrag Fragment */
-import type {
-  ElementTable,
-  EngineInterface,
-  RenderElement,
-  RenderInput,
-} from 'claude-code'
+import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
 import type { Line } from '../../types'
-import { screenNames } from '../docs/files'
 import { plain } from '../guide/unseen'
 import { withoutLine } from '../line/act'
-import type { Pressable } from '../line/act'
 import { readLine } from '../line/keep'
 import { TITLES } from '../line/moves'
 import { placeOf } from '../line/place'
 import { commandFor, contentOf, rowsOfLine, workingOn } from './content'
-import type { Content, Item, Press, Row, Shown } from './content'
+import type { Row, Shown } from './content'
 import { foldOf, inFirstRow, rowsOf } from './fold'
-import { isWorking, press } from './press'
+import {
+  BUTTON_FRAME,
+  BUTTON_GAP,
+  buttons,
+  heading,
+  item,
+  working,
+} from './parts'
+import type { Kit } from './parts'
+import { shownOf } from './shown'
 
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 
@@ -29,53 +31,9 @@ const NARROW = 44
 /** The longest title, `Design` or `Review`, and the space after it. */
 const TITLE_COLUMNS = 8
 
-/** What the terminal draws around a button's label. */
-const BUTTON_FRAME = 4
-
-const BUTTON_GAP = 2
-
 const WHAT_IS_WRONG = 'Something is wrong with the line'
 
 const MORE = '↓ More below'
-
-/** What Claude Code can draw everywhere: the elements every surface has. */
-type Kit = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Progress'>
-
-/** Something the person must not miss: marked, and not by its colour alone. */
-function marked({ Box, Text }: Kit, text: RenderElement): RenderElement {
-  return (
-    <Box columnGap={1}>
-      <Box flexShrink={0}>
-        <Text color="warning" weight="bold">
-          !
-        </Text>
-      </Box>
-      <Box flexShrink={1}>{text}</Box>
-    </Box>
-  )
-}
-
-function item(kit: Kit, { text, isWarning, isDim, isPath }: Item, isCut = false) {
-  const { Text } = kit
-  const drawn = (
-    <Text dimColor={isDim} wrap={isPath ? 'middle' : isCut ? 'end' : 'wrap'}>
-      {plain(text)}
-    </Text>
-  )
-
-  return isWarning ? marked(kit, drawn) : drawn
-}
-
-function heading(kit: Kit, text: string, isTrouble: boolean): RenderElement {
-  const { Text } = kit
-  const drawn = (
-    <Text size="heading" weight="bold">
-      {text}
-    </Text>
-  )
-
-  return isTrouble ? marked(kit, drawn) : drawn
-}
 
 function name({ Text }: Kit, line: Line): RenderElement {
   return (
@@ -135,58 +93,6 @@ function stationRow({ Box, Text }: Kit, rows: Row[], columns: number) {
       ))}
     </Box>
   )
-}
-
-/** What a button does, of what is drawn with it. */
-function pressableOf(what: Press, { kept, strays, pressed }: Shown): Pressable {
-  const { station, systemVersion } = kept.line
-  const seen = { station, systemVersion }
-
-  switch (what) {
-    case 'approve':
-      return { do: 'approve', seen }
-    case 'again':
-      return { do: 'again', seen }
-    case 'fix':
-      return { do: 'fix', seen, problems: pressed?.answer?.problems ?? [] }
-    case 'accept':
-    case 'undo':
-      return { do: what, seen: strays.paths }
-  }
-}
-
-/** Takes `$`, so it is a declaration: the buttons are followed into it. */
-function buttons(
-  $: EngineInterface,
-  { Box, Button }: Kit,
-  shown: Shown,
-  { buttons: all }: Content,
-  from: number,
-  to: number,
-) {
-  const { station } = shown.kept.line
-
-  if (from >= to) return null
-
-  return (
-    <Box columnGap={BUTTON_GAP} flexWrap="wrap">
-      {all.slice(from, to).map(({ press: what, label, isMain }) => (
-        <Button
-          key={what}
-          label={label}
-          variant={isMain ? 'primary' : 'secondary'}
-          onPress={() => press($, station, pressableOf(what, shown))}
-        />
-      ))}
-      {/* Task 8: "Open studio" goes here, at Design. */}
-    </Box>
-  )
-}
-
-function working({ Progress }: Kit, { pressed }: Shown) {
-  return pressed && isWorking(pressed) ? (
-    <Progress label={workingOn(pressed)} />
-  ) : null
 }
 
 /** Beside the chat: everything, in the order it is needed. */
@@ -340,21 +246,6 @@ export async function linePane(
 
   await $.state.get({ plugin: 'factory', key: 'line' })
 
-  const { value: strays = { paths: [], isWatchOff: false } } =
-    await $.state.get({ plugin: 'factory', key: 'strays' })
-  const { value: unchecked } = await $.state.get({
-    plugin: 'factory',
-    key: 'unchecked',
-  })
-  const { value: pressed } = await $.state.get({
-    plugin: 'factory',
-    key: 'pressed',
-  })
-  const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
-  const { value: going } = await $.state.get({
-    plugin: 'factory',
-    key: 'going',
-  })
   const place = await placeOf($)
   const kept = await readLine($, place)
 
@@ -368,19 +259,7 @@ export async function linePane(
     )
   }
 
-  const shown: Shown = {
-    kept,
-    screens: (await screenNames($, place.home).catch(() => [])).length,
-    strays,
-    unchecked:
-      kept.line.station === 'design' &&
-      unchecked?.systemVersion === kept.line.systemVersion
-        ? unchecked.text
-        : undefined,
-    pressed,
-    isRunning: turn?.isRunning === true,
-    going: going?.station === kept.line.station ? going : undefined,
-  }
+  const shown = await shownOf($, place, kept)
 
   switch (placement) {
     case 'widget':

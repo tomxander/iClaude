@@ -54,23 +54,42 @@ export type Critique = {
 /**
  * What a press of a button came to: `done`; `unfit`, with the `problems` that
  * keep the station from being approved; `soon`, pressed before there was time
- * to look; `refused` for any other reason; or Claude was asked to see to it.
+ * to look; `refused` for any other reason; or Claude was asked to see to it,
+ * `asked` being for what the studio asks. `failed` is a press there that
+ * changed nothing, which is no word on an approval.
  */
 export type Outcome = {
-  is: 'done' | 'unfit' | 'soon' | 'refused' | 'fixing' | 'undoing'
+  is:
+    | 'done'
+    | 'unfit'
+    | 'soon'
+    | 'refused'
+    | 'fixing'
+    | 'undoing'
+    | 'asked'
+    | 'failed'
   text: string // whole, as the command answers it
   short?: string // for the pane, where a button does what `text` says to type
   problems?: string[]
 }
 /**
- * What became of a button of the line pane. `working` while it is at it, `by`
+ * What became of a button of the factory's panes. `working` while it is at it, `by`
  * naming the load of this code that is. `answer` is dropped once the line is
  * written, and is shown while the line is as `mark` says; `turn` counts the
  * turns begun before the press, for it to go with the next one that ends.
  */
 export type Pressed = {
   working?: {
-    action: 'approve' | 'accept' | 'fix' | 'undo' | 'again'
+    action:
+      | 'approve'
+      | 'accept'
+      | 'fix'
+      | 'undo'
+      | 'again'
+      | 'change'
+      | 'variants'
+      | 'use'
+      | 'check'
     station: Station
     by: string
   }
@@ -83,11 +102,22 @@ export type Pressed = {
  */
 export type Going = {
   id: string
-  what: 'station' | 'fix' | 'undo'
+  what: 'station' | 'fix' | 'undo' | 'change' | 'variants' | 'check'
   station: Station
   typed: string
   is: 'asked' | 'begun' | 'missed'
   isTaken?: true // while `asked`: the prompt was not refused
+}
+/** One of the three mockups a screen is tried in. */
+export type Letter = 'a' | 'b' | 'c'
+/** What the design studio shows; what is not there any more reads as the first. */
+export type View = {
+  tab: 'screens' | 'flows'
+  screen?: string // the first until one is chosen
+  width: 390 | 1440
+  state: StateName
+  pick: Letter | 'original'
+  section: number // of a long screen's drawing, from 0
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
@@ -193,10 +223,12 @@ declare module 'claude-code' {
   interface PluginState {
     factory: {
       line: Line | null
-      tab: 'flows' | 'system' | 'screens' | 'critique'
-      screen: number
-      width: 390 | 1440
-      state: StateName
+      view: View
+      // Set anew as a picture comes or fails, for the studio to be drawn again;
+      // the pictures themselves are kept in the code's memory.
+      pictures: string
+      // What the person asked for in the studio, until Claude has it.
+      words: string | null
       critique: Critique | null
       // When a station last became ready, or when the turn it did so in ended.
       // `isByApprove` where the person's own approval of the brief did it.
@@ -224,7 +256,6 @@ declare module 'claude-code' {
         off: string[]
         isOffTold: boolean
       }
-      capture: Capture | 'none' | 'working'
       // The browser found, as a path; unset until one is.
       browser: string
       // What the contrast check found on each screen looked at, by the print of what
