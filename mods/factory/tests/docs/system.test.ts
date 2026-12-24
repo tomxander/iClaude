@@ -16,6 +16,27 @@ describe('the components of system.md', () => {
     ])
   })
 
+  test('states begin where one is named, however it is written', () => {
+    const [row, toggle, button] = componentsIn(
+      `## Components
+- **Dish row**: opens the names under it; a button with aria-expanded does the same. Closed, open (arrow turned); hover on paper
+- **Name toggle**: a checkbox for each person; there is nothing to save. Everyone turns all four on. Off (muted outline), on (a tick)
+- **Main button**: stays live; it then leads to split.
+`,
+    )
+    expect(row).toEqual({
+      name: 'Dish row',
+      what: 'opens the names under it; a button with aria-expanded does the same',
+      states: 'Closed, open (arrow turned); hover on paper',
+    })
+    expect(toggle?.states).toBe('Off (muted outline), on (a tick)')
+    expect(button).toEqual({
+      name: 'Main button',
+      what: 'stays live; it then leads to split.',
+      states: '',
+    })
+  })
+
   test('none without the heading, or with nothing under it', () => {
     expect(componentsIn('')).toEqual([])
     expect(componentsIn('# System\n- Button: x\n')).toEqual([])

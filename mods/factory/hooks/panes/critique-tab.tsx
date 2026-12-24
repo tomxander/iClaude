@@ -16,7 +16,7 @@ import { look } from './view'
 const ADVICE = 'Advice only: approving is up to you.'
 const WHAT_IT_IS =
   'Claude looks at the design with fresh eyes: it scores seven areas from 1 to 5, from hierarchy to flow, and names what to change on which screen. It changes nothing by itself and takes a few minutes.'
-const NONE_PAST = 'There was no critique of this design.'
+const NONE_PAST = 'There is no critique here to look at.'
 const JUDGING = 'Claude is judging the design. It takes a few minutes.'
 const SINCE = 'The design has changed since this critique.'
 const NOTHING_FOUND = 'It found nothing to change.'
@@ -144,7 +144,7 @@ export function critiqueTab(
         <Text weight="bold">{TITLES[area]}</Text>
         {of.map(({ finding, at }) => {
           const { screen } = finding
-          const text = oneLine(finding.text, LONGEST)
+          const text = oneLine(finding.text, LONGEST).replaceAll('`', '')
           const isGone = screen !== undefined && !screens.includes(screen)
 
           found += 1 + rowsOf(text, width - 2) + air
@@ -226,7 +226,7 @@ export function critiqueInText(
 ): string {
   if (!critique) {
     return isOpen
-      ? `There is no critique yet. To have one, tell Claude: run a critique of the design. ${ADVICE}`
+      ? `There is no critique here yet. To have one, tell Claude: run a critique of the design. ${ADVICE}`
       : NONE_PAST
   }
 

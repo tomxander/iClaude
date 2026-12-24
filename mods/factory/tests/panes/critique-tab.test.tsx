@@ -186,7 +186,7 @@ describe('the Critique tab', () => {
     await ui.press({ key: 'approve' })
     await settled(table)
     await drawn(table)
-    expect(await read(ui)).toContain('There was no critique of this design')
+    expect(await read(ui)).toContain('There is no critique here to look at')
     expect(await has(ui, 'critique')).toBe(false)
   })
 })
@@ -202,7 +202,7 @@ describe('/studio critique', () => {
   test('answers in text where no pane opens', async ($, on) => {
     await atStudio(on)
     paneHost(on, { isPlaced: false })
-    expect(await studio($, 'critique')).toContain('There is no critique yet.')
+    expect(await studio($, 'critique')).toContain('There is no critique here yet.')
     await judged($)
     const text = await studio($, 'critique')
     for (const each of ['Hierarchy: 3 of 5', 'home: The total is too small. Set it at --text-hero.', 'Advice only']) {

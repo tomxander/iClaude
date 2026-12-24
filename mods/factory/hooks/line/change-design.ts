@@ -299,7 +299,9 @@ export async function changeDesign(
       case 'ready':
         return {
           is: 'done',
-          text: `${told} The design is checked and waits for your approval.`,
+          text: handed.unchecked
+            ? `${told} The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.`
+            : `${told} The design is checked and waits for your approval.`,
         }
     }
   } catch {

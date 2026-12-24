@@ -137,6 +137,32 @@ const some = (items: Item[], what: string): Item[] =>
       ]
     : items
 
+const FAINT =
+  /^(screens\/([\w-]+)\.html, state .*?) the text "(.*)" has contrast ([\d.]+:1) and needs ([\d.]+:1)\.$/s
+
+/** With no more of them than this, each is named. */
+const FEW = 2
+
+/**
+ * What a change of the person's own led to. One colour can leave every text of
+ * the design too faint, which is one thing to them; Claude is told of each.
+ */
+function summedUp(problems: string[]): string[] {
+  const faint = problems
+    .map(problem => FAINT.exec(problem))
+    .filter(each => each !== null)
+  const [first] = faint
+
+  if (!first || faint.length <= FEW) return problems
+
+  const screens = new Set(faint.map(([, , screen]) => screen)).size
+
+  return [
+    `${faint.length} texts on ${screens} ${screens === 1 ? 'screen' : 'screens'} are too faint now, like “${first[3]}” on ${first[2]}: ${first[4]}, where ${first[5]} is needed.`,
+    ...problems.filter(problem => !FAINT.test(problem)),
+  ]
+}
+
 const strayItems = (paths: string[]): Item[] => [
   { text: `${countOf(paths)} changed outside .factory/:` },
   ...some(
@@ -309,7 +335,10 @@ function contentFor(
           // What was done all the same comes before what it led to.
           ...(answer?.first === undefined ? [] : [[{ text: answer.first }]]),
           some(
-            (answer?.problems ?? []).map((problem, at) => ({
+            (answer?.first === undefined
+              ? (answer?.problems ?? [])
+              : summedUp(answer.problems ?? [])
+            ).map((problem, at) => ({
               text: `${at + 1}. ${problem}`,
             })),
             'to fix',

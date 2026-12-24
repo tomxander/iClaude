@@ -38,6 +38,24 @@ export async function showPane(
   return isPlaced
 }
 
+/**
+ * Puts the keys on something the pane draws, after a press of the person's: a
+ * click leaves them in the chat, where what is typed next would go to Claude.
+ * Where they are not given, as with words in the prompt, all stays as it is.
+ */
+export async function takeKeys(
+  $: EngineInterface,
+  id: PaneId,
+  key: string,
+): Promise<void> {
+  try {
+    await $.ui.open({ id, ...SEATS[id], focus: true })
+    await $.ui.focus({ requestId: id, key })
+  } catch {
+    // The field is there to be clicked.
+  }
+}
+
 /** Hides the pane where the person sees it, and shows it otherwise. */
 export async function togglePane(
   $: EngineInterface,

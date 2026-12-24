@@ -1,9 +1,16 @@
 /** A component as `system.md` lists it, on one line in its own words. */
 export type Component = { name: string; what: string; states: string }
 
+/** The start of a part that begins with the name of a state, or nearly so. */
+const STATES_FROM =
+  /[;.]\s+(?=(?:[\w-]+\s+){0,2}(?:default|rest|normal|hover|focus|focused|pressed|active|disabled|selected|loading|empty|error)\b|(?:on|off|open|closed)\b)/i
+
 const bare = (text: string) => text.replace(/\*\*|__|`/g, '').trim()
 
-/** Reads `- Name: what it is for; its states` under `## Components`. */
+/**
+ * Reads `- Name: what it is for; its states` under `## Components`. Claude may
+ * write whole sentences there: the states are what follows the first named.
+ */
 export function componentsIn(text: string): Component[] {
   const lines: string[] = []
   let isListed = false
@@ -20,12 +27,13 @@ export function componentsIn(text: string): Component[] {
 
   return lines.map(line => {
     const [name = '', ...rest] = line.split(':')
-    const [what = '', ...states] = rest.join(':').split(';')
+    const text = rest.join(':')
+    const found = STATES_FROM.exec(text)
 
     return {
       name: bare(name),
-      what: bare(what),
-      states: bare(states.join(';')),
+      what: bare(found ? text.slice(0, found.index) : text),
+      states: bare(found ? text.slice(found.index + found[0].length) : ''),
     }
   })
 }

@@ -31,6 +31,7 @@ import {
 import type { Sample } from './samples'
 import { choice } from './screens-tab'
 import type { PictureKit } from './screens-tab'
+import { takeKeys } from './toggle'
 import { look } from './view'
 
 const PARTS: readonly { part: SystemPart; title: string }[] = [
@@ -326,22 +327,26 @@ async function onSent(
 
   if (why !== undefined) {
     await look($, { editing: { name: token.name, text: typed, why } })
-    await $.ui.focus({ requestId: 'studio', key: 'token' }).catch(() => undefined)
+    await takeKeys($, 'studio', 'token')
 
     return
   }
 
   await look($, { editing: null })
-  await $.ui
-    .focus({ requestId: 'studio', key: `value-${token.name}` })
-    .catch(() => undefined)
+  await takeKeys($, 'studio', `value-${token.name}`)
   if (value !== token.value) await edit(token, value)
 }
 
 /** Opens the field of one token, and puts the keys there. */
 async function open($: EngineInterface, { name, value }: Token): Promise<void> {
   await look($, { editing: { name, text: value } })
-  await $.ui.focus({ requestId: 'studio', key: 'token' }).catch(() => undefined)
+  await takeKeys($, 'studio', 'token')
+}
+
+/** Closes the field with the value as it was. */
+async function leave($: EngineInterface, { name }: Token): Promise<void> {
+  await look($, { editing: null })
+  await takeKeys($, 'studio', `value-${name}`)
 }
 
 const partOf = ({ part }: View): SystemPart => part ?? 'colour'
@@ -527,10 +532,17 @@ export function systemTab(
     )
 
     if (editing?.name === token.name && Input) {
-      rows += 2 + (editing.why ? rowsOf(editing.why, columns - 2) : 0)
+      const why =
+        editing.why !== undefined &&
+        marked(kit, <Text wrap={isShort ? 'end' : 'wrap'}>{editing.why}</Text>)
+
+      rows +=
+        2 + (editing.why ? (isShort ? 1 : rowsOf(editing.why, columns - 2)) : 0)
 
       return (
         <Box flexDirection="column">
+          {/* Few rows scroll no further than to the field, which has the keys. */}
+          {isShort && why}
           <Input
             key="token"
             label={token.name}
@@ -539,14 +551,13 @@ export function systemTab(
             autoFocus
             onSubmit={(text: string) => onSent($, token, text, edit!)}
           />
-          {editing.why !== undefined &&
-            marked(kit, <Text>{editing.why}</Text>)}
+          {!isShort && why}
           <Box columnGap={2}>
             <Button
               key="cancel"
               plain
               label="Cancel"
-              onPress={() => look($, { editing: null })}
+              onPress={() => leave($, token)}
             />
             <Text dimColor wrap="end">{`It is ${oneLine(token.value, 60)}`}</Text>
           </Box>
@@ -620,17 +631,21 @@ export function systemTab(
     part === 'colour' && !system.colours.some(({ name }) => name === 'bg')
   const drawn = groups.map(group => {
     const widths = columnsOf(group.rows)
+    // In few rows the choice above says it, where there is only one.
+    const hasTitle = !isShort || groups.length > 1
 
-    rows += 1 + air
+    rows += (hasTitle ? 1 : 0) + air
 
     return (
       <Box flexDirection="column" rowGap={isTerminal ? 0 : 1}>
-        <Box columnGap={2}>
-          <Text weight="bold">{group.title}</Text>
-          <Text dimColor wrap="end">
-            {[`${group.prefix}*`, group.hint].filter(Boolean).join(' · ')}
-          </Text>
-        </Box>
+        {hasTitle && (
+          <Box columnGap={2}>
+            <Text weight="bold">{group.title}</Text>
+            <Text dimColor wrap="end">
+              {[`${group.prefix}*`, group.hint].filter(Boolean).join(' · ')}
+            </Text>
+          </Box>
+        )}
         {group.rows.map(row => rowOf(row, widths))}
       </Box>
     )

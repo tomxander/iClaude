@@ -12,6 +12,7 @@ import {
   settled,
 } from '../fixtures/studio'
 import type { Table } from '../fixtures/studio'
+import { CHROME } from '../fixtures/browser'
 import { GOOD } from '../fixtures/design'
 import { atDesign, designReady } from '../fixtures/lines'
 import { endTurn, has, paneHost, read, startTurn } from '../fixtures/pane'
@@ -124,6 +125,40 @@ describe('the System tab', () => {
     expect(table.files[TOKENS]).toBe(GOOD[TOKENS]!)
   })
 
+  test('the field takes the keys, which a click leaves in the chat', async ($, on) => {
+    const asked: string[] = []
+    await atStudio(on)
+    on('ui.open', (_$, e) => {
+      asked.push(`open ${e.id} ${e.focus === true}`)
+
+      return { value: { isPlaced: true } }
+    })
+    const ui = await atSystem($)
+    await ui.press({ key: 'value---color-ink' })
+    // Which element gets them the kit does not say; it was seen on a terminal.
+    expect(asked).toEqual(['open studio true'])
+    await enter(ui, 'token', 'bluish')
+    expect(asked).toHaveLength(2)
+    await ui.press({ key: 'cancel' })
+    expect(asked).toHaveLength(3)
+  })
+
+  test('in few rows why it is refused stands over the field, in one row', async ($, on) => {
+    // The two rows that scroll there end with what has the keys.
+    await atStudio(on)
+    const ui = await atSystem($, undefined, 'terminal', { bodyColumns: 56, bodyRows: 6 })
+    await ui.press({ key: 'value---color-ink' })
+    await enter(ui, 'token', 'bluish')
+    const drawing = JSON.stringify(await ui.drawn())
+    const why = drawing.indexOf('is not a colour')
+    expect(why > 0).toBe(true)
+    expect(why < drawing.indexOf('"token"')).toBe(true)
+    const [text] = (await ui.findAll({ type: 'Text' })).filter(each =>
+      each.text?.includes('is not a colour'),
+    )
+    expect(text?.props.wrap).toBe('end')
+  })
+
   test('the value it has already changes nothing', async ($, on) => {
     const table = await atStudio(on)
     const ui = await atSystem($)
@@ -177,6 +212,46 @@ describe('the System tab', () => {
     await drawn(table)
     expect(table.line()?.status.design).toBe('ready')
     expect(await has(ui, 'approve')).toBe(true)
+  })
+
+  test('where contrast cannot be checked, that is said', async ($, on) => {
+    const table = await atStudio(on)
+    delete table.files[CHROME]
+    const ui = await atSystem($)
+    await edit(ui, table, '--color-ink', '#bbbbbb')
+    expect(await read(ui)).toContain(
+      '--color-ink is #bbbbbb now. The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.',
+    )
+    expect(await read(ui)).not.toContain('is checked')
+    expect(await read(ui)).toContain('fails AA')
+    expect(await has(ui, 'putback')).toBe(true)
+  })
+
+  test('many texts that fail are summed up, and Claude gets each', async ($, on) => {
+    const table = await atStudio(on, designReady(), {}, shot => {
+      const isFaint = String(table.files[TOKENS]).includes('#bbbbbb')
+
+      return JSON.stringify({
+        w: shot.width,
+        h: 800,
+        bg: 'rgb(255, 255, 255)',
+        paint: ['Soup', 'Bread', 'Wine'].map((s, at) => ({
+          k: 'text', x: 0, y: 20 + at * 20, w: 50, s, size: 16, weight: 400, family: 'serif',
+          color: isFaint ? 'rgb(187, 187, 187)' : 'rgb(0, 0, 0)',
+        })),
+        png: '',
+      })
+    })
+    const ui = await atSystem($)
+    await edit(ui, table, '--color-ink', '#bbbbbb')
+    const text = await read(ui)
+    expect(text).toContain(
+      '12 texts on 3 screens are too faint now, like “Soup” on history: 1.91:1, where 4.5:1 is needed.',
+    )
+    expect(text).not.toContain('Bread')
+    await ui.press({ key: 'fix' })
+    await settled(table)
+    expect([...table.told(), ...table.prompts].join()).toContain('Bread')
   })
 
   test('the other parts, each with its tokens', async ($, on) => {
