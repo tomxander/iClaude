@@ -13,7 +13,8 @@ import { fields } from './page/fields.mjs'
 import { inks } from './page/inks.mjs'
 import { lines } from './page/lines.mjs'
 import { ground, measure } from './page/measure.mjs'
-import { heightOf, prepare, stretch, unname } from './page/prepare.mjs'
+import { heightOf, loadFonts, prepare, stretch } from './page/prepare.mjs'
+import { reading } from './page/reading.mjs'
 import { turns } from './page/turns.mjs'
 import { STYLES } from './paint/index.mjs'
 
@@ -87,7 +88,11 @@ async function load(link, session, { address, width }) {
     worldName: 'factory',
   })
 
-  return (what, ...given) => call(send, executionContextId, what, given)
+  const run = (what, ...given) => call(send, executionContextId, what, given)
+
+  await run(reading)
+
+  return run
 }
 
 /** What the page tells of itself beside Chrome's record of it. */
@@ -150,11 +155,8 @@ async function placesOf(file) {
   return { main, design }
 }
 
-/**
- * Opens a state of a mockup and answers all there is to draw it up from, with
- * `ask` for what turns out to be missing.
- */
-export async function open({ browser, file, width, state, isPng }) {
+/** Opens a mockup in a Chrome of its own, as it is. */
+export async function begin({ browser, file, width }) {
   const { main, design } = await placesOf(file)
   const address = pathToFileURL(resolve(file)).href
   const body = await contentOf(main)
@@ -168,25 +170,37 @@ export async function open({ browser, file, width, state, isPng }) {
 
   guard(link, session, { address, body, design, main })
 
-  const run = await load(link, session, { address, width })
+  return {
+    run: await load(link, session, { address, width }),
+    send: (name, params) => link.send(name, params, session),
+    sendRaw: (name, params) => link.sendRaw(name, params, session),
+  }
+}
 
-  await run(unname)
+/** Shows a state of an open mockup as a whole; answers how tall it is. */
+export async function show(run, state) {
   if ((await run(prepare, state)).isMissing) {
     throw new Failure(`it has no <section data-state="${state}">`)
   }
-  await within(run('() => document.fonts.ready.then(() => true)'), FONTS_MS)
+  await within(run(loadFonts), FONTS_MS)
   await run(stretch)
 
-  const h = await run(heightOf)
-  const send = (name, params) => link.send(name, params, session)
+  return run(heightOf)
+}
+
+/**
+ * Opens a state of a mockup and answers all there is to draw it up from, with
+ * `ask` for what turns out to be missing.
+ */
+export async function open({ browser, file, width, state, isPng }) {
+  const { run, send, sendRaw } = await begin({ browser, file, width })
+  const h = await show(run, state)
   // First, since reading the page changes it.
   const png = isPng ? await screenshot(send, width, h) : undefined
   const settled = await settle(run)
-  const snapshot = await link.sendRaw(
-    'DOMSnapshot.captureSnapshot',
-    { computedStyles: STYLES },
-    session,
-  )
+  const snapshot = await sendRaw('DOMSnapshot.captureSnapshot', {
+    computedStyles: STYLES,
+  })
 
   return {
     page: { snapshot, settled, size: { w: width, h } },

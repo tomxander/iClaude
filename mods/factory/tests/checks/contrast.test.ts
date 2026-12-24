@@ -332,3 +332,71 @@ describe('contrast', () => {
     expect(found([ring([{ s: 'Ink', color: '#111' }])])).toEqual([])
   })
 })
+
+describe('contrast: lines drawn along the words', () => {
+  const strike = (fill: string) => box({ x: 10, y: 43.7, w: 100, h: 3, fill, isLine: true })
+
+  test('neither one beneath the words nor one over them counts', () => {
+    const ink = text('rgb(28, 36, 32)')
+
+    expect(found([strike('rgb(170, 17, 17)'), ink])).toEqual([])
+    expect(found([ink, strike('rgb(28, 36, 32)')])).toEqual([])
+    // What is behind the line is still what the words are on.
+    const pale = text('rgb(200, 200, 200)')
+    expect(found([pale, strike('rgb(28, 36, 32)')]).join()).toMatch(/"Hello" has contrast 1\.6/)
+    expect(found([strike('rgb(28, 36, 32)'), pale]).join()).toMatch(/"Hello" has contrast 1\.6/)
+  })
+})
+
+describe('contrast: what cannot be known is named', () => {
+  test('words and labels that are marked so, and what lies on such a box', () => {
+    const drawing: Paint = {
+      k: 'svg',
+      x: 0,
+      y: 100,
+      w: 100,
+      h: 100,
+      viewBox: '0 0 100 100',
+      attrs: {},
+      inner: '',
+      inked: { cell: 100, across: 1, marks: '0' },
+      labels: [
+        { s: 'Label', x: 5, y: 110, w: 40, h: 12, size: 12, weight: 400, color: 'rgb(0, 0, 0)', isUnknown: true },
+      ],
+    }
+    const paint = [
+      { ...text('rgb(250, 250, 250)', { s: 'Dimmed' }), isUnknown: true as const },
+      drawing,
+      { ...box({ y: 300, fill: 'rgb(0, 0, 0)' }), isUnknown: true as const },
+      { ...text('rgb(0, 0, 0)', { s: 'On it' }), y: 340 },
+    ]
+
+    expect(found(paint)).toEqual([])
+    expect(unmeasured(paint)).toEqual(['Dimmed', 'Label', 'On it'])
+  })
+
+  test('a box that is not known to cover hides nothing', () => {
+    const paint = [
+      text('rgb(200, 200, 200)'),
+      { ...box({ fill: 'rgb(0, 0, 0)' }), isUnknown: true as const },
+    ]
+
+    expect(found(paint)).toHaveLength(1)
+  })
+})
+
+describe('contrast: what a scroller keeps out of view', () => {
+  const view = (color: string): Paint[] => [
+    box({ fill: 'rgb(0, 0, 0)' }),
+    text(color, { s: 'Far down' }),
+  ]
+  const look = (views: Paint[][]) =>
+    contrastIn('home', { ...capture([text('rgb(0, 0, 0)')]), views })
+
+  test('is measured on what it has behind it once scrolled to', () => {
+    expect(look([view('rgb(255, 255, 255)')])).toEqual({ problems: [], unmeasured: [] })
+    expect(look([view('rgb(60, 60, 60)')]).problems.join()).toMatch(
+      /^screens\/home\.html: the text "Far down" has contrast 1\.\d+:1 and needs 4\.5:1\.$/,
+    )
+  })
+})

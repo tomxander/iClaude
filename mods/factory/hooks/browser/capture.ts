@@ -89,6 +89,9 @@ const isPaint = (value: unknown): value is Paint =>
       typeof value.color === 'string') ||
     (value.k === 'svg' && typeof value.inner === 'string'))
 
+const isPaints = (value: unknown): value is Paint[] =>
+  Array.isArray(value) && value.every(isPaint)
+
 function captureFrom(text: string): Capture | undefined {
   let value: unknown
 
@@ -102,8 +105,9 @@ function captureFrom(text: string): Capture | undefined {
     typeof value.w === 'number' &&
     typeof value.h === 'number' &&
     typeof value.bg === 'string' &&
-    Array.isArray(value.paint) &&
-    value.paint.every(isPaint)
+    isPaints(value.paint) &&
+    (value.views === undefined ||
+      (Array.isArray(value.views) && value.views.every(isPaints)))
     ? (value as Capture)
     : undefined
 }

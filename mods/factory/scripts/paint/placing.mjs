@@ -1,6 +1,6 @@
 // Where things are on the page: how they are turned, what cuts them off.
 
-import { bordersOf, cornersOf, fadeOf } from './tree.mjs'
+import { bordersOf, cornersOf, fadeOf, isVeiled } from './tree.mjs'
 import { isNear, once, round } from './values.mjs'
 
 const LEVEL = [1, 0, 0, 1, 0, 0]
@@ -25,6 +25,89 @@ const turnOf = once(({ told, parent }) => {
 
   return told.turn ? times(above, told.turn) : above
 })
+
+/** Its turn with all it has around it scrolled as `scroll` says. */
+function scrolledTurn(element, isText) {
+  const panes = cuttersOf(element, isText).filter(({ scroll }) => scroll)
+  const line = []
+
+  if (panes.length === 0) return turnOf(element)
+  for (let each = element; each; each = each.parent) line.unshift(each)
+
+  return line.reduce((turn, each) => {
+    const own = each.told.turn ? times(turn, each.told.turn) : turn
+
+    return panes.includes(each)
+      ? times(own, [1, 0, 0, 1, -each.scroll.x, -each.scroll.y])
+      : own
+  }, LEVEL)
+}
+
+const boxTurn = once(element => scrolledTurn(element, false))
+const textTurn = once(element => scrolledTurn(element, true))
+
+const isScroller = value => value === 'auto' || value === 'scroll'
+
+/** Further off than that things are put to be away, not to be scrolled to. */
+const AWAY = 5000
+
+/**
+ * How far each scroller around something has to go for words in it to be in
+ * its middle, where they are not in view yet: undefined where they are, and
+ * `isBefore` where they lie before the start, which not every one can go to.
+ */
+export function scrollsTo({ x, y, w, h }, element, isText) {
+  const needs = new Map()
+  let isOut = false
+  let isBefore = false
+  let area = { x, y }
+
+  for (const pane of cuttersOf(element, isText)) {
+    const its = insideOf(pane, [0, 0])
+    const go = { x: 0, y: 0 }
+
+    for (const [way, size, start, end] of [
+      ['x', w, its.x, its.right],
+      ['y', h, its.y, its.low],
+    ]) {
+      if (!isScroller(pane.style[`overflow-${way}`])) continue
+
+      const now = area[way] - (pane.scroll?.[way] ?? 0)
+      const shown = Math.min(now + size, end) - Math.max(now, start)
+      const room = end - start
+
+      if (shown >= Math.min(size, room) * 0.9) {
+        go[way] = area[way] - now
+        continue
+      }
+      go[way] =
+        size < room ? area[way] + size / 2 - (start + end) / 2 : area[way] - start
+      if (go[way] < -AWAY) return undefined
+      isBefore ||= go[way] < 0 && now < start
+      go[way] = Math.max(go[way], 0)
+      isOut = true
+    }
+
+    needs.set(pane.node, go)
+    area = { x: area.x - go.x, y: area.y - go.y }
+  }
+
+  return isOut ? { needs, isBefore } : undefined
+}
+
+/** A page with its scrollers gone as far as `needs` says. */
+export function scrolled(elements, needs) {
+  const copies = new Map(
+    elements.map(each => [each, { ...each, scroll: needs.get(each.node) }]),
+  )
+
+  for (const copy of copies.values()) {
+    copy.parent = copies.get(copy.parent)
+    copy.inside = copy.inside.map(each => copies.get(each) ?? each)
+  }
+
+  return [...copies.values()]
+}
 
 const isCutting = value =>
   value !== undefined && value !== '' && value !== 'visible'
@@ -76,13 +159,13 @@ function cuttersOf(element, isText) {
 
 /** The area left of the page by all that cuts, or undefined without any. */
 function clipFor(element, isText) {
-  const turn = turnOf(element)
+  const turn = isText ? textTurn(element) : boxTurn(element)
   const edge = { x: -1e5, y: -1e5, right: 1e5, low: 1e5 }
   const rounds = []
   let isAny = false
 
   for (const each of cuttersOf(element, isText)) {
-    const its = turnOf(each)
+    const its = boxTurn(each)
     const isSame = its.every((value, at) => isNear(value, turn[at], 1e-3))
     if (!isSame && !(isShift(its) && isShift(turn))) continue
 
@@ -186,13 +269,14 @@ function shifted(paint, dx, dy) {
  */
 export function placed({ within, own, ...paint }, element, page) {
   const isText = paint.k === 'text'
-  const turn = turnOf(element)
+  const turn = isText ? textTurn(element) : boxTurn(element)
   const isMoved = isShift(turn)
   const [dx, dy] = isMoved ? [turn[4], turn[5]] : [0, 0]
   const fade = fadeOf(element)
   const item = {
     ...(own ? paint : shifted(paint, dx, dy)),
     ...(fade.length > 0 && { fade }),
+    ...(isVeiled(element) && { isUnknown: true }),
   }
 
   if (own) {

@@ -1,19 +1,14 @@
 /**
  * In the page: what its form controls show, which is no part of its own text.
- * Stands alone, for it is sent there as text.
+ * Goes by the `factory` of reading.mjs. A control has no names in its way.
  */
 export function fields() {
-  const MARK = 'data-factory-mark'
-  const told = {}
-  let marks = document.querySelectorAll(`[${MARK}]`).length
-  const mark = element => {
-    if (!element.hasAttribute(MARK)) element.setAttribute(MARK, ++marks)
-    return (told[element.getAttribute(MARK)] ??= {})
-  }
+  const { all, inPage, of } = factory
+  const { told, mark } = factory.notes()
 
   /** The lines a field shows of a text, found by laying a copy of it out. */
   const linesIn = (element, css, text, isWrapped) => {
-    const copy = document.createElement('div')
+    const copy = inPage('createElement')('div')
     // Not `clientWidth`, which leaves a field's padding out in Chrome.
     const width = [
       'paddingLeft',
@@ -43,12 +38,12 @@ export function fields() {
       set(name, css.getPropertyValue(name))
     }
     copy.textContent = text.slice(0, 2000)
-    document.documentElement.append(copy)
+    of(inPage('documentElement'), 'append')(copy)
 
     const home = copy.getBoundingClientRect()
     const node = copy.firstChild
     const lines = []
-    const range = document.createRange()
+    const range = inPage('createRange')()
 
     for (let at = 0; node && at < node.length; at++) {
       range.setStart(node, at)
@@ -90,8 +85,8 @@ export function fields() {
     }
   }
 
-  for (const element of document.body.querySelectorAll('*')) {
-    const name = element.localName
+  for (const element of all('body *')) {
+    const name = of(element, 'localName')
 
     if (name === 'input' || name === 'textarea' || name === 'select') {
       const css = getComputedStyle(element)

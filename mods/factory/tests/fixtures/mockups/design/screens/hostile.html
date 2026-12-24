@@ -24,6 +24,9 @@ p { font-family: x; background: url(OUTSIDE/background.png); }
 <form style="transform: rotate(1deg); position: sticky; top: 0; background: rgb(4, 5, 6)">
 <input name="style"><input name="getAttribute"><input name="childNodes"><input name="getBoundingClientRect"><input name="setAttribute"><input name="hasAttribute" id="parentElement"><input name="offsetHeight" type="radio" checked>
 </form>
+<form id="factory-none" style="position: sticky; top: 0; transform: rotate(1deg)"><input name="style"><input name="closest"><input name="localName"><input name="children"><input name="offsetWidth"></form>
+<form id="lent" name="documentElement"><input name="contains"><input name="hasAttribute"></form><form name="fonts"></form><form name="getAnimations"></form><form name="createRange"></form>
+<svg width="9" height="9"><rect width="9" height="9" fill="url(#lent)"/></svg>
 <form name="querySelectorAll"></form><img name="createElement" alt=""><img name="body" alt="">
 <iframe srcdoc="<meta http-equiv=refresh content='0;url=OUTSIDE/srcdoc'>"></iframe>
 <img src="OUTSIDE/image.png" alt="" onerror="document.body.innerHTML = 'RAN'">

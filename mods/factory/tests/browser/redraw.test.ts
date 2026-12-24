@@ -339,10 +339,32 @@ describe('redraw: what a page may not bring along', () => {
       expect(svg, inner.slice(0, 40)).not.toMatch(/<mask|<pattern|m1/)
       expect(svg).toContain('#d4d4d4')
     }
+    // A browser takes the first with an id, and so must the count.
+    for (const twin of ['<g id="ID"></g>', '<g id="ID"/>']) {
+      const inner = bomb('mask', 'mask').replace(
+        /<mask id="(m\d)">/g,
+        (whole, id) => whole + twin.replace('ID', id),
+      )
+      const svg = drawn(icon(inner))
+      expect(svg, twin).not.toMatch(/<mask/)
+      expect(svg).toContain('#d4d4d4')
+    }
     // A mask that fades by a gradient is ordinary.
     const fade =
       '<linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><mask id="m"><rect width="9" height="9" fill="url(#g)"/></mask><rect width="9" height="9" mask="url(#m)"/>'
     expect(drawn(icon(fade))).toMatch(/<mask .*mask="url/)
+  })
+
+  test('an id is written once, for the first that has it', () => {
+    const svg = drawn(
+      icon(
+        '<mask id="a"><g id="a"><rect id="b"/></g></mask><circle id="b" r="3"/><path id="a" d="M0 0"/>',
+      ),
+    )
+    const named = [...svg.matchAll(/<(\w+)[^>]* id="factory-\w+-(\w+)"/g)]
+
+    expect(named.map(([, name, id]) => `${name} ${id}`)).toEqual(['mask a', 'rect b'])
+    expect(svg).toMatch(/<circle r="3"\/><path d="M0 0"\/>/)
   })
 
   test('colours, numbers and view boxes are only what they should be', () => {

@@ -1,19 +1,33 @@
 // The folder a run keeps its Chrome's profile in, and those of runs that were
 // killed before they could take theirs away.
 
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { lstat, readFile, readdir, readlink, rm } from 'node:fs/promises'
+import { constants, mkdtempSync, readlinkSync, writeFileSync } from 'node:fs'
+import { lstat, open, readFile, readdir, readlink, rm } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 const PREFIX = 'factory-chrome-'
 const NAME = /^factory-chrome-[A-Za-z0-9]{6}$/
 const OWNER = 'owner.json'
+/** The most bytes a note of whose a folder is may have. */
+const MOST_NOTE = 1000
 
 export const profileIn = folder => join(folder, 'profile')
 
 /** Makes a folder for this run, at once: no signal comes in between. */
 export const makeFolder = () => mkdtempSync(join(tmpdir(), PREFIX))
+
+/**
+ * The list of processes this one is in, on Linux: a container may share the
+ * temporary folder and the name of this machine, and not know its processes.
+ */
+function spaceOf() {
+  try {
+    return readlinkSync('/proc/self/ns/pid')
+  } catch {
+    return ''
+  }
+}
 
 /** Notes who holds the folder: this script, and its Chrome once it runs. */
 export const noteOwner = (folder, chrome) =>
@@ -21,6 +35,7 @@ export const noteOwner = (folder, chrome) =>
     join(folder, OWNER),
     JSON.stringify({
       host: hostname(),
+      space: spaceOf(),
       pids: [process.pid, ...(chrome ? [chrome] : [])],
     }),
   )
@@ -64,6 +79,27 @@ async function isRunning(pid) {
   }
 }
 
+/** What a folder says of whose it is, read only from a small file of its own. */
+async function ownerOf(folder) {
+  const path = join(folder, OWNER)
+  // Neither a link, which leads elsewhere, nor a pipe, which has no end.
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants
+
+  if (!(await lstat(path)).isFile()) return {}
+
+  const file = await open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+
+  try {
+    const found = await file.stat()
+
+    return found.isFile() && found.size <= MOST_NOTE
+      ? JSON.parse(await file.readFile('utf8'))
+      : {}
+  } finally {
+    await file.close()
+  }
+}
+
 /** Whether a folder is one of ours, on this machine, that no process holds. */
 async function isLeft(folder) {
   const found = await lstat(folder)
@@ -71,10 +107,10 @@ async function isLeft(folder) {
 
   if (!found.isDirectory() || !isOwn) return false
 
-  const { host, pids } = JSON.parse(await readFile(join(folder, OWNER), 'utf8'))
-
+  const { host, space, pids } = await ownerOf(folder)
   const isTold =
     host === hostname() &&
+    space === spaceOf() &&
     Array.isArray(pids) &&
     pids.length > 0 &&
     pids.every(pid => Number.isInteger(pid) && pid > 0)

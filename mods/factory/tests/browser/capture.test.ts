@@ -186,6 +186,18 @@ describe('capture', () => {
     ).toMatch(/too much/)
   })
 
+  test('what scrollers keep out of view is looked over as the rest is', async () => {
+    const page = pictureOf([{ s: 'In view' }])
+    const views = [pictureOf([{ s: 'Far down' }]).paint]
+    const { $ } = withChrome(() => JSON.stringify({ ...page, views }))
+
+    expect(await capture($, asked)).toEqual({ ...page, views })
+    for (const wrong of ['x', [1], [[{ k: 'text' }]]]) {
+      const stdout = JSON.stringify({ ...page, views: wrong })
+      expect(await failure(() => stdout), stdout).toMatch(/could not be read/)
+    }
+  })
+
   test('a name that is no screen name is never made a path', async () => {
     for (const screen of ['../home', 'My Screen', '', 'a/b']) {
       expect(await failure(() => 'x', { screen }), screen).toMatch(/lowercase/)

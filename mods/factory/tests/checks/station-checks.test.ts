@@ -140,11 +140,69 @@ describe('the drawn check: what is not known', () => {
       screen === 'home' ? JSON.stringify(PHOTO) : picture(),
     )
     const told =
-      '1 text on a picture or drawing was not measured: "On a photo" (home).'
+      'The contrast of 1 text could not be measured, so look at it yourself: "On a photo" on home.'
 
     expect(await station($, ready)).toMatch(/Design is ready/)
     await clock.advance(5000)
     expect(await factory($, 'approve')).toContain(told)
+  })
+
+  test('the person is told of a few, and Claude of all by screen', async ($, on) => {
+    const texts = (of: string, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ s: `${of} ${i + 1}` }))
+    const { clock } = await drawn(on, atDesign(), ({ screen }) => {
+      const seen = pictureOf(
+        screen === 'home' ? texts('Home', 2) : screen === 'split' ? texts('Split', 9) : [],
+      )
+      seen.paint.unshift({ ...PHOTO.paint[0]! })
+
+      return JSON.stringify(seen)
+    })
+    const short =
+      'The contrast of 11 texts could not be measured, so look at them yourself: "Home 1" and "Home 2" on home, "Split 1" on split, and 8 more.'
+
+    const told = await station($, ready)
+    expect(told).toContain(`${short} Tell the person that too.`)
+    expect(told).toContain(
+      'All of them, for you to look at: "Home 1", "Home 2" on home; "Split 1", "Split 2", "Split 3", "Split 4", "Split 5", "Split 6", "Split 7", "Split 8", "Split 9" on split.',
+    )
+    await clock.advance(5000)
+    const approved = await factory($, 'approve')
+    expect(approved).toContain(short)
+    expect(approved).not.toContain('Split 2')
+  })
+
+  test('a list without end is cut, and says by how much', async ($, on) => {
+    await drawn(on, atDesign(), ({ screen }) => {
+      const seen = pictureOf(
+        Array.from({ length: screen === 'home' ? 130 : 0 }, (_, i) => ({ s: `Row ${i + 1}` })),
+      )
+      seen.h = 5000
+      seen.paint.unshift({ ...PHOTO.paint[0]!, h: 5000 } as (typeof PHOTO.paint)[0])
+
+      return JSON.stringify(seen)
+    })
+
+    const told = await station($, ready)
+    expect(told).toContain('contrast of 130 texts')
+    expect(told).toContain('"Row 100" on home; and 30 more.')
+    expect(told).not.toContain('"Row 101"')
+  })
+
+  test('what could not be measured is told beside the faults', async ($, on) => {
+    await drawn(on, atDesign(), ({ screen }) => {
+      const seen = pictureOf([{ s: 'Pale', color: GREY }])
+      if (screen === 'home') {
+        seen.paint.push(
+          { ...PHOTO.paint[0]!, y: 500 },
+          { ...pictureOf([{ s: 'On it' }]).paint[0]!, y: 600 },
+        )
+      }
+
+      return JSON.stringify(seen)
+    })
+
+    expect(await station($, ready)).toMatch(/not ready.*contrast of 1 text could.*All of them.*"On it" on home/s)
   })
 
   test('a screen that fails by itself takes no other with it', async ($, on) => {

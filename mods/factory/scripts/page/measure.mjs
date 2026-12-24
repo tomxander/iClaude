@@ -1,15 +1,14 @@
-// In the page, each sent there as text: each must stand alone.
+// In the page, by the `factory` of reading.mjs.
 
 /** What colour the browser and the page have where nothing is painted. */
 export function ground() {
-  const root = getComputedStyle(document.documentElement)
-  const isBare = css =>
-    css.backgroundImage === 'none' &&
-    /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(css.backgroundColor)
-  const isRootBare = isBare(root)
-  const probe = document.createElement('i')
+  const { alphaOf, inPage, of } = factory
+  const root = inPage('documentElement')
+  const { backgroundColor, backgroundImage } = getComputedStyle(root)
+  const isRootBare = backgroundImage === 'none' && alphaOf(backgroundColor) === 0
+  const probe = inPage('createElement')('i')
   probe.style.setProperty('background-color', 'Canvas', 'important')
-  document.documentElement.append(probe)
+  of(root, 'append')(probe)
   const plain = getComputedStyle(probe).backgroundColor
   probe.remove()
 
@@ -18,7 +17,7 @@ export function ground() {
 
 /** In the page: what the asked colours, fonts and cut texts come to. */
 export function measure({ colours, fonts, cuts, widths }) {
-  const canvas = document.createElement('canvas').getContext('2d', {
+  const canvas = factory.inPage('createElement')('canvas').getContext('2d', {
     willReadFrequently: true,
   })
   const width = (font, spacing, text) => {

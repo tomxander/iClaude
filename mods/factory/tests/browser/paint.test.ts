@@ -143,6 +143,8 @@ describe('paintOf: a page as Chrome laid it out', () => {
       { w: 200, h: 40, border: [[0, inset], [0, inset], [3, inset], [0, inset]] },
     ])
     expect(line).toMatchObject({ w: 208, h: 48, r: 8 })
+    // The one whose edge is blurred, wherever it would be.
+    expect(JSON.stringify(page.paint)).not.toContain('28, 29, 30')
     expect(placeOf(page, line) > placeOf(page, textIn(page, 'Outlined'))).toBe(true)
   })
 
@@ -169,6 +171,7 @@ describe('paintOf: a page as Chrome laid it out', () => {
       r: 0,
       border: [],
       fill: 'rgb(10, 11, 12)',
+      isLine: true,
     })
     expect(textIn(page, 'Hyphen-').w > 50).toBe(true)
   })
@@ -202,11 +205,85 @@ describe('paintOf: a page as Chrome laid it out', () => {
     expect(textIn(page, 'Down').turn!.slice(0, 4)).toEqual([0, 1, -1, 0])
   })
 
+  test('a line through words lies over them, and is marked', async () => {
+    const page = await drawnUp()
+    const words = textIn(page, 'Struck')
+    const line = page.paint[placeOf(page, words) + 1]!
+
+    expect(line).toMatchObject({ h: 3, fill: 'rgb(170, 17, 17)', isLine: true })
+  })
+
+  test('what a colour paints is told by its alpha', async () => {
+    const { problems, unmeasured } = contrastIn('parts', await drawnUp())
+
+    for (const s of ['On bare', 'On black', 'On rust', 'Rusty']) {
+      expect(unmeasured, s).toContain(s)
+      expect(problems.join('\n'), s).not.toContain(`"${s}"`)
+    }
+    for (const s of ['See', 'Clear']) expect(unmeasured, s).not.toContain(s)
+  })
+
+  test('words of a drawing: faded, along a path, and filled with no colour', async () => {
+    const page = await drawnUp()
+    const { labels } = page.paint.find(
+      (each): each is Svg => each.k === 'svg' && !!each.labels?.some(({ s }) => s === 'Faded'),
+    )!
+    const label = (words: string) => labels!.filter(({ s }) => s === words)
+
+    expect(label('Faded')).toMatchObject([{ color: 'rgba(17, 34, 51, 0.25)' }])
+    expect(label('In a faded group')).toMatchObject([{ color: 'rgba(17, 34, 51, 0.25)' }])
+    expect(label('Not painted')).toEqual([])
+    // One for each letter, where it is on the path.
+    const arc = label('Pale words on an arc')
+    expect(arc).toHaveLength(16)
+    expect(arc[8]!.y < arc[0]!.y - 5).toBe(true)
+
+    const { problems, unmeasured } = contrastIn('parts', page)
+    expect(problems.join('\n')).toMatch(/"Faded".*"In a faded group".*"Pale words on an arc"/s)
+    for (const s of ['By gradient', 'Outlined words', 'Filtered', 'Foreign']) {
+      expect(unmeasured, s).toContain(s)
+    }
+  })
+
+  test('what a scroller keeps out of view is measured as if scrolled to', async () => {
+    const page = await drawnUp()
+    const inView = page.paint.flatMap(each => (each.k === 'text' ? [each.s] : []))
+    const later = page.views!.flat().flatMap(each => (each.k === 'text' ? [each.s] : []))
+
+    expect(inView).toContain('Row one')
+    expect(inView).not.toContain('Row four')
+    expect([...new Set(later)].sort()).toEqual(['Chip two', 'Row four', 'Row three', 'Row two'])
+
+    const problems = contrastIn('parts', page).problems.join('\n')
+    expect(problems).toMatch(/"Row three" has contrast 1\..*"Row four" has contrast 1\./s)
+    expect(problems).toMatch(/"Chip two" has contrast 1\./)
+    expect(problems).not.toMatch(/Row one|Row two|Never/)
+  })
+
+  test('words under a filter, a mask or a blend mode', async () => {
+    const page = await drawnUp()
+    const { problems, unmeasured } = contrastIn('parts', page)
+
+    expect(textIn(page, 'Dimmed').fade!.map(([, by]) => by)).toEqual([0.3])
+    expect(problems.join('\n')).toContain('"Dimmed"')
+    for (const s of ['Blurred', 'within', 'Masked', 'Blended']) {
+      expect(unmeasured, s).toContain(s)
+    }
+  })
+
+  test('the chosen of a group of radios styled by its name', async () => {
+    const page = await drawnUp()
+
+    expect(under(page, 'Monthly')).toMatchObject([{ fill: 'rgb(0, 51, 102)' }])
+    expect(textIn(page, 'Monthly').color).toBe('rgb(255, 255, 255)')
+    expect(under(page, 'Yearly')).toEqual([])
+  })
+
   test('the check and the drawing take all of it', async () => {
     const page = await drawnUp()
     const { problems, unmeasured } = contrastIn('parts', page)
 
-    expect(unmeasured).toEqual(['On a picture'])
+    expect(unmeasured[0]).toBe('On a picture')
     expect(problems.join('\n')).not.toMatch(/Group|Behind|Cut off|Turned|Mid|Filled|Down|Ringed/)
     expect(problems.join('\n')).toMatch(/"Along".*"In"/s)
     expect(redraw(page, 0).leftOut).toBe(undefined)

@@ -1,30 +1,32 @@
 /**
  * In the page: where its drawings paint, for those with words over or in them,
- * and the words in them. Stands alone, for it is sent there as text.
+ * and the words in them. Goes by the `factory` of reading.mjs.
  */
 export function inks() {
-  const MARK = 'data-factory-mark'
+  const { all, alphaOf, boxOf, inPage, of } = factory
+  const { told, mark } = factory.notes()
   /** Cells to a drawing, and places tried in all: a big one stays untold. */
   const MOST_CELLS = 2500
   const MOST_TRIED = 400_000
-  const told = {}
-  let marks = document.querySelectorAll(`[${MARK}]`).length
   let tried = 0
-  const mark = element => {
-    if (!element.hasAttribute(MARK)) element.setAttribute(MARK, ++marks)
-    return (told[element.getAttribute(MARK)] ??= {})
-  }
   const isMeeting = (a, b) =>
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
   const isPainting = (css, kind) =>
     css[kind] !== 'none' &&
-    css[`${kind}Opacity`] !== '0' &&
-    !/, 0\)$|\/ 0\)$/.test(css[kind])
+    Number(css[`${kind}Opacity`]) !== 0 &&
+    alphaOf(css[kind]) !== 0
+  const isStroking = css =>
+    isPainting(css, 'stroke') && parseFloat(css.strokeWidth) > 0
+  /** What is only there for others to use. */
+  const LENT = 'defs, symbol, clipPath, mask, pattern, marker'
 
   /* Where there are words outside of drawings. */
   const words = []
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  const range = document.createRange()
+  const walker = inPage('createTreeWalker')(
+    inPage('body'),
+    NodeFilter.SHOW_TEXT,
+  )
+  const range = inPage('createRange')()
 
   while (walker.nextNode()) {
     const node = walker.currentNode
@@ -32,25 +34,74 @@ export function inks() {
     range.selectNodeContents(node)
     words.push(...range.getClientRects())
   }
-  for (const field of document.querySelectorAll('input, select, textarea')) {
-    words.push(field.getBoundingClientRect())
+  for (const field of all('input, select, textarea')) {
+    words.push(boxOf(field))
   }
 
-  /** The words of a drawing, each run where it is and as large as it shows. */
+  /** How faded something in a drawing is by all it stands in there. */
+  function veilOf(element, svg) {
+    let opacity = 1
+    let isUnknown = false
+
+    for (let each = element; each && each !== svg; each = of(each, 'parentElement')) {
+      const css = getComputedStyle(each)
+
+      opacity *= Number(css.opacity)
+      isUnknown ||=
+        css.filter !== 'none' ||
+        css.maskImage !== 'none' ||
+        css.mixBlendMode !== 'normal'
+    }
+
+    return { opacity, isUnknown }
+  }
+
+  /** Where a run of words is: one place, or along a path one to a letter. */
+  function placesOf(node, isOnPath) {
+    if (!isOnPath) {
+      range.selectNodeContents(node)
+
+      return [range.getBoundingClientRect()]
+    }
+
+    return Array.from({ length: Math.min(node.length, 200) }, (_, at) => {
+      range.setStart(node, at)
+      range.setEnd(node, at + 1)
+
+      return node.data[at].trim() && range.getBoundingClientRect()
+    }).filter(Boolean)
+  }
+
+  /**
+   * The words of a drawing, each run where it is and as large as it shows;
+   * `isUnknown` where they are painted with something else than a colour.
+   */
   function labelsOf(svg) {
     const labels = []
+    const its = inPage('createTreeWalker')(svg, NodeFilter.SHOW_TEXT)
 
-    for (const element of svg.querySelectorAll('text, tspan')) {
+    while (its.nextNode()) {
+      const node = its.currentNode
+      const element = node.parentElement
+      const closest = of(element, 'closest')
+      const holder = closest('text, foreignObject')
+      const s = node.data.replace(/\s+/g, ' ').trim()
+      if (!s || !holder || closest(LENT)) continue
+
       const css = getComputedStyle(element)
-      const matrix = element.getScreenCTM()
+      const isForeign = holder.localName === 'foreignObject'
+      const isFilled = isForeign || isPainting(css, 'fill')
+      const veil = veilOf(element, svg)
+      const alpha = Number(css.fillOpacity) * veil.opacity
+      if (css.visibility !== 'visible' || veil.opacity === 0) continue
+      if (!isFilled && !isStroking(css)) continue
+
+      const matrix = holder.getScreenCTM()
       const scale = matrix ? Math.sqrt(Math.abs(matrix.a * matrix.d - matrix.b * matrix.c)) : 1
+      const isUnknown =
+        isForeign || !isFilled || veil.isUnknown || /^(url|context)/.test(css.fill)
 
-      for (const node of element.childNodes) {
-        const s = node.nodeType === 3 ? node.data.replace(/\s+/g, ' ').trim() : ''
-        if (!s || css.visibility !== 'visible' || element.closest('defs')) continue
-
-        range.selectNodeContents(node)
-        const { left, top, width, height } = range.getBoundingClientRect()
+      for (const { left, top, width, height } of placesOf(node, closest('textPath'))) {
         if (width === 0) continue
 
         labels.push({
@@ -61,8 +112,7 @@ export function inks() {
           h: Math.round(height * 10) / 10,
           size: Math.round(parseFloat(css.fontSize) * scale * 10) / 10,
           weight: Number(css.fontWeight) || 400,
-          fill: css.fill,
-          alpha: Number(css.fillOpacity),
+          ...(isUnknown ? { isUnknown } : { fill: css.fill, alpha }),
         })
       }
     }
@@ -74,21 +124,22 @@ export function inks() {
   function shapesOf(svg) {
     const shapes = []
 
-    for (const element of svg.querySelectorAll('*')) {
-      if (element.closest('defs, symbol, clipPath, mask, pattern, marker')) continue
+    for (const element of all('*', svg)) {
+      if (of(element, 'closest')(LENT)) continue
 
       const css = getComputedStyle(element)
       if (css.display === 'none' || css.visibility !== 'visible') continue
+      if (veilOf(element, svg).opacity === 0) continue
 
-      const within = element.getBoundingClientRect()
-      if (/^(use|image|foreignObject)$/.test(element.localName)) {
+      const within = boxOf(element)
+      if (/^(use|image|foreignObject)$/.test(of(element, 'localName'))) {
         shapes.push({ within })
         continue
       }
       if (!(element instanceof SVGGeometryElement)) continue
 
       const isFilled = isPainting(css, 'fill')
-      const isStroked = isPainting(css, 'stroke') && parseFloat(css.strokeWidth) > 0
+      const isStroked = isStroking(css)
       const back = element.getScreenCTM()?.inverse()
       if ((!isFilled && !isStroked) || !back) continue
 
@@ -119,7 +170,7 @@ export function inks() {
     const across = Math.ceil(home.width / cell)
     const down = Math.ceil(home.height / cell)
     const shapes = shapesOf(svg)
-    const marks = new Uint8Array(across * down)
+    const cells = new Uint8Array(across * down)
 
     for (const { within, has } of shapes) {
       const [fromX, toX] = [within.left, within.right].map(x => Math.floor((x - home.left) / cell))
@@ -128,7 +179,7 @@ export function inks() {
       for (let row = Math.max(fromY, 0); row <= Math.min(toY, down - 1); row++) {
         for (let column = Math.max(fromX, 0); column <= Math.min(toX, across - 1); column++) {
           const at = row * across + column
-          if (marks[at]) continue
+          if (cells[at]) continue
           if ((tried += 5) > MOST_TRIED) return undefined
 
           const [x, y] = [home.left + column * cell, home.top + row * cell]
@@ -141,15 +192,15 @@ export function inks() {
               [0.1, 0.9],
               [0.9, 0.9],
             ].some(([dx, dy]) => has(x + dx * cell, y + dy * cell))
-          if (isIn) marks[at] = 1
+          if (isIn) cells[at] = 1
         }
       }
     }
 
-    return { cell, across, marks: marks.join('') }
+    return { cell, across, marks: cells.join('') }
   }
 
-  for (const svg of document.body.querySelectorAll('svg')) {
+  for (const svg of all('body svg')) {
     if (svg.ownerSVGElement) continue
 
     const outer = svg.getBoundingClientRect()

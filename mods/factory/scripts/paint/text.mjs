@@ -83,6 +83,7 @@ function decorationsOf(element, item) {
       if (down === undefined) continue
       drawn.push({
         k: 'box',
+        isLine: true,
         x: item.x,
         y: item.y + down,
         w: item.w,
@@ -99,6 +100,7 @@ function decorationsOf(element, item) {
               strokes: [stroke, 'solid', 'solid', 'solid'],
             }
           : { fill, border: [] }),
+        isOver: line === 'line-through',
       })
     }
     // Neither goes into what stands in a line as one, or out of it.
@@ -130,7 +132,8 @@ function wordSpacing(element, words, w, spacing) {
 
 /**
  * One line of an element's text, its box as Chrome placed it, and the lines
- * drawn beneath it. `start` begins the whole text it is a line of.
+ * drawn along it, `isOver` on those over the letters. `start` begins the whole
+ * text it is a line of.
  */
 export function lineOf(element, line, { start = '', color, opacity = 1 } = {}) {
   const { style } = element
@@ -269,9 +272,14 @@ export function drawText(element, { all, lines }, clamps, put) {
     const made = lineOf(element, line, { start })
     if (!made) continue
 
-    made.drawn.forEach(each => put(each, element))
+    const along = isAbove =>
+      made.drawn.forEach(({ isOver, ...each }) => {
+        if (isOver === isAbove) put(each, element)
+      })
 
+    along(false)
     const item = put(made.item, element)
+    along(true)
     if (item && most > 0) clamped.last = { item, element, room }
   }
 }

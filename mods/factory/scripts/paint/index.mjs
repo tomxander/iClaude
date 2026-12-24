@@ -5,26 +5,28 @@
 // each line of text as it was broken and cased. What the record lacks, the
 // functions of scripts/page/ told before.
 
-import { answered } from './asking.mjs'
+import { answered, isAsking } from './asking.mjs'
 import { boxesOf, outlineOf, piecesOf } from './boxes.mjs'
 import { faded, read, written } from './colours.mjs'
 import { fieldOf, isControl } from './fields.mjs'
 import { inOrder } from './order.mjs'
-import { placed } from './placing.mjs'
+import { placed, scrolled, scrollsTo } from './placing.mjs'
 import { drawText } from './text.mjs'
 import { STYLES, bordersOf, isGone, isInDrawing, isUnseen, readTree } from './tree.mjs'
 import { px, round } from './values.mjs'
 
 export { STYLES }
 
-/** The words in a drawing that have a colour to be measured by. */
+/** Times a page is drawn up anew for what its scrollers hide, and in all. */
+const MOST_VIEWS = 24
+const MOST_ELEMENTS = 60_000
+
+/** The words in a drawing, with the colour to measure them by if they have one. */
 const labelsOf = labels =>
-  labels
-    .filter(({ fill }) => !/^(none|url|context)/.test(fill))
-    .map(({ fill, alpha, ...label }) => ({
-      ...label,
-      color: written(faded(read(fill), alpha)),
-    }))
+  labels.map(({ fill, alpha, ...label }) => ({
+    ...label,
+    color: label.isUnknown ? 'rgb(0, 0, 0)' : written(faded(read(fill), alpha)),
+  }))
 
 /** The drawing of an inline SVG, inside its padding. */
 function drawingOf(element) {
@@ -72,12 +74,40 @@ function groundOf(ground, plain) {
 const isBroken = ({ style, name }) =>
   style.display === 'inline' && !/^(IMG|svg)$/.test(name)
 
-function drawUp({ elements }, { plain, ground: groundName }, page) {
+const lettersOf = ({ x, y, w, size }) => ({ x, y: y - size, w, h: size })
+
+/**
+ * The things of a page in the order they are painted, `words` numbering each
+ * text and each word of a drawing: `out` has those a scroller hides.
+ */
+function drawUp(elements, { plain, ground: groundName }, page) {
   const paint = []
+  const words = new Map()
+  const out = new Map()
   const clamps = new Map()
+  let count = 0
+  /** Numbers words at a place, and notes them where they are out of view. */
+  const note = (item, area, element, isText) => {
+    const to = scrollsTo(area, element, isText)
+
+    if (to) out.set(count, { ...to, item })
+
+    return count++
+  }
   const put = (item, element) => {
-    const at = item && placed(item, element, page)
-    if (at) paint.push(at)
+    if (!item) return undefined
+
+    const isText = item.k === 'text'
+    const its =
+      isText && !item.own
+        ? [note(item, lettersOf(item), element, true)]
+        : (item.labels ?? []).map(label => note(label, label, element, false))
+    const at = placed(item, element, page)
+
+    if (at) {
+      paint.push(at)
+      words.set(at, its)
+    }
 
     return at
   }
@@ -139,7 +169,84 @@ function drawUp({ elements }, { plain, ground: groundName }, page) {
 
   if (root) inOrder(root, see)
 
-  return { bg: groundOf(ground, plain), paint }
+  return { bg: groundOf(ground, plain), paint, words, out }
+}
+
+const isMeeting = (a, b) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+/** A thing with only those of its words that are `wanted`. */
+function onlyWith({ words, out }, wanted, at) {
+  const isShown = i => {
+    const id = words.get(at)[i]
+
+    return wanted.has(id) && !out.has(id)
+  }
+
+  if (at.k === 'box') return at
+  if (at.k === 'text') return isShown(0) ? at : undefined
+
+  const labels = at.labels?.filter((_, i) => isShown(i))
+
+  // To be measured by and not to be drawn.
+  return { ...at, attrs: {}, inner: '', ...(labels && { labels }) }
+}
+
+/**
+ * What the scrollers of a page keep out of view, as lists of their own: the
+ * page drawn up again as if scrolled there, with only those words and what is
+ * by them. Those it does not get to are told as words nobody can measure.
+ */
+function viewsOf(elements, settled, page, out) {
+  const wanted = new Map(out)
+  const views = []
+  const lost = []
+  const most = Math.min(MOST_VIEWS, Math.floor(MOST_ELEMENTS / elements.length))
+
+  for (const [id, { needs, isBefore, item }] of out) {
+    if (!wanted.has(id)) continue
+    if (isBefore || views.length >= most) {
+      wanted.delete(id)
+      lost.push(item)
+      continue
+    }
+
+    const drawn = drawUp(scrolled(elements, needs), settled, page)
+    const kept = drawn.paint.flatMap(at => {
+      const its = onlyWith(drawn, wanted, at)
+
+      return its ? [{ its, ids: drawn.words.get(at) }] : []
+    })
+    const areas = kept.flatMap(({ its }) =>
+      its.k === 'text' ? [lettersOf(its)] : (its.labels ?? []),
+    )
+
+    if (areas.length > 0) {
+      views.push(
+        kept.flatMap(({ its }) =>
+          its.k === 'text' || its.turn || areas.some(area => isMeeting(area, its))
+            ? [its]
+            : [],
+        ),
+      )
+    }
+    for (const { its, ids } of kept) {
+      if (its.k !== 'box') ids.forEach(each => drawn.out.has(each) || wanted.delete(each))
+    }
+    // Gone there it is still not to be seen: something else cuts it off.
+    wanted.delete(id)
+  }
+
+  if (lost.length > 0) {
+    views.push(
+      lost.map(({ s, whole, w, size, weight }) => ({
+        ...{ k: 'text', x: 0, y: size, w, s: whole ?? s, size, weight },
+        ...{ color: 'rgb(0, 0, 0)', family: '', isUnknown: true },
+      })),
+    )
+  }
+
+  return views
 }
 
 /**
@@ -148,7 +255,13 @@ function drawUp({ elements }, { plain, ground: groundName }, page) {
  * `measure`; the list is drawn up anew until nothing is left to ask.
  */
 export function paintOf(snapshot, settled, size, ask) {
-  const tree = readTree(snapshot, settled.told)
+  const { elements } = readTree(snapshot, settled.told)
 
-  return answered(() => drawUp(tree, settled, size), ask)
+  return answered(() => {
+    const { bg, paint, out } = drawUp(elements, settled, size)
+    // Not before all it looks up is known, for they take as long again.
+    const views = isAsking() ? [] : viewsOf(elements, settled, size, out)
+
+    return { bg, paint, ...(views.length > 0 && { views }) }
+  }, ask)
 }

@@ -11,7 +11,8 @@ type Clip = NonNullable<Paint['clip']>
 /** What the contrast check finds on a picture of a screen. */
 export type Found = {
   problems: string[]
-  // The words it could not measure, for what is behind them is a picture.
+  // The words it could not measure: on a picture, under a filter, or filled
+  // with what is no single colour.
   unmeasured: string[]
 }
 
@@ -59,12 +60,12 @@ const lineOf = (text: Text, at: number): Line => ({
 })
 
 /** Every line of words in the list, those in drawings too. */
-const linesOf = ({ paint }: Capture): Line[] =>
+const linesOf = (paint: Paint[]): Line[] =>
   paint.flatMap((each, at) => {
     if (each.k === 'text') return [lineOf(each, at)]
     if (each.k !== 'svg') return []
 
-    const { clip, turn, fade } = each
+    const { clip, turn, fade, isUnknown } = each
 
     return (each.labels ?? []).map(label => ({
       ...label,
@@ -75,6 +76,7 @@ const linesOf = ({ paint }: Capture): Line[] =>
       clip,
       turn,
       fade,
+      ...(isUnknown && { isUnknown }),
     }))
   })
 
@@ -150,14 +152,18 @@ export function contrastIn(
   const unreadable = new Set<string>()
   const unmeasured = new Set<string>()
 
-  for (const line of linesOf(capture)) {
+  const all = [capture.paint, ...(capture.views ?? [])].flatMap(paint =>
+    linesOf(paint).map(line => ({ line, page: { ...capture, paint } })),
+  )
+
+  for (const { line, page } of all) {
     if (line.s.trim() === '' || DECORATION.test(line.s)) continue
 
     const words = Array.from(line.s).slice(0, SHOWN).join('')
     const named = `screens/${screen}.html${where}: the text "${words}"`
 
     try {
-      const { worst, isUnknown } = worstOf(capture, line)
+      const { worst, isUnknown } = worstOf(page, line)
 
       if (!passesAA(worst, line.size, line.weight)) {
         const need = neededFor(line.size, line.weight)

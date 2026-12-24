@@ -127,6 +127,9 @@ export type Budget = { left: number }
 /** An element with an id: from where to where of what is written it goes. */
 type Named = { from: number; to: number }
 
+/** An element not closed yet, with where it began if it has an id. */
+type Open = { name: string; named?: Named }
+
 const REFERENCE = /="url\(#([\w.-]+)\)"/g
 
 /**
@@ -168,8 +171,9 @@ function repeatsIn(written: string[], named: Map<string, Named>): number {
 /**
  * An inline SVG written out anew from the shapes and values above, well formed
  * whatever came in: a tag left open is closed, one that closes nothing goes.
- * Its ids get `prefix`, for two drawings not to share one. Undefined where it
- * repeats itself more than `budget` has left.
+ * Its ids get `prefix`, for two drawings not to share one, and of those with
+ * the same id the first keeps it, being the one a browser takes. Undefined
+ * where it repeats itself more than `budget` has left.
  */
 export function cleanDrawing(
   attrs: Record<string, string>,
@@ -188,16 +192,13 @@ export function cleanDrawing(
   )
   const written: string[] = [tag('svg', own)]
   const named = new Map<string, Named>()
-  const starts: number[] = []
-  const ids: (string | undefined)[] = []
+  const open: Open[] = []
   const closeOne = () => {
-    written.push(`</${open.pop()}>`)
+    const { name, named: its } = open.pop()!
 
-    const id = ids.pop()
-    const from = starts.pop()!
-    if (id && !named.has(id)) named.set(id, { from, to: written.length })
+    written.push(`</${name}>`)
+    if (its) its.to = written.length
   }
-  const open: string[] = []
   // The element being left out, and how deep in others of its name.
   let left: { name: string; depth: number } | undefined
 
@@ -216,7 +217,7 @@ export function cleanDrawing(
     }
 
     if (close) {
-      const at = open.lastIndexOf(name)
+      const at = open.map(each => each.name).lastIndexOf(name)
 
       if (at < 0) continue
       while (open.length > at) closeOne()
@@ -237,17 +238,22 @@ export function cleanDrawing(
       ),
       prefix,
     )
-    const alone = tag(name, attributes)
     const id = attributes.id === undefined ? undefined : String(attributes.id)
+    let its: Named | undefined
+
+    if (id !== undefined) {
+      if (named.has(id)) delete attributes.id
+      else {
+        // As it opens: one within it that has the same id comes after it.
+        its = { from: written.length, to: written.length + 1 }
+        named.set(id, its)
+      }
+    }
+
+    const alone = tag(name, attributes)
 
     written.push(self ? alone : `${alone.slice(0, -2)}>`)
-    if (!self) {
-      open.push(name)
-      ids.push(id)
-      starts.push(written.length - 1)
-    } else if (id && !named.has(id)) {
-      named.set(id, { from: written.length - 1, to: written.length })
-    }
+    if (!self) open.push({ name, named: its })
   }
 
   while (open.length > 0) closeOne()

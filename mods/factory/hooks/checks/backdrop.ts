@@ -16,6 +16,7 @@ export type Words = {
   gradient?: Gradient & { over: Rect }
   turn?: Turn
   fade?: Paint['fade']
+  isUnknown?: true
 }
 
 /** What the eye meets at a point of the words. */
@@ -53,9 +54,9 @@ function isInked({ x, y, inked }: Drawing, point: Point): boolean {
   return inked.marks[row * inked.across + column] === '1'
 }
 
-/** Whether a box or a drawing is at a place on the page. */
+/** Whether a box or a drawing is at a place, lines along words left out. */
 function isAt(paint: Paint, onPage: Point): paint is Box | Drawing {
-  if (paint.k === 'text') return false
+  if (paint.k === 'text' || (paint.k === 'box' && paint.isLine)) return false
 
   const point = pointIn(paint, onPage)
 
@@ -69,6 +70,7 @@ function isAt(paint: Paint, onPage: Point): paint is Box | Drawing {
 /** Hides all that is beneath it. */
 const isOpaque = (box: Box) =>
   !box.fade?.length &&
+  !box.isUnknown &&
   ((box.fill !== undefined && colourOf(box.fill).alpha === 1) ||
     (box.gradient !== undefined &&
       box.gradient.stops.length > 0 &&
@@ -199,13 +201,15 @@ export function meet(capture: Capture, words: Words, onPage: Point): Met {
     if (cover.k === 'box' && isAt(cover, onPage) && isOpaque(cover)) return 'hidden'
   }
 
+  if (words.isUnknown) return 'unknown'
+
   const beneath: Box[] = []
 
   for (let i = words.at - 1; i >= 0; i--) {
     const each = paint[i]!
 
     if (!isAt(each, onPage)) continue
-    if (each.k === 'svg' || each.isImage) return 'unknown'
+    if (each.k === 'svg' || each.isImage || each.isUnknown) return 'unknown'
 
     beneath.unshift(each)
 

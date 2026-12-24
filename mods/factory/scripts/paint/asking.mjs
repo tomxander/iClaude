@@ -14,6 +14,9 @@ export function look(kind, key, meanwhile) {
   return known ?? meanwhile
 }
 
+/** Whether something is still to be asked, and what is drawn up provisional. */
+export const isAsking = () => KINDS.some(kind => missing[kind].size > 0)
+
 /** What `draw` comes to once `ask` has answered all it looks up. */
 export async function answered(draw, ask) {
   answers = Object.fromEntries(KINDS.map(kind => [kind, new Map()]))

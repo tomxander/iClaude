@@ -65,6 +65,9 @@ export type Placed = {
   // at full strength together and then faded as one, `clip` and `turn` done.
   // Paints that share one follow each other in the list.
   fade?: [group: number, opacity: number][]
+  // Under a filter, a mask or a blend mode, which are not drawn: what colour
+  // it comes to on the page is not known.
+  isUnknown?: true
 }
 export type Gradient = {
   angle: number
@@ -83,6 +86,7 @@ export type Label = {
   size: number
   weight: number
   color: string
+  isUnknown?: true // `color` is not what the words are painted with
 }
 export type Paint =
   | (Placed & {
@@ -98,6 +102,7 @@ export type Paint =
       corners?: Corners // where they are not all `r`
       strokes?: [Stroke, Stroke, Stroke, Stroke] // the border's, else solid
       isImage?: true
+      isLine?: true // drawn along words, and no ground for any
     })
   | (Placed & {
       k: 'text'
@@ -140,6 +145,9 @@ export type Capture = {
   h: number
   bg: string
   paint: Paint[]
+  // What a scroller keeps out of view, to be measured and not drawn: each is
+  // a list as if scrolled there, with only those words and what is by them.
+  views?: Paint[][]
   png?: string // base64
 }
 

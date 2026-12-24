@@ -1,19 +1,12 @@
 /**
  * In the page: its inline drawings, each written out with the styles it ended
- * up with, and with what it borrows from others. Stands alone, for it is sent
- * there as text.
+ * up with, and with what it borrows from others. Goes by the `factory` of
+ * reading.mjs.
  */
 export function drawings() {
-  const MARK = 'data-factory-mark'
-  const told = {}
-  let marks = document.querySelectorAll(`[${MARK}]`).length
-  const mark = element => {
-    if (!element.hasAttribute(MARK)) element.setAttribute(MARK, ++marks)
-    return (told[element.getAttribute(MARK)] ??= {})
-  }
-  const attribute = (element, name) =>
-    Element.prototype.getAttribute.call(element, name)
-  const canvas = document.createElement('canvas').getContext('2d', {
+  const { all, alphaOf, attribute, byId, inPage, of } = factory
+  const { told, mark } = factory.notes()
+  const canvas = inPage('createElement')('canvas').getContext('2d', {
     willReadFrequently: true,
   })
 
@@ -21,13 +14,15 @@ export function drawings() {
   const rgb = css => {
     if (/^rgba?\(/.test(css) || css === 'none') return css
 
-    const alpha = /\/\s*([\d.]+%?)\s*\)$/.exec(css)?.[1]
+    const alpha = alphaOf(css)
     canvas.fillStyle = '#000'
     canvas.fillStyle = css.replace(/\s*\/\s*[^()/]*\)$/, ')')
     canvas.fillRect(0, 0, 1, 1)
     const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data
 
-    return alpha ? `rgba(${r}, ${g}, ${b}, ${alpha})` : `rgb(${r}, ${g}, ${b})`
+    return alpha < 1
+      ? `rgba(${r}, ${g}, ${b}, ${alpha})`
+      : `rgb(${r}, ${g}, ${b})`
   }
   // The ids a drawing refers to, for those outside it to be copied into it.
   let needed = new Set()
@@ -96,7 +91,7 @@ export function drawings() {
    * to read: what is written on it stands, `currentColor` being that colour.
    */
   function drawing(element, above, colour, depth) {
-    const name = element.localName
+    const name = of(element, 'localName')
 
     if (!SHAPES.test(name) || depth > 40 || size > MOST_DRAWN) return ''
 
@@ -187,15 +182,15 @@ export function drawings() {
       const link =
         attribute(element, 'href') ?? attribute(element, 'xlink:href') ?? ''
       const target = link.startsWith('#')
-        ? document.getElementById(link.slice(1))
+        ? byId(link.slice(1))
         : null
       const { x = 0, y = 0, width = '100%', height = '100%', ...rest } = kept
 
-      if (!target || target.contains(element)) return ''
+      if (!target || of(target, 'contains')(element)) return ''
 
       const own = colour ?? rgb(css.color)
       const copied =
-        target.localName === 'symbol'
+        of(target, 'localName') === 'symbol'
           ? `<svg${written({ width, height, ...(target.hasAttribute('viewBox') && { viewBox: attribute(target, 'viewBox') }) })}>${[...target.children].map(child => drawing(child, inherited, own, depth + 1)).join('')}</svg>`
           : drawing(target, inherited, own, depth + 1)
       const shift = `translate(${parseFloat(x) || 0} ${parseFloat(y) || 0})`
@@ -206,7 +201,7 @@ export function drawings() {
     // A gradient may leave its stops to another.
     const lender =
       /Gradient$/.test(name) && element.children.length === 0
-        ? document.getElementById(
+        ? byId(
             (
               attribute(element, 'href') ??
               attribute(element, 'xlink:href') ??
@@ -236,7 +231,7 @@ export function drawings() {
 
     // A copy may refer to more: the set grows while it is gone through.
     for (const id of needed) {
-      const target = document.getElementById(id)
+      const target = byId(id)
 
       if (done.has(id) || !target || root.contains(target)) continue
       done.add(id)
@@ -246,7 +241,7 @@ export function drawings() {
     return copied && `<defs>${copied}</defs>`
   }
 
-  for (const element of document.body.querySelectorAll('svg')) {
+  for (const element of all('body svg')) {
     if (element.ownerSVGElement) continue
 
     const css = getComputedStyle(element)

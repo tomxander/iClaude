@@ -4,7 +4,8 @@
 #   tests/fixtures/capture-real.sh [browser]
 #
 # Prints what was read of the recipe at both widths, then checks that a hostile
-# mockup gets nothing, that failures are told, and that nothing is left behind.
+# mockup gets nothing, that failures are told, that nothing is left behind, and
+# that getting a page ready to be read does not change how it looks.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/../../scripts/capture.mjs"
@@ -43,6 +44,28 @@ for width in 390 1440; do
     process.exit(count.svg === 1 && has("Start cooking") && has("Add a note") ? 0 : 1)
   ' "$work/$width.json"
 done
+
+# Getting a page ready changes nothing that a person would see.
+cp -r "$here/mockups/four" "$work/four"
+untouched() { # <file> <width> <state>
+  local told
+  told=$(node "$here/untouched.mjs" "$browser" "$@" 2>&1)
+  local status=$?
+  echo "      $told"
+  return $status
+}
+for width in 390 1440; do
+  for screen in design/screens/recipe design/screens/parts four/screens/booking \
+    four/screens/essay four/screens/harbour four/screens/market; do
+    check "$screen looks the same once ready, at $width px" \
+      untouched "$work/$screen.html" $width default
+  done
+  for state in default empty loading error; do
+    check "rails end where they should: $state, at $width px" \
+      untouched "$work/design/screens/rail.html" $width $state
+  done
+done
+check 'another state looks the same once ready' untouched "$recipe" 390 empty
 
 # The hostile page, with a server that writes down whoever calls it.
 node -e '
@@ -94,11 +117,26 @@ kill -KILL "$killed"
 wait "$killed" 2>/dev/null
 sleep 1.5
 check 'Chrome ends when the script is killed' is_ended
-mkdir "$TMPDIR/factory-chrome-nobody" "$TMPDIR/factory-chrome-aaaaaa" "$TMPDIR/factory-chrome-bbbbbb"
-echo "{\"host\":\"$(hostname)\",\"pids\":[$$]}" >"$TMPDIR/factory-chrome-bbbbbb/owner.json"
-capture "$recipe" 390 default nopng >/dev/null 2>&1
+# Whose they are: nobody's, in use, of another list of processes, told by a
+# link, by a pipe nobody writes to, and by far too much.
+space=$(readlink /proc/self/ns/pid || true)
+gone="{\"host\":\"$(hostname)\",\"space\":\"$space\",\"pids\":[$killed]}"
+mkdir "$TMPDIR/factory-chrome-nobody"
+for name in aaaaaa bbbbbb cccccc dddddd eeeeee ffffff; do mkdir "$TMPDIR/factory-chrome-$name"; done
+echo "${gone/$killed/$$}" >"$TMPDIR/factory-chrome-bbbbbb/owner.json"
+echo "{\"host\":\"$(hostname)\",\"space\":\"pid:[1]\",\"pids\":[$killed]}" >"$TMPDIR/factory-chrome-cccccc/owner.json"
+echo "$gone" >"$work/gone.json"
+ln -s "$work/gone.json" "$TMPDIR/factory-chrome-dddddd/owner.json"
+mkfifo "$TMPDIR/factory-chrome-eeeeee/owner.json"
+{ echo "$gone"; head -c 100000 /dev/zero | tr '\0' ' '; } >"$TMPDIR/factory-chrome-ffffff/owner.json"
+start "$recipe" 390 default nopng
+swept=$!
+for _ in $(seq 100); do kill -0 "$swept" 2>/dev/null || break; sleep 0.1; done
+check 'the sweep waits for no pipe' bash -c "! kill -0 $swept 2>/dev/null"
+kill -KILL "$swept" 2>/dev/null
+wait "$swept" 2>/dev/null
 check 'the next run takes what it left, and no folder in use or of others' \
-  test "$(ls "$TMPDIR" | tr '\n' ' ')" = 'factory-chrome-aaaaaa factory-chrome-bbbbbb factory-chrome-nobody '
+  test "$(ls "$TMPDIR" | tr '\n' ' ')" = 'factory-chrome-aaaaaa factory-chrome-bbbbbb factory-chrome-cccccc factory-chrome-dddddd factory-chrome-eeeeee factory-chrome-ffffff factory-chrome-nobody '
 rm -rf "$TMPDIR"/factory-chrome-*
 
 # A page with far too much on it.

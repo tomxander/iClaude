@@ -161,16 +161,44 @@ export function readTree({ documents: [page], strings }, told) {
   return { elements: [...elements.values()] }
 }
 
+/** A filter that is a fade and nothing else. */
+const FADE = /^opacity\(([\d.]+)\)$/
+
+const opacityOf = ({ opacity, filter }) =>
+  Number(opacity || 1) * Number(FADE.exec(filter ?? '')?.[1] ?? 1)
+
 /** Whether it or what it stands in is wholly see-through. */
 export const isUnseen = once(
   ({ style, parent }) =>
-    Number(style.opacity) === 0 || (parent ? isUnseen(parent) : false),
+    opacityOf(style) === 0 || (parent ? isUnseen(parent) : false),
+)
+
+/** Whether a filter does anything to what is inside the shape. */
+function isFiltered(filter = 'none') {
+  if (filter === '' || filter === 'none' || FADE.test(filter)) return false
+
+  // The names alone; the colour of a shadow has brackets of its own.
+  const names = filter.replace(/\([^()]*\)/g, '').replace(/\([^()]*\)/g, '')
+
+  return !/^(drop-shadow\s*)+$/.test(names)
+}
+
+const isSet = (value, usual) =>
+  value !== undefined && value !== '' && value !== usual
+
+/** Whether something that is not drawn alters its colours on the page. */
+export const isVeiled = once(
+  ({ style, parent }) =>
+    isFiltered(style.filter) ||
+    isSet(style['mask-image'], 'none') ||
+    isSet(style['mix-blend-mode'], 'normal') ||
+    (parent ? isVeiled(parent) : false),
 )
 
 /** The faded elements it is in, outermost first, each with its opacity. */
 export const fadeOf = once(({ style, parent, node }) => {
   const above = parent ? fadeOf(parent) : []
-  const opacity = Number(style.opacity || 1)
+  const opacity = opacityOf(style)
 
   return opacity < 1
     ? [...above, [node, Math.round(opacity * 1000) / 1000]]

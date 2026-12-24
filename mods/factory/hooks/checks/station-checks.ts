@@ -14,9 +14,14 @@ import { designProblems, statesOf } from './design-checks'
 
 /**
  * What a station's checks came to: what keeps it from being ready, in the
- * order to mend it, and what could not be checked, which holds nothing back.
+ * order to mend it, and what could not be checked, which holds nothing back:
+ * `unchecked` as the person is told it, and `listed` with every text of it.
  */
-export type Checked = { problems: string[]; unchecked?: string }
+export type Checked = {
+  problems: string[]
+  unchecked?: string
+  listed?: string
+}
 
 const LOOKS = { plugin: 'factory', key: 'looks' } as const
 
@@ -31,8 +36,11 @@ const MOST_FAILED = 2
 /** Screens failing after which the machine is taken to be at fault. */
 const MOST_SCREENS = 3
 
-/** Texts not measured that are named; the rest are counted. */
+/** Texts not measured that the person is told of; the rest are counted. */
 const MOST_NAMED = 3
+
+/** Those that Claude is told of: past that a list is of no use to it either. */
+const MOST_LISTED = 100
 
 type Shot = { screen: string; state: StateName; width: 390 | 1440 }
 type Seen = Found | Failed
@@ -177,16 +185,29 @@ function untold(shots: Shot[], seen: (Seen | undefined)[]) {
   return told.length > 0 ? told.join(' ') : undefined
 }
 
-/** The texts on pictures and drawings, whose contrast nobody measured. */
-function unmeasuredIn(known: Map<string, Found>): string | undefined {
+/** The texts whose contrast nobody could measure: a few, and all of them. */
+function unmeasuredIn(known: Map<string, Found>) {
   const all = [...known].flatMap(([screen, { unmeasured }]) =>
-    unmeasured.map(words => `"${words}" (${screen})`),
+    unmeasured.map(words => ({ screen, words: `"${words}"` })),
   )
-  const more = all.length - MOST_NAMED
+  const few = all.slice(0, MOST_NAMED)
+  const more = all.length - few.length
+  const byScreen = (texts: typeof all, last: string) =>
+    [...new Set(texts.map(({ screen }) => screen))].map(screen => {
+      const own = texts.flatMap(each => (each.screen === screen ? each.words : []))
+      const end = own.length > 1 ? `${last}${own.pop()}` : ''
+
+      return `${own.join(', ')}${end} on ${screen}`
+    })
 
   if (all.length === 0) return undefined
 
-  return `${all.length} ${all.length === 1 ? 'text on a picture or drawing was' : 'texts on pictures or drawings were'} not measured: ${all.slice(0, MOST_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
+  const [texts, them] = all.length === 1 ? ['text', 'it'] : ['texts', 'them']
+
+  return {
+    told: `The contrast of ${all.length} ${texts} could not be measured, so look at ${them} yourself: ${byScreen(few, ' and ').join(', ')}${more > 0 ? `, and ${more} more` : ''}.`,
+    listed: `All of them, for you to look at: ${byScreen(all.slice(0, MOST_LISTED), ', ').join('; ')}${all.length > MOST_LISTED ? `; and ${all.length - MOST_LISTED} more` : ''}.`,
+  }
 }
 
 /**
@@ -256,10 +277,13 @@ async function drawnProblems(
     ),
   )
 
+  const unmeasured = unmeasuredIn(known)
+
   return {
     problems: names.flatMap(name => known.get(name)?.problems ?? []),
     unchecked:
-      [failures, unmeasuredIn(known)].filter(Boolean).join(' ') || undefined,
+      [failures, unmeasured?.told].filter(Boolean).join(' ') || undefined,
+    listed: unmeasured?.listed,
   }
 }
 
