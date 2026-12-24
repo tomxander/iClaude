@@ -115,6 +115,12 @@ describe('a command that would move the line for the person', () => {
       'sleep 1 && tmux send -t main Enter',
       'tmux paste-buffer -t main',
       "screen -S main -X stuff $'\\n'",
+      'tmux send-k Enter',
+      "tmux 'send-keys' Enter",
+      'tmux -L one -f /dev/null paste-b',
+      'tmux selectp -t 1 \\; send Enter',
+      'screen -X paste .',
+      'sudo tmux pasteb',
     ]
 
     for (const command of typing) {
@@ -129,6 +135,12 @@ describe('a command that would move the line for the person', () => {
       'tmux new-session -d "node send.js"',
       'echo "tmux send-keys"',
       'git send-email x.patch',
+      'claude -p "write a page that can send a message"',
+      'tmux kill-server; git commit -m "add send button"',
+      'tmux new-session -d -s send',
+      'tmux rename-window stuff',
+      'screen -S stuff -d -m npm test',
+      'tmux ls # then send',
     ]) {
       expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
     }

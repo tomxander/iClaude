@@ -93,7 +93,7 @@ describe('what sets Claude going', () => {
     )
     // Before the critic, who reads every mockup there is.
     expect(text).toMatch(/designer.*delete.*neither brief\.md nor flows\.md.*start the agent factory:design-critic/s)
-    expect(text).toMatch(/shows the screen first/)
+    expect(text).toMatch(/shows the empty, loading and error looks/)
     expect(at(designReady())).toMatch(/factory:design-critic.*"critique"/)
   })
 

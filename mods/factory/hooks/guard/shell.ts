@@ -42,8 +42,14 @@ const joined = (command: string, tool: string) =>
       command.replace(/`\r?\n/g, ' ').replace(/\\(?=\r?\n)/g, '/')
     : command.replace(HEREDOC, '$3').replace(/\\\r?\n/g, '')
 
-/** Whether a command starts one of `SESSION`, quoted text left aside. */
-function startsSession(command: string): boolean {
+/** Whether what is started, by its name and the words after it, is meant. */
+type IsMeant = (name: string, args: string[]) => boolean
+
+/**
+ * Whether a command starts one of `SESSION` that is meant, quoted text left
+ * aside.
+ */
+function startsSession(command: string, isMeant: IsMeant = () => true): boolean {
   let words: string[] = []
   let word = ''
   let isTarget = false
@@ -70,22 +76,23 @@ function startsSession(command: string): boolean {
   endWord()
 
   return commands.some(
-    each => isSession(each) || each.some(text => runsInside(text)),
+    each =>
+      isSession(each, isMeant) || each.some(text => runsInside(text, isMeant)),
   )
 }
 
 const unquoted = (text: string) => text.replace(/^(["'])([\s\S]*)\1$/, '$2')
 
 /** Whether the command of these words is one of `SESSION`, run by another too. */
-function isSession(words: string[]): boolean {
+function isSession(words: string[], isMeant: IsMeant): boolean {
   let isRun = false
   let isValue = false
 
-  for (const word of words) {
+  for (const [at, word] of words.entries()) {
     const inner = unquoted(word)
 
     if (word.startsWith('#')) return false
-    if (SESSION.test(inner)) return true
+    if (SESSION.test(inner)) return isMeant(inner, words.slice(at + 1))
 
     if (RUNNER.test(inner)) {
       isRun = true
@@ -93,7 +100,7 @@ function isSession(words: string[]): boolean {
     } else if (!isRun) {
       if (!ASSIGNMENT.test(word)) return false
     } else {
-      if (inner !== word && startsSession(inner)) return true
+      if (inner !== word && startsSession(inner, isMeant)) return true
       if (!isValue && !NOT_COMMAND.test(word)) return false
 
       isValue = !isValue && TAKES_VALUE.test(word)
@@ -104,10 +111,10 @@ function isSession(words: string[]): boolean {
 }
 
 /** `$(…)` runs in double quotes too. */
-const runsInside = (text: string) => {
+const runsInside = (text: string, isMeant: IsMeant) => {
   const at = text.indexOf('$(')
 
-  return text.includes('"') && at >= 0 && startsSession(text.slice(at + 2))
+  return text.includes('"') && at >= 0 && startsSession(text.slice(at + 2), isMeant)
 }
 
 /**
@@ -118,15 +125,66 @@ const runsInside = (text: string) => {
 export const movesTheLine = (command: string, tool = 'Bash'): boolean =>
   MOVE.test(command) && startsSession(joined(command, tool))
 
-/** What types into a session that is running: tmux's own words and screen's. */
-const TYPES = /\s(?:send(?:-keys?)?|paste-buffer|pasteb|stuff)(?=\s|$)/
+/** The options of tmux itself that take the word after them. */
+const TMUX_VALUE = /^-[2CDlNuUvV]*[cfLST]$/
+
+/** What `word` is short for: tmux takes any start that only one command has. */
+const isShortFor = (whole: string, least: string, word: string) =>
+  word.startsWith(least) && whole.startsWith(word)
+
+const isTmuxTyping = (word: string) =>
+  word === 'send' ||
+  word === 'pasteb' ||
+  isShortFor('send-keys', 'send-k', word) ||
+  isShortFor('paste-buffer', 'pa', word)
+
+/** The commands of one tmux call, which `\;` parts. */
+function isTypedByTmux(args: string[]): boolean {
+  let isCommand = true
+  let isValue = false
+
+  for (const arg of args) {
+    if (isCommand && isValue) {
+      isValue = false
+    } else if (isCommand && arg.startsWith('-')) {
+      isValue = TMUX_VALUE.test(arg)
+    } else if (isCommand) {
+      if (isTmuxTyping(arg)) return true
+
+      isCommand = false
+    }
+
+    if (arg.endsWith(';')) isCommand = true
+  }
+
+  return false
+}
+
+/** `screen -X` takes one command, for a session that is running. */
+const isTypedByScreen = (args: string[]) => {
+  const at = args.findIndex(arg => /^-\w*X$/.test(arg))
+
+  return at >= 0 && ['stuff', 'paste', 'process'].includes(args[at + 1] ?? '')
+}
+
+/** Whether this is tmux or screen typing into a session that is running. */
+const isTyping: IsMeant = (name, words) => {
+  const end = words.findIndex(word => word.startsWith('#'))
+  const args = words
+    .slice(0, end < 0 ? words.length : end)
+    .map(word => word.replace(/["'\\]/g, ''))
+
+  return /tmux(?:\.exe)?$/i.test(name)
+    ? isTypedByTmux(args)
+    : /screen(?:\.exe)?$/i.test(name) && isTypedByScreen(args)
+}
 
 /**
  * Whether a command sends keys to a terminal, where the factory's pane may be
  * open: a press of its button names no move. No wall either.
  */
 export const sendsKeys = (command: string, tool = 'Bash'): boolean =>
-  TYPES.test(command) && startsSession(joined(command, tool))
+  startsSession(joined(command, tool), isTyping)
 
 /** Why a shell command is refused, which is for these two alone. */
 export async function refusedCommand(

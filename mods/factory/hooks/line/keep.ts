@@ -486,8 +486,28 @@ export async function readLine(
     : { kind: 'damaged', what: isKept ? 'record' : 'file', version }
 }
 
-/** Puts the line where the panes read it; null once there is none. */
+/** Drops what the last press came to, and leaves one at work alone. */
+export async function dropAnswer($: EngineInterface): Promise<void> {
+  const { value, version } = await $.state.get({
+    plugin: 'factory',
+    key: 'pressed',
+  })
+
+  if (value?.answer) {
+    await $.state.set(
+      { plugin: 'factory', key: 'pressed' },
+      {},
+      { ifVersion: version },
+    )
+  }
+}
+
+/**
+ * Puts the line where the panes read it; null once there is none. What a press
+ * came to was of the line before, though both may look the same.
+ */
 async function showLine($: EngineInterface, line: Line | null): Promise<void> {
+  await dropAnswer($).catch(() => undefined)
   await $.state.set({ plugin: 'factory', key: 'line' }, line)
 }
 

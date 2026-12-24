@@ -8,7 +8,7 @@ import {
   briefReady,
   designReady,
 } from '../fixtures/lines'
-import { act, isUnseen } from '../../hooks/line/act'
+import { act, actOnPress, isUnseen } from '../../hooks/line/act'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { engineOver } from '../fixtures/files'
 import {
@@ -708,12 +708,13 @@ describe('a design that is there, on a machine with no record', () => {
 
     await act(engine, { do: 'approve' })
     expect(await act(engine, { do: 'approve' })).toMatch(/ready just now/)
-    expect(
-      await act(engine, {
-        do: 'approve',
-        seen: { station: 'design', systemVersion: 1 },
-      }),
-    ).toMatch(/Design is approved/)
+
+    const { text } = await actOnPress(engine, {
+      do: 'approve',
+      seen: { station: 'design', systemVersion: 1 },
+    })
+
+    expect(text).toMatch(/Design is approved/)
   })
 
   test('one that was ready there is ready here', async ($, on) => {
@@ -843,7 +844,7 @@ describe('small answers', () => {
 
   test('status says how to look at what is ready', async ($, on) => {
     await atTable(on, designReady())
-    expect(await factory($)).toMatch(/shows the screen first.*phone layout/)
+    expect(await factory($)).toMatch(/shows the empty, loading and error looks.*phone layout/)
   })
 
   test('and that Claude can show the brief', async ($, on) => {

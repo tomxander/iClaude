@@ -188,7 +188,7 @@ describe('the station tool: what is left over', () => {
     await atTable(on, atDesign())
 
     expect(await station($, { action: 'ready' })).toMatch(
-      /shows the screen first.*phone layout/,
+      /shows the empty, loading and error looks.*phone layout/,
     )
   })
 })

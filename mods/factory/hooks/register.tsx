@@ -11,7 +11,7 @@ import { readLine } from './line/keep'
 import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
 import { brokenPane, linePane } from './panes/line-pane'
-import { noteTurnOver } from './panes/press'
+import { noteTurnOver, noteTurnStart } from './panes/press'
 
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
@@ -93,7 +93,10 @@ export function register(on: On) {
   }).catch((_$, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await prepare($).catch(() => undefined)
+    if (e.agentId === undefined) {
+      await noteTurnStart($).catch(() => undefined)
+      await prepare($).catch(() => undefined)
+    }
 
     return next(e)
   })

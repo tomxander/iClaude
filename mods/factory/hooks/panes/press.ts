@@ -1,21 +1,18 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Pressed, Strays } from '../../types'
-import { act, straysTold } from '../line/act'
-import type { Seen } from '../line/act'
+import type { Line, Pressed, Station, Strays } from '../../types'
+import { actOnPress, straysTold } from '../line/act'
+import type { Pressable, Sent } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
-import { readLine } from '../line/keep'
+import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
-import { PRESSED_TOO_SOON, isJustReady } from '../line/readied'
+import { PRESSED_TOO_SOON, tooSoonFor } from '../line/readied'
 
 const PRESSED = { plugin: 'factory', key: 'pressed' } as const
+const TURN = { plugin: 'factory', key: 'turn' } as const
 
 /** This load of the code: a press that another began ended with that load. */
 const LOAD = crypto.randomUUID()
-
-type Pressable =
-  | { do: 'approve'; seen: Seen }
-  | { do: 'accept'; seen: string[] }
 
 /** What an answer to a press is about: the line as it was left. */
 export const markOf = ({ station, status, systemVersion }: Line): string =>
@@ -26,7 +23,11 @@ export const isWorking = (held: Pressed | undefined): boolean =>
   held?.working?.by === LOAD
 
 /** Takes the pane for one press; false where another has it. */
-async function take($: EngineInterface, action: Pressable): Promise<boolean> {
+async function take(
+  $: EngineInterface,
+  action: Pressable['do'],
+  station: Station,
+): Promise<boolean> {
   for (;;) {
     const { value, version } = await $.state.get(PRESSED)
 
@@ -34,7 +35,7 @@ async function take($: EngineInterface, action: Pressable): Promise<boolean> {
 
     const { isSet } = await $.state.set(
       PRESSED,
-      { working: { action: action.do, by: LOAD } },
+      { working: { action, station, by: LOAD } },
       { ifVersion: version },
     )
 
@@ -54,74 +55,98 @@ async function straysNow($: EngineInterface): Promise<Strays> {
   return value ?? { paths: [], isWatchOff: false }
 }
 
-async function answerTo(
-  $: EngineInterface,
-  action: Pressable,
-): Promise<string> {
+async function carryOut($: EngineInterface, action: Pressable): Promise<Sent> {
   // A press says nothing of who made it, and only the person has a surface to
   // press on, except in a session Claude itself drives.
-  if (await isChildSession($)) return onlyThePerson(action.do)
+  if (await isChildSession($)) {
+    const typed = action.do === 'accept' ? 'accept' : 'approve'
 
-  // The button of what comes next may be drawn under a second click.
-  if (action.do === 'approve' && (await isJustReady($))) {
-    return PRESSED_TOO_SOON
+    return { is: 'refused', text: onlyThePerson(typed) }
   }
 
-  return act($, action)
+  // The button of what comes next may be drawn under a second click.
+  if (action.do === 'approve' && (await tooSoonFor($)) > 0) {
+    return { is: 'soon', text: PRESSED_TOO_SOON }
+  }
+
+  return actOnPress($, action)
+}
+
+/** Takes back an answer that is no longer true, once `ms` have gone by. */
+function dropAfter($: EngineInterface, ms: number, version: number): void {
+  $.clock.after(ms, () => {
+    // Another press may have been answered since.
+    void $.state
+      .get(PRESSED)
+      .then(now => (now.version === version ? dropAnswer($) : undefined))
+      .catch(() => undefined)
+  })
 }
 
 /**
- * Carries out a press of the person's, one at a time, and leaves the answer
- * for the pane to show.
+ * Carries out a press of the person's, one at a time, and leaves what it came
+ * to for the pane to show.
  */
-async function press($: EngineInterface, action: Pressable): Promise<void> {
-  if (!(await take($, action))) return
+export async function press(
+  $: EngineInterface,
+  station: Station,
+  action: Pressable,
+): Promise<void> {
+  if (!(await take($, action.do, station))) return
 
   try {
-    const before = await lineNow($)
-    const held = await straysNow($)
-    const text = await answerTo($, action)
-    const after = await lineNow($)
-    const strays = await straysNow($)
+    const { value: turn } = await $.state.get(TURN)
+    const { is, text, short, problems, isGoing } = await carryOut($, action)
+    const line = await lineNow($)
     // Those are shown by themselves, for as long as they are there.
-    const isShown = straysTold(strays) === text
-    const isDone =
-      action.do === 'accept'
-        ? held.paths.length > 0 && strays.paths.length === 0
-        : before !== undefined &&
-          after !== undefined &&
-          markOf(before) !== markOf(after)
-
-    await $.state.set(
+    const isShown = straysTold(await straysNow($)) === text
+    const { version } = await $.state.set(
       PRESSED,
-      after && !isShown
-        ? { answer: { text, mark: markOf(after), isDone } }
+      line && !isShown
+        ? {
+            answer: {
+              is,
+              text: short ?? text,
+              ...(problems && { problems }),
+              mark: markOf(line),
+              turn: turn?.count ?? 0,
+            },
+          }
         : {},
     )
+
+    if (is === 'soon') dropAfter($, Math.max(1, await tooSoonFor($)), version)
+
+    void isGoing
+      ?.then(isStarted => (isStarted ? undefined : dropAnswer($)))
+      .catch(() => undefined)
   } catch (error) {
     await $.state.set(PRESSED, {}).catch(() => undefined)
     throw error
   }
 }
 
-/** Approves what was drawn: `seen` is the station and version of the button. */
-export function pressApprove($: EngineInterface, seen: Seen): Promise<void> {
-  return press($, { do: 'approve', seen })
+/** Notes that Claude is at work in the main conversation. */
+export async function noteTurnStart($: EngineInterface): Promise<void> {
+  const { value } = await $.state.get(TURN)
+
+  await $.state.set(TURN, { count: (value?.count ?? 0) + 1, isRunning: true })
 }
 
-/** Keeps the files that were drawn, and none that came since. */
-export function pressAccept(
-  $: EngineInterface,
-  seen: string[],
-): Promise<void> {
-  return press($, { do: 'accept', seen })
-}
-
-/** Forgets what a press did, once a turn is over; a refusal stays. */
+/**
+ * Notes that Claude has stopped. What a press came to has been heard of, or
+ * mended, by the end of a turn that began after it; that it came too soon is
+ * over with any.
+ */
 export async function noteTurnOver($: EngineInterface): Promise<void> {
-  const { value, version } = await $.state.get(PRESSED)
+  const { value: turn } = await $.state.get(TURN)
+  const count = turn?.count ?? 0
 
-  if (value?.answer?.isDone) {
-    await $.state.set(PRESSED, {}, { ifVersion: version })
+  await $.state.set(TURN, { count, isRunning: false })
+
+  const { value } = await $.state.get(PRESSED)
+
+  if (value?.answer && (value.answer.is === 'soon' || count > value.answer.turn)) {
+    await dropAnswer($)
   }
 }

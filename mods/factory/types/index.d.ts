@@ -52,13 +52,29 @@ export type Critique = {
   systemVersion: number
 }
 /**
+ * What a press of a button came to: `done`; `unfit`, with the `problems` that
+ * keep the station from being approved; `soon`, pressed before there was time
+ * to look; `refused` for any other reason; or Claude was asked to see to it.
+ */
+export type Outcome = {
+  is: 'done' | 'unfit' | 'soon' | 'refused' | 'fixing' | 'undoing'
+  text: string // whole, as the command answers it
+  short?: string // for the pane, where a button does what `text` says to type
+  problems?: string[]
+}
+/**
  * What became of a button of the line pane. `working` while it is at it, `by`
- * naming the load of this code that is. `answer` is for the person, shown
- * while the line is as `mark` says; `isDone` where the press did its work.
+ * naming the load of this code that is. `answer` is dropped once the line is
+ * written, and is shown while the line is as `mark` says; `turn` counts the
+ * turns begun before the press, for it to go with the next one that ends.
  */
 export type Pressed = {
-  working?: { action: 'approve' | 'accept'; by: string }
-  answer?: { text: string; mark: string; isDone: boolean }
+  working?: {
+    action: 'approve' | 'accept' | 'fix' | 'undo'
+    station: Station
+    by: string
+  }
+  answer?: Omit<Outcome, 'short'> & { mark: string; turn: number }
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
@@ -177,6 +193,9 @@ declare module 'claude-code' {
       // version named; null where it saw all.
       unchecked: { text: string; systemVersion: number } | null
       pressed: Pressed
+      // Claude's turns in the main conversation: those begun, and whether one
+      // is running.
+      turn: { count: number; isRunning: boolean }
       // The project of the session while its root is `at`, whatever git says;
       // `isLeaving` while Claude moves it to a worktree.
       place: { at: string; place: Place; isLeaving?: true }

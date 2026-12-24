@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Place, Station, Strays } from '../../types'
+import type { Line, Outcome, Place, Station, Strays } from '../../types'
 import {
   checkStation,
   noteUnchecked,
@@ -9,7 +9,12 @@ import {
 import { foundIn, readDesign } from '../docs/files'
 import type { Found } from '../docs/files'
 import { freshStrays, listOf, resetBaseline } from '../guard/watch'
-import { stationLine, stationPrompt } from '../guide/text'
+import {
+  standingText,
+  stationLine,
+  stationPrompt,
+  undoLine,
+} from '../guide/text'
 import {
   dropApprovals,
   endLine,
@@ -38,10 +43,15 @@ export type Seen = Pick<Line, 'station' | 'systemVersion'>
 /** What the person can do to the line, by a command or a button. */
 export type Action =
   | { do: 'start'; idea: string }
-  | { do: 'approve'; seen?: Seen }
-  | { do: 'accept'; seen?: string[] }
-  | { do: 'end' }
+  | { do: 'approve' | 'accept' | 'end' }
   | { do: 'back'; to: string }
+
+/** What a button does, each with what was drawn when it was pressed. */
+export type Pressable =
+  | { do: 'approve'; seen: Seen }
+  | { do: 'accept'; seen: string[] }
+  | { do: 'fix'; seen: Seen; problems: string[] }
+  | { do: 'undo'; seen: string[] }
 
 /** Tries at a move that others keep getting ahead of. */
 const MOST_TRIES = 5
@@ -50,8 +60,8 @@ const EXAMPLE = '/factory a tip calculator for groups of friends'
 
 const NO_LINE = `There is no factory line in this project. Start one with your app idea, like this: ${EXAMPLE}`
 
-const NOT_STARTED =
-  'Claude did not start by itself. Type: go on with the factory line'
+const notStarted = (typed: string) =>
+  `Claude did not start by itself. Type: ${typed}`
 
 const FAILED =
   'The factory could not do that: its files or records could not be read or written. See where the line is with /factory status, then try again.'
@@ -79,13 +89,25 @@ export const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>): string =>
 export const notFinished = (station: Station): string =>
   `The ${station} is not finished yet`
 
+export const cantYet = (what: string): string =>
+  `${what} can’t be approved yet`
+
 /** What the person can do of a station at work, busy or waiting. */
-export const howToGoOn = (station: Station): string =>
-  `If Claude has asked you something, answer it. If it has stopped, /factory back ${station} sets it going again.`
+export const howToGoOn = (station: Station): string[] => [
+  'If Claude has asked you something, answer it.',
+  `If it has stopped, /factory back ${station} sets it going again.`,
+]
 
 /** Why the person may not approve yet, whether Claude is busy or waits. */
 export const unfinished = (station: Station): string =>
-  `${notFinished(station)}. ${howToGoOn(station)}`
+  `${notFinished(station)}. ${howToGoOn(station).join(' ')}`
+
+/** The files, counted: `1 file`. */
+export const countOf = ({ length }: string[]): string =>
+  `${length} ${length === 1 ? 'file' : 'files'}`
+
+const hasUnseen = (paths: string[], seen: string[]) =>
+  paths.some(path => !seen.includes(path))
 
 /** The strays as the person is told of them, or `''` where there are none. */
 export function straysTold({ paths, isWatchOff }: Strays): string {
@@ -131,12 +153,67 @@ async function forgetCritique($: EngineInterface): Promise<void> {
   await $.state.set({ plugin: 'factory', key: 'critique' }, null)
 }
 
+/** One prompt of the person's own act, and what it needs beside it. */
+type Prompt = {
+  text: string
+  note: string // for Claude, and not seen typed
+  alone: string // sent in place of `text` where the note is not taken
+  consent: string // the person's act
+  typed: string // what they can type where Claude does not start
+}
+
 /**
- * Has Claude go on at the station. It gets the instructions as a note the
- * person does not see typed, and the person sees one short prompt; where the
- * note is not taken, the prompt carries it all. The prompt is not waited for:
- * in the Claude app one sent while a command is answered is refused, so it is
- * sent again after. Answers what was there of a design, as Claude was told.
+ * Sends a prompt that answers what the person just did, with a note to Claude
+ * that they do not see typed. `isGoing` is not to be waited for before the act
+ * is answered: in the Claude app a prompt sent while a command is answered is
+ * refused, so it is sent again after. Where Claude does not start, they are told.
+ */
+async function send(
+  $: EngineInterface,
+  { text, note, alone, consent, typed }: Prompt,
+): Promise<{ isGoing: Promise<boolean> }> {
+  const isNoted = await $.session
+    .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
+    .then(
+      ({ deny }) => deny === undefined,
+      () => false,
+    )
+  const sent = isNoted ? text : alone
+  const isSent = ({ drop }: { drop?: string }) => drop === undefined
+
+  const isGoing = $.prompt
+    .submit({ text: sent, consent })
+    .then(isSent)
+    .catch(
+      () =>
+        new Promise<boolean>(resolve => {
+          $.clock.after(1, () => {
+            void $.prompt
+              .submit({ text: sent })
+              .then(isSent)
+              .catch(() => false)
+              .then(resolve)
+          })
+        }),
+    )
+
+  void isGoing
+    .then(async isStarted => {
+      if (isStarted) return
+
+      const content = [{ type: 'text' as const, text: notStarted(typed) }]
+
+      await $.session.append({ message: { type: 'system', content } })
+    })
+    .catch(() => undefined)
+
+  return { isGoing }
+}
+
+/**
+ * Has Claude go on at the station. The instructions are a note, and the person
+ * sees one short prompt; where the note is not taken, the prompt carries it
+ * all. Answers what was there of a design, as Claude was told.
  */
 async function setGoing(
   $: EngineInterface,
@@ -152,38 +229,14 @@ async function setGoing(
         )
       : undefined
   const note = stationPrompt(line, home, found)
-  const isNoted = await $.session
-    .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
-    .then(
-      ({ deny }) => deny === undefined,
-      () => false,
-    )
-  const text = isNoted ? stationLine(line) : note
-  const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
-  void $.prompt
-    .submit({ text, consent: `The person's own /factory ${act}` })
-    .then(isSent)
-    .catch(
-      () =>
-        new Promise<boolean>(resolve => {
-          $.clock.after(1, () => {
-            void $.prompt
-              .submit({ text })
-              .then(isSent)
-              .catch(() => false)
-              .then(resolve)
-          })
-        }),
-    )
-    .then(async isGoing => {
-      if (isGoing) return
-
-      const content = [{ type: 'text' as const, text: NOT_STARTED }]
-
-      await $.session.append({ message: { type: 'system', content } })
-    })
-    .catch(() => undefined)
+  await send($, {
+    text: stationLine(line),
+    note,
+    alone: note,
+    consent: `The person's own /factory ${act}`,
+    typed: 'go on with the factory line',
+  })
 
   return found
 }
@@ -239,8 +292,10 @@ export const isUnseen = (line: Line, seen: Seen | undefined): boolean =>
   seen !== undefined &&
   (line.station !== seen.station || line.systemVersion !== seen.systemVersion)
 
-const movedOn = ({ station }: Line) =>
-  `The line moved meanwhile and is at ${TITLES[station]}. Look at it as it is now, then approve it.`
+const movedOn = ({ station, status }: Line) =>
+  `The line moved meanwhile and is at ${TITLES[station]}.${status[station] === 'ready' ? ' Look at it as it is now, then approve it.' : ''}`
+
+const refused = (text: string): Outcome => ({ is: 'refused', text })
 
 /**
  * Whether the design was handed over on another machine and stands on the
@@ -269,24 +324,26 @@ const DESIGN_BEGINS: Record<Found | 'nothing', string> = {
 async function approve(
   $: EngineInterface,
   place: Place,
-  seen: Seen | undefined,
-): Promise<string> {
+  seen?: Seen,
+): Promise<Outcome> {
   const { home } = place
   const kept = await readLine($, place)
 
-  if (kept.kind !== 'line') return withoutLine(kept)
+  if (kept.kind !== 'line') return refused(withoutLine(kept))
 
   const { line: before } = kept
   const { station } = before
   const title = TITLES[station]
 
-  if (isUnseen(before, seen)) return movedOn(before)
+  if (isUnseen(before, seen)) return refused(movedOn(before))
   if (!isApprovable(station)) {
-    return `The line is at ${title}, where there is nothing to approve.`
+    return refused(`The line is at ${title}, where there is nothing to approve.`)
   }
-  if (before.status[station] !== 'ready') return unfinished(station)
+  if (before.status[station] !== 'ready') return refused(unfinished(station))
   // Asked after the line is read: it is noted before the line is written.
-  if (seen === undefined && (await isJustReady($, true))) return TOO_SOON
+  if (seen === undefined && (await isJustReady($, true))) {
+    return refused(TOO_SOON)
+  }
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
@@ -295,17 +352,24 @@ async function approve(
   await noteUnchecked($, before.systemVersion, unchecked)
 
   if (problems.length > 0) {
-    return `${title} can’t be approved yet. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`
+    return {
+      is: 'unfit',
+      text: `${cantYet(title)}. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`,
+      problems,
+    }
   }
 
   const strays = await freshStrays($, place)
 
-  if (!strays.isWatchOff && strays.paths.length > 0) return straysTold(strays)
+  if (!strays.isWatchOff && strays.paths.length > 0) {
+    return refused(straysTold(strays))
+  }
 
-  const isWhole =
-    station === 'brief' &&
-    wasHandedOver(kept, print) &&
-    (await checkStation($, home, 'design')).problems.length === 0
+  const design =
+    station === 'brief' && wasHandedOver(kept, print)
+      ? await checkStation($, home, 'design')
+      : undefined
+  const isWhole = design?.problems.length === 0
   let isDone = false
   const moved = await moveLine($, place, withoutLine, async (line, now) => {
     if (isUnseen(line, before) || line.status[station] !== 'ready') {
@@ -331,23 +395,42 @@ async function approve(
     return { line: isDone ? asItWas(approved) : approved }
   })
 
-  if ('refused' in moved) return moved.refused
+  if ('refused' in moved) return refused(moved.refused)
 
-  const notes = [strays.isWatchOff ? straysTold(strays) : '', unchecked ?? '']
+  if (isDone) {
+    await noteUnchecked($, moved.line.systemVersion, design?.unchecked)
+  }
+
+  const notes = [
+    strays.isWatchOff ? straysTold(strays) : '',
+    (isDone ? design?.unchecked : unchecked) ?? '',
+  ]
     .map(note => note && ` ${note}`)
     .join('')
 
   if (isDone) {
-    return `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${notes}`
+    return {
+      is: 'done',
+      text: `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${notes}`,
+      short: 'Brief approved. The design is already here.',
+    }
   }
 
   const found = await setGoing($, moved.line, home, 'approve')
 
   if (station === 'design') {
-    return `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${notes}`
+    return {
+      is: 'done',
+      text: `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${notes}`,
+      short: 'Design approved. Claude starts building.',
+    }
   }
 
-  return `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${notes}`
+  return {
+    is: 'done',
+    text: `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${notes}`,
+    short: 'Brief approved. Claude starts on the design.',
+  }
 }
 
 async function back(
@@ -402,29 +485,122 @@ async function accept(
   $: EngineInterface,
   place: Place,
   seen?: string[],
-): Promise<string> {
+): Promise<Outcome> {
   const kept = await readLine($, place)
 
-  if (kept.kind !== 'line') return withoutLine(kept)
+  if (kept.kind !== 'line') return refused(withoutLine(kept))
   if (!isApprovable(kept.line.station)) {
-    return `The line is at ${TITLES[kept.line.station]}, where app code may be written, so there is nothing to accept.`
+    return refused(
+      `The line is at ${TITLES[kept.line.station]}, where app code may be written, so there is nothing to accept.`,
+    )
   }
 
   const { paths, isWatchOff } = await freshStrays($, place)
 
   if (paths.length === 0) {
-    return isWatchOff
-      ? 'There is nothing to accept: the project has too many files to check. You can approve without it.'
-      : 'No files outside .factory/ have changed, so there is nothing to accept.'
+    return {
+      is: 'done',
+      text: isWatchOff
+        ? 'There is nothing to accept: the project has too many files to check. You can approve without it.'
+        : 'No files outside .factory/ have changed, so there is nothing to accept.',
+    }
   }
 
-  if (seen && paths.some(path => !seen.includes(path))) {
-    return straysTold({ paths, isWatchOff })
+  if (seen && hasUnseen(paths, seen)) {
+    return refused(straysTold({ paths, isWatchOff }))
   }
 
   await resetBaseline($, place)
 
-  return `Accepted: ${listOf(paths)}. They no longer hold an approval back.`
+  return {
+    is: 'done',
+    text: `Accepted: ${listOf(paths)}. They no longer hold an approval back.`,
+    short: `Accepted ${countOf(paths)}.`,
+  }
+}
+
+/** Has Claude mend what kept the station from being approved. */
+async function fix(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+  problems: string[],
+): Promise<Sent> {
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return refused(withoutLine(kept))
+
+  const { line } = kept
+  const { station, status } = line
+
+  if (isUnseen(line, seen)) return refused(movedOn(line))
+  if (status[station] !== 'ready') return refused(unfinished(station))
+
+  return sendFor($, place, kept, {
+    is: 'fixing',
+    text: `${cantYet(`The ${station}`)}. Fix this:\n${numbered(problems)}`,
+    typed: `fix the ${station}`,
+  })
+}
+
+/** Has Claude undo what it did to files that were to wait; all are named. */
+async function undo(
+  $: EngineInterface,
+  place: Place,
+  seen: string[],
+): Promise<Sent> {
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return refused(withoutLine(kept))
+  if (!isApprovable(kept.line.station)) return refused(movedOn(kept.line))
+
+  const strays = await freshStrays($, place)
+
+  if (strays.paths.length === 0) {
+    return { is: 'done', text: 'No files outside .factory/ have changed now.' }
+  }
+  if (hasUnseen(strays.paths, seen)) return refused(straysTold(strays))
+
+  return sendFor($, place, kept, {
+    is: 'undoing',
+    text: undoLine(strays.paths),
+    typed: 'undo your changes outside .factory/',
+  })
+}
+
+/** What a button came to; `isGoing` where Claude was asked, once it is known. */
+export type Sent = Outcome & { isGoing?: Promise<boolean> }
+
+/** Sends what a button asks of Claude, with where the line is beside it. */
+async function sendFor(
+  $: EngineInterface,
+  { home }: Place,
+  kept: Kept,
+  { typed, ...outcome }: Outcome & { typed: string },
+): Promise<Sent> {
+  const { text } = outcome
+  const where = standingText(kept, home) ?? ''
+  const { isGoing } = await send($, {
+    text,
+    note: where,
+    alone: `${where}\n\n${text}`,
+    consent: "The person's press of a button in the factory pane",
+    typed,
+  })
+
+  return {
+    ...outcome,
+    // What to do is not lost with the prompt: they may type it.
+    isGoing: isGoing.then(async isStarted => {
+      if (!isStarted) {
+        await $.session.append({
+          message: { type: 'user', content: [{ type: 'text', text }] },
+        })
+      }
+
+      return isStarted
+    }),
+  }
 }
 
 /** What a single word that is no command is answered with. */
@@ -474,15 +650,38 @@ export async function act(
       case 'start':
         return await start($, place, action.idea)
       case 'approve':
-        return await approve($, place, action.seen)
+        return (await approve($, place)).text
       case 'back':
         return await back($, place, action.to)
       case 'accept':
-        return await accept($, place, action.seen)
+        return (await accept($, place)).text
       case 'end':
         return await end($, place)
     }
   } catch {
     return FAILED
+  }
+}
+
+/** The same for a button, of what was drawn with it. */
+export async function actOnPress(
+  $: EngineInterface,
+  action: Pressable,
+): Promise<Sent> {
+  try {
+    const place = await placeOf($)
+
+    switch (action.do) {
+      case 'approve':
+        return await approve($, place, action.seen)
+      case 'accept':
+        return await accept($, place, action.seen)
+      case 'fix':
+        return await fix($, place, action.seen, action.problems)
+      case 'undo':
+        return await undo($, place, action.seen)
+    }
+  } catch {
+    return refused(FAILED)
   }
 }

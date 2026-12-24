@@ -74,9 +74,16 @@ export const WHERE_TO_LOOK: Record<Approvable, string> = {
     'Open the screens from .factory/design/screens/ in a browser, or ask Claude to describe them.',
 }
 
+/** The same in few words, for where there is little room. */
+export const LOOK_FIRST: Record<Approvable, string> = {
+  brief: 'Read .factory/brief.md first.',
+  design: 'See .factory/design/screens/ first.',
+}
+
+export const TO_REOPEN = 'To change the design, type /factory back design.'
+
 /** What the person can do once the design is approved. */
-export const PAST_DESIGN =
-  'The brief and design are approved, and app code can be written. To change the design, type /factory back design.'
+const PAST_DESIGN = `The brief and design are approved, and app code can be written. ${TO_REOPEN}`
 
 export const NOT_READ =
   'The factory could not read where the line is. Try again.'

@@ -35,6 +35,13 @@ export async function noteTurnEnd($: EngineInterface): Promise<void> {
   }
 }
 
+/** The milliseconds left in which an approval still comes too soon. */
+export async function tooSoonFor($: EngineInterface): Promise<number> {
+  const { value } = await $.state.get(KEY)
+
+  return value ? value.at + TOO_SOON_MS - (await $.clock.now()) : 0
+}
+
 /**
  * Whether a station became ready too short a while ago to be looked at;
  * with `isByApprove`, only where approving the brief made it so.
@@ -47,5 +54,5 @@ export async function isJustReady(
 
   if (!value || (isByApprove && !value.isByApprove)) return false
 
-  return (await $.clock.now()) - value.at < TOO_SOON_MS
+  return (await tooSoonFor($)) > 0
 }

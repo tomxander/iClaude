@@ -8,34 +8,19 @@ import type {
   RenderInput,
 } from 'claude-code'
 
-import type { Line, Pressed, Station, Strays } from '../../types'
+import type { Line } from '../../types'
 import { screenNames } from '../docs/files'
-import { HOW_TO_LOOK } from '../guide/text'
-import { howToGoOn, notFinished, straysTold, withoutLine } from '../line/act'
-import { LAPSED, PAST_DESIGN, WHERE_TO_LOOK } from '../line/command'
+import { withoutLine } from '../line/act'
+import type { Pressable } from '../line/act'
 import { readLine } from '../line/keep'
-import type { Kept, Lapse } from '../line/keep'
-import { STATIONS, TITLES, isApprovable } from '../line/moves'
+import { TITLES } from '../line/moves'
 import { placeOf } from '../line/place'
-import { isWorking, markOf, pressAccept, pressApprove } from './press'
+import { commandFor, contentOf, rowsOfLine, workingOn } from './content'
+import type { Content, Item, Press, Row, Shown } from './content'
+import { foldOf, inFirstRow, rowsOf } from './fold'
+import { isWorking, press } from './press'
 
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
-
-type Shown = {
-  kept: Kept & { kind: 'line' }
-  screens: number
-  strays: Strays
-  unchecked: string | undefined
-  pressed: Pressed | undefined
-}
-
-/** One station as its row shows it; `has` is what is there to look at. */
-type Row = {
-  station: Station
-  mark: '✓' | '▶' | ' '
-  state: string
-  has?: string
-}
 
 /** Below this what a station has goes under its state, not beside it. */
 const NARROW = 44
@@ -43,72 +28,25 @@ const NARROW = 44
 /** The longest title, `Design` or `Review`, and the space after it. */
 const TITLE_COLUMNS = 8
 
+/** What the terminal draws around a button's label. */
+const BUTTON_FRAME = 4
+
+const BUTTON_GAP = 2
+
 const WHAT_IS_WRONG = 'Something is wrong with the line'
 
-/** The stations this factory does not run yet. */
-const NOT_YET: readonly Station[] = ['review', 'ship']
-
-const hasStrays = ({ paths, isWatchOff }: Strays) =>
-  !isWatchOff && paths.length > 0
-
-/** Where the line is, as the first thing the person reads. */
-function headingOf({ line, lapse }: Shown['kept'], strays: Strays): string {
-  const { station, status } = line
-
-  if (station === 'build') return 'The app can be built now'
-  if (!isApprovable(station)) return `The line is at ${TITLES[station]}`
-  if (status[station] !== 'ready') return notFinished(station)
-  if (hasStrays(strays)) return `The ${station} is ready, but app files changed`
-
-  return lapse
-    ? `The ${station} needs your approval again`
-    : `The ${station} is ready for you`
-}
-
-function stateOf(
-  { status, station: current }: Line,
-  station: Station,
-  lapse: Lapse | undefined,
-): string {
-  switch (status[station]) {
-    case 'approved':
-      return 'approved'
-    case 'done':
-      return 'done'
-    case 'ready':
-      return lapse ? 'ready, approve again' : 'ready'
-    case 'working':
-      return 'in progress'
-    case 'waiting':
-      return NOT_YET.includes(station) && station !== current
-        ? 'not available yet'
-        : 'waiting'
-  }
-}
-
-function rowsOf({ kept: { line, lapse }, screens }: Shown): Row[] {
-  const at = STATIONS.indexOf(line.station)
-
-  return STATIONS.map((station, index) => {
-    const isReached = ['ready', 'approved'].includes(line.status[station])
-
-    return {
-      station,
-      mark: index < at ? '✓' : index === at ? '▶' : ' ',
-      state: stateOf(line, station, lapse),
-      ...(station === 'design' &&
-        isReached && {
-          has: `${screens} ${screens === 1 ? 'screen' : 'screens'} · system v${line.systemVersion}`,
-        }),
-    }
-  })
-}
+const MORE = '↓ More below'
 
 /** What Claude Code can draw everywhere: the elements every surface has. */
 type Kit = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Progress'>
 
+/** A file may be named anything: what would move the cursor or turn the text. */
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g
+
+const plain = (text: string) => text.replace(UNSEEN, '\ufffd')
+
 /** Something the person must not miss: marked, and not by its colour alone. */
-function notice({ Box, Text }: Kit, text: string): RenderElement {
+function marked({ Box, Text }: Kit, text: RenderElement): RenderElement {
   return (
     <Box columnGap={1}>
       <Box flexShrink={0}>
@@ -116,13 +54,42 @@ function notice({ Box, Text }: Kit, text: string): RenderElement {
           !
         </Text>
       </Box>
-      <Box flexShrink={1}>
-        <Text>{text}</Text>
-      </Box>
+      <Box flexShrink={1}>{text}</Box>
     </Box>
   )
 }
 
+function item(kit: Kit, { text, isWarning, isDim, isPath }: Item, isCut = false) {
+  const { Text } = kit
+  const drawn = (
+    <Text dimColor={isDim} wrap={isPath ? 'middle' : isCut ? 'end' : 'wrap'}>
+      {plain(text)}
+    </Text>
+  )
+
+  return isWarning ? marked(kit, drawn) : drawn
+}
+
+function heading(kit: Kit, text: string, isTrouble: boolean): RenderElement {
+  const { Text } = kit
+  const drawn = (
+    <Text size="heading" weight="bold">
+      {text}
+    </Text>
+  )
+
+  return isTrouble ? marked(kit, drawn) : drawn
+}
+
+function name({ Text }: Kit, line: Line): RenderElement {
+  return (
+    <Text dimColor wrap="end">
+      FACTORY {line.name}
+    </Text>
+  )
+}
+
+/** The line as five rows, where there is room beside the chat. */
 function stations({ Box, Text }: Kit, rows: Row[], isNarrow: boolean) {
   return (
     <Box flexDirection="column">
@@ -153,131 +120,208 @@ function stations({ Box, Text }: Kit, rows: Row[], isNarrow: boolean) {
   )
 }
 
-/** Why the station can be approved, or what else there is to do at it. */
-function guidance({ Text }: Kit, { kept: { line, lapse } }: Shown) {
-  const { station, status } = line
+const inRow = ({ mark, station }: Row) => `${mark} ${TITLES[station]}`.trim()
 
-  if (!isApprovable(station)) return <Text>{PAST_DESIGN}</Text>
-  if (status[station] !== 'ready') return <Text>{howToGoOn(station)}</Text>
+/** The line as one row, above the prompt. */
+function stationRow({ Box, Text }: Kit, rows: Row[], columns: number) {
+  const width = rows.reduce((all, row) => all + inRow(row).length + 2, -2)
 
   return (
-    <Text>
-      {lapse && `${LAPSED[lapse]} `}
-      {WHERE_TO_LOOK[station]}
-    </Text>
+    <Box columnGap={width > columns ? 1 : 2}>
+      {rows.map(row => (
+        <Text
+          color={row.mark === '▶' ? 'claude' : undefined}
+          weight={row.mark === '▶' ? 'bold' : 'regular'}
+          dimColor={row.mark === ' '}
+        >
+          {inRow(row)}
+        </Text>
+      ))}
+    </Box>
   )
 }
 
-function workingOn(station: Station, pressed: Pressed | undefined): string {
-  if (pressed?.working?.action === 'accept') return 'Keeping these files…'
+/** What a button does, of what is drawn with it. */
+function pressableOf(what: Press, { kept, strays, pressed }: Shown): Pressable {
+  const { station, systemVersion } = kept.line
+  const seen = { station, systemVersion }
 
-  // Its screens are looked at in a browser.
-  return station === 'design'
-    ? 'Checking the design. This can take a while…'
-    : `Checking the ${station}…`
+  switch (what) {
+    case 'approve':
+      return { do: 'approve', seen }
+    case 'fix':
+      return { do: 'fix', seen, problems: pressed?.answer?.problems ?? [] }
+    case 'accept':
+    case 'undo':
+      return { do: what, seen: strays.paths }
+  }
 }
 
 /** Takes `$`, so it is a declaration: the buttons are followed into it. */
 function buttons(
   $: EngineInterface,
-  kit: Kit,
-  { kept, strays, pressed }: Shown,
+  { Box, Button }: Kit,
+  shown: Shown,
+  { buttons: all }: Content,
+  from: number,
+  to: number,
 ) {
-  const { Box, Text, Button, Progress } = kit
-  const { station, status, systemVersion } = kept.line
-  const isHeldBack = isApprovable(station) && hasStrays(strays)
-  // It would only be refused, for what is said above already.
-  const canApprove =
-    isApprovable(station) && status[station] === 'ready' && !isHeldBack
+  const { station } = shown.kept.line
 
-  if (isWorking(pressed)) {
-    return (
-      <Progress label={workingOn(station, pressed)} />
-    )
+  if (from >= to) return null
+
+  return (
+    <Box columnGap={BUTTON_GAP} flexWrap="wrap">
+      {all.slice(from, to).map(({ press: what, label, isMain }) => (
+        <Button
+          key={what}
+          label={label}
+          variant={isMain ? 'primary' : 'secondary'}
+          onPress={() => press($, station, pressableOf(what, shown))}
+        />
+      ))}
+      {/* Task 8: "Open studio" goes here, at Design. */}
+    </Box>
+  )
+}
+
+function working({ Progress }: Kit, { pressed }: Shown) {
+  return pressed && isWorking(pressed) ? (
+    <Progress label={workingOn(pressed)} />
+  ) : null
+}
+
+/** Beside the chat: everything, in the order it is needed. */
+function docked(
+  $: EngineInterface,
+  kit: Kit,
+  shown: Shown,
+  columns: number,
+): RenderElement {
+  const { Box, Text } = kit
+  const content = contentOf(shown, false)
+  const atWork = working(kit, shown)
+
+  return (
+    <Box flexDirection="column" rowGap={1}>
+      <Box flexDirection="column">
+        {name(kit, shown.kept.line)}
+        {heading(kit, content.heading, content.isTrouble)}
+      </Box>
+      {content.body.map(part => (
+        <Box flexDirection="column">{part.map(each => item(kit, each))}</Box>
+      ))}
+      {atWork ??
+        (content.buttons.length > 0 && (
+          <Box flexDirection="column">
+            {buttons($, kit, shown, content, 0, content.buttons.length)}
+            {content.hint && <Text dimColor>{content.hint}</Text>}
+          </Box>
+        ))}
+      {stations(kit, rowsOfLine(shown), columns < NARROW)}
+    </Box>
+  )
+}
+
+/**
+ * Above the prompt, in few rows: what matters most and the main button first,
+ * then a sign that there is more, and the rest under it.
+ */
+function inline(
+  $: EngineInterface,
+  kit: Kit,
+  shown: Shown,
+  columns: number,
+  rows: number,
+): RenderElement {
+  const { Box, Text } = kit
+  const content = contentOf(shown, true)
+  const line = rowsOfLine(shown)
+  const has = line.find(row => row.has !== undefined)?.has
+  const parts = content.body.flat()
+  const atWork = working(kit, shown)
+  const all = atWork ? [] : content.buttons
+  const hint = atWork ? undefined : content.hint
+  const first = inFirstRow(
+    all.map(({ label }) => label.length + BUTTON_FRAME),
+    columns,
+    BUTTON_GAP,
+  )
+  const rowsIn = (text: string, sign?: boolean) =>
+    rowsOf(text, sign ? columns - 2 : columns)
+  const room = {
+    rows,
+    head: 2 + rowsIn(content.heading, content.isTrouble),
+    body: parts.map(({ text, isPath, isWarning }) =>
+      isPath ? 1 : rowsIn(text, isWarning),
+    ),
+    action: atWork
+      ? rowsIn(workingOn(shown.pressed!), true)
+      : Math.min(1, all.length),
+    rest: all.length - first + (hint ? rowsIn(hint) : 0),
   }
-
-  if (!canApprove && !isHeldBack) return null
+  const counted = foldOf({ ...room, head: room.head + 1 })
+  // What is approved already is no reason to scroll.
+  const isMissed =
+    has !== undefined && !counted.isWhole && shown.kept.line.station === 'design'
+  const fold =
+    has !== undefined && counted.isWhole
+      ? counted
+      : foldOf({ ...room, rest: room.rest + (isMissed ? 1 : 0) })
+  const { isWhole, isCut, left } = fold
+  // It takes a row that nothing else needs.
+  const isCounted =
+    fold === counted || (isMissed && !isCut && left > 0)
+  // One gap after the line, one before the button.
+  const isAiry = isWhole && left >= 2
+  const above = parts.slice(0, isCut ? 1 : fold.body)
+  const below = parts.slice(fold.body)
+  const last = isWhole ? all.length : first
+  const count = has !== undefined && <Text dimColor>{has}</Text>
+  const more = isWhole ? hint : MORE
 
   return (
     <Box flexDirection="column">
-      <Box columnGap={2} flexWrap="wrap">
-        {isHeldBack && (
-          <Button
-            key="accept"
-            label="Accept these files"
-            variant="primary"
-            onPress={() => pressAccept($, strays.paths)}
-          />
+      <Box key="above" flexDirection="column" rowGap={isAiry ? 1 : 0}>
+        <Box flexDirection="column">
+          {name(kit, shown.kept.line)}
+          {stationRow(kit, line, columns)}
+          {isCounted && count}
+        </Box>
+        <Box flexDirection="column">
+          {heading(kit, content.heading, content.isTrouble)}
+          {above.map(each => item(kit, each, isCut))}
+        </Box>
+        {(atWork !== null || all.length > 0 || more !== undefined) && (
+          <Box flexDirection="column">
+            {atWork ?? buttons($, kit, shown, content, 0, last)}
+            {more !== undefined && <Text dimColor>{more}</Text>}
+          </Box>
         )}
-        {canApprove && (
-          <Button
-            key="approve"
-            label={`Approve the ${station}`}
-            variant="primary"
-            onPress={() => pressApprove($, { station, systemVersion })}
-          />
-        )}
-        {/* Task 8: "Open studio" goes here, at Design. */}
       </Box>
-      {canApprove && (
-        <Text dimColor>
-          Or type /factory approve. To change something, tell Claude what.
-        </Text>
+      {!isWhole && (
+        <Box flexDirection="column">
+          {below.map(each => item(kit, each))}
+          {buttons($, kit, shown, content, last, all.length)}
+          {hint && <Text dimColor>{hint}</Text>}
+          {isMissed && !isCounted && count}
+        </Box>
       )}
     </Box>
   )
 }
 
-function drawn(
-  $: EngineInterface,
-  kit: Kit,
-  shown: Shown,
-  { bodyColumns, placement }: PaneInput['props'],
-): RenderElement {
+/** A glance: a press may not reach what is drawn as a widget. */
+function widget(kit: Kit, shown: Shown): RenderElement {
   const { Box, Text } = kit
-  const { kept, strays, unchecked, pressed } = shown
-  const { line } = kept
-  const isWaiting = line.status[line.station] === 'ready'
-  const top = (
-    <Box flexDirection="column">
-      <Text dimColor wrap="end">
-        FACTORY {line.name}
-      </Text>
-      <Text size="heading" weight="bold">
-        {headingOf(kept, strays)}
-      </Text>
-    </Box>
-  )
-
-  // A press may not reach what is drawn as a widget.
-  if (placement === 'widget') {
-    return (
-      <Box flexDirection="column">
-        {top}
-        {isWaiting && <Text dimColor>/factory approve</Text>}
-      </Box>
-    )
-  }
-
-  const answer =
-    pressed?.answer?.mark === markOf(line) ? pressed.answer : undefined
-  const told = isApprovable(line.station) ? straysTold(strays) : ''
-  // Both say what follows the design.
-  const isSaid = answer?.isDone === true && !isApprovable(line.station)
+  const content = contentOf(shown, true)
+  const command = commandFor(content)
 
   return (
-    <Box flexDirection="column" rowGap={1}>
-      {top}
-      {answer?.isDone && <Text>{answer.text}</Text>}
-      {told !== '' && notice(kit, told)}
-      {isWaiting && unchecked !== undefined && notice(kit, unchecked)}
-      {!isSaid && guidance(kit, shown)}
-      {buttons($, kit, shown)}
-      {answer?.isDone === false && notice(kit, answer.text)}
-      {stations(kit, rowsOf(shown), bodyColumns < NARROW)}
-      {isWaiting && line.station === 'design' && (
-        <Text dimColor>{HOW_TO_LOOK}</Text>
-      )}
+    <Box flexDirection="column">
+      {name(kit, shown.kept.line)}
+      {heading(kit, content.heading, content.isTrouble)}
+      {command !== undefined && <Text dimColor>{command}</Text>}
     </Box>
   )
 }
@@ -294,6 +338,7 @@ export async function linePane(
 ): Promise<RenderElement> {
   const kit: Kit = $.ui.resolve(e)
   const { Box, Text } = kit
+  const { placement, bodyColumns, scroll } = e.props
 
   await $.state.get({ plugin: 'factory', key: 'line' })
 
@@ -307,35 +352,41 @@ export async function linePane(
     plugin: 'factory',
     key: 'pressed',
   })
+  const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
   const place = await placeOf($)
   const kept = await readLine($, place)
 
   if (kept.kind === 'none') return <Text>{withoutLine(kept)}</Text>
   if (kept.kind === 'damaged') {
     return (
-      <Box flexDirection="column" rowGap={1}>
-        {notice(kit, WHAT_IS_WRONG)}
+      <Box flexDirection="column" rowGap={placement === 'inline' ? 0 : 1}>
+        {heading(kit, WHAT_IS_WRONG, true)}
         <Text>{withoutLine(kept)}</Text>
       </Box>
     )
   }
 
-  return drawn(
-    $,
-    kit,
-    {
-      kept,
-      screens: (await screenNames($, place.home).catch(() => [])).length,
-      strays,
-      unchecked:
-        kept.line.station === 'design' &&
-        unchecked?.systemVersion === kept.line.systemVersion
-          ? unchecked.text
-          : undefined,
-      pressed,
-    },
-    e.props,
-  )
+  const shown: Shown = {
+    kept,
+    screens: (await screenNames($, place.home).catch(() => [])).length,
+    strays,
+    unchecked:
+      kept.line.station === 'design' &&
+      unchecked?.systemVersion === kept.line.systemVersion
+        ? unchecked.text
+        : undefined,
+    pressed,
+    isRunning: turn?.isRunning === true,
+  }
+
+  switch (placement) {
+    case 'widget':
+      return widget(kit, shown)
+    case 'inline':
+      return inline($, kit, shown, bodyColumns, scroll.bodyRows)
+    default:
+      return docked($, kit, shown, bodyColumns)
+  }
 }
 
 /** What stands where the line could not be drawn. */

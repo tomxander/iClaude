@@ -3,8 +3,8 @@ import type { EngineInterface } from 'claude-code'
 /** The line pane, as Claude Code knows it. */
 export const PANE = 'factory'
 
-/** Enough for a station with its count and version on one row. */
-const COLUMNS = 48
+/** Enough for the two longest buttons on one row. */
+const COLUMNS = 52
 
 /** What a ready station takes, for the pane above the prompt to show it all. */
 const ROWS = 20

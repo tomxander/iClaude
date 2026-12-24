@@ -11,7 +11,7 @@ const ONLY_THE_PERSON =
 
 /** How a mockup looks in a browser, for whoever sends the person to one. */
 export const HOW_TO_LOOK =
-  'Each page shows the screen first, then below it how it looks empty, loading or with an error. Narrow the window to see the phone layout.'
+  'Each page also shows the empty, loading and error looks. Narrow the window for the phone layout.'
 
 /** `brief.md` in the form `parseBrief` reads. */
 const BRIEF_FORM = `## Who
@@ -91,6 +91,26 @@ Use Next.js, TypeScript and Tailwind wired to the tokens, unless the brief names
 /** The prompt the person sees; `stationPrompt` goes to Claude beside it. */
 export const stationLine = ({ station }: Line): string =>
   `Go on with the ${isApprovable(station) ? station : 'app'}.`
+
+/** The files that one prompt names; the rest are counted. */
+const MOST_NAMED = 100
+
+/**
+ * What the person asks with a button, of app files that changed too early.
+ * They see it as sent. A name is quoted, for it to be read as nothing else.
+ */
+export function undoLine(paths: string[]): string {
+  const more = paths.length - MOST_NAMED
+  const named = paths
+    .slice(0, MOST_NAMED)
+    .map(path => `- ${JSON.stringify(path)}`)
+    .join('\n')
+
+  return `These files outside .factory/ changed before I approved the design. Undo only the changes you made yourself, and tell me which files you undid:
+${named}${more > 0 ? `\n${more} more are not named here: leave those as they are.` : ''}
+
+If I may have changed a file, or you are not sure who did, don’t delete or revert it: name it and ask me first.`
+}
 
 /**
  * What sets Claude going at the line's station; `found` is what is

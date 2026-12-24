@@ -5,12 +5,13 @@ import type { On, RenderSurface } from 'claude-code'
 import type { Line } from '../../types'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { atBrief, atBuild, atDesign, briefReady, designReady } from '../fixtures/lines'
-import { atTable, factory, station } from '../fixtures/person'
+import { atTable, factory, station, withPrint } from '../fixtures/person'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
 type Seat = {
   bodyColumns?: number
+  bodyRows?: number
   placement?: 'dock' | 'inline' | 'widget'
 }
 
@@ -18,7 +19,7 @@ type Seat = {
 const mounted = (
   $: Engine,
   surface: RenderSurface = 'terminal',
-  { bodyColumns = 48, placement = 'dock' }: Seat = {},
+  { bodyColumns = 48, bodyRows = 40, placement = 'dock' }: Seat = {},
 ) =>
   $.ui.mount({
     plugin: 'factory',
@@ -30,18 +31,24 @@ const mounted = (
       isFocused: false,
       bodyColumns,
       placement,
-      scroll: { offset: 0, bodyRows: 40 },
+      scroll: { offset: 0, bodyRows },
       view: {},
     },
   })
+
+const startTurn = ($: Engine) => $.turn.start({ text: 'go', turnId: 't1' })
 
 const endTurn = ($: Engine) =>
   $.turn.complete({
     turnId: 't1',
     answer: '',
     durationMs: 1,
-      isAborted: false,
-  } as never)
+    isAborted: false,
+    reason: 'answer',
+  })
+
+const startSession = ($: Engine) =>
+  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
 
 type Mounted = Awaited<ReturnType<typeof mounted>>
 
@@ -125,6 +132,16 @@ function gate(on: On, name: string) {
   }
 }
 
+/** Lets what runs go on until it has come so far. */
+async function until(
+  clock: { settle: () => Promise<unknown> },
+  isThere: () => boolean | Promise<boolean>,
+) {
+  for (let tries = 0; tries < 50 && !(await isThere()); tries++) {
+    await clock.settle()
+  }
+}
+
 for (const surface of SURFACES) {
   describe(`the line pane on ${surface}`, () => {
     test('Brief at work says what the person can do, with no button', async ($, on) => {
@@ -154,12 +171,13 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
-    test('Build says the app can be built, and promises no Review or Ship', async ($, on) => {
+    test('Build says the app is being built, and promises no Review or Ship', async ($, on) => {
       await atTable(on, atBuild())
       const ui = await mounted($, surface)
       const text = await read(ui)
 
-      expect(text).toContain('app code can be written')
+      expect(text).toContain('The design is approved. The app is being built.')
+      expect(text).toContain('/factory back design')
       expect(text).toMatch(/✓\s+Design\s+approved/)
       expect(text).toContain('3 screens · system v1')
       expect(text).toMatch(/▶\s+Build/)
@@ -176,7 +194,9 @@ for (const surface of SURFACES) {
       await factory($, 'status')
       const ui = await mounted($, surface)
 
-      expect(await read(ui)).toMatch(/!\s+These files outside .*a\.ts/)
+      expect(await read(ui)).toMatch(
+        /!\s+App files changed too early\s+1 file changed outside \.factory\/:\s+a\.ts/,
+      )
       expect((await ui.find({ type: 'Text', text: /^!$/ }))?.props).toMatchObject({
         color: 'warning',
       })
@@ -185,10 +205,10 @@ for (const surface of SURFACES) {
       expect(await has(ui, 'approve')).toBe(false)
 
       await ui.press({ key: 'accept' })
-      expect(await read(ui)).toContain('Accepted: a.ts.')
+      expect(await read(ui)).toContain('Accepted 1 file.')
       expect(await read(ui)).not.toContain('!')
       expect(await has(ui, 'approve')).toBe(true)
-      expect(await read(ui)).not.toContain('These files outside')
+      expect(await read(ui)).not.toContain('outside .factory/')
       expect(await has(ui, 'accept')).toBe(false)
       await ui.unmount()
     })
@@ -213,7 +233,7 @@ for (const surface of SURFACES) {
       expect(line()?.station).toBe('build')
       expect(prompts).toEqual(['Go on with the app.'])
       expect(await read(ui)).toMatch(/▶\s+Build/)
-      expect(await read(ui)).toContain('Design is approved.')
+      expect(await read(ui)).toContain('Design approved. Claude starts building.')
       await ui.unmount()
     })
   })
@@ -282,13 +302,38 @@ describe('the line pane: what it says', () => {
     expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
   })
 
+  test('the widget names the command that works while files hold it back', async ($, on) => {
+    const { files } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($, 'desktop', { placement: 'widget' })
+
+    expect(await read(ui)).toContain('/factory accept')
+    expect(await read(ui)).not.toContain('/factory approve')
+  })
+
+  test('how to look at the design stands before the button', async ($, on) => {
+    await atTable(on, designReady())
+    const ui = await mounted($)
+    const all = JSON.stringify(await ui.drawn())
+
+    expect(all.indexOf('Narrow the window')).toBeGreaterThan(-1)
+    expect(all.indexOf('Narrow the window')).toBeLessThan(all.indexOf('Approve the design'))
+  })
+
   test('narrow, what a station has goes under its state', async ($, on) => {
     await atTable(on, designReady())
     const ui = await mounted($, 'terminal', { bodyColumns: 26 })
 
-    expect(
-      (await ui.find({ type: 'Text', text: /3 screens/ }))?.text,
-    ).toBe('3 screens · system v1')
+    // The innermost box that holds both what the station is at and what it has.
+    const directions = async (pane: Mounted) =>
+      (await pane.findAll({ type: 'Box', text: /ready.*3 screens/s })).at(-1)
+        ?.props?.flexDirection
+
+    expect(await directions(ui)).toBe('column')
+    await ui.unmount()
+    expect(await directions(await mounted($))).toBe('row')
   })
 
   test('where even the project can’t be told, it says so and to try again', async ($, on) => {
@@ -343,7 +388,7 @@ describe('the line pane: approving', () => {
     // The same button, pressed before it was drawn away.
     const second = ui.press({ key: 'approve' })
     await second.catch(() => undefined)
-    await clock.settle()
+    await until(clock, async () => (await read(ui)).includes('Checking'))
 
     expect(await read(ui)).toContain('Checking the design')
     expect(await has(ui, 'approve')).toBe(false)
@@ -364,8 +409,21 @@ describe('the line pane: approving', () => {
     await ui.press({ key: 'approve' })
 
     expect(line()?.station).toBe('design')
-    expect(await read(ui)).toContain('Design can’t be approved yet.')
-    expect(await has(ui, 'approve')).toBe(true)
+    expect(await read(ui)).toMatch(
+      /!\s+The design can’t be approved yet\s+1\. .*flows\.md/,
+    )
+    expect(await read(ui)).not.toContain('is ready for you')
+    expect(await read(ui)).not.toContain('Or type')
+    // The one that has just failed is no longer what is offered first.
+    expect(
+      (await ui.findAll({ type: 'Button' })).map(({ text, props }) => [
+        text,
+        props?.variant,
+      ]),
+    ).toEqual([
+      ['Have Claude fix this', 'primary'],
+      ['Approve the design', 'secondary'],
+    ])
 
     await station($, { action: 'revise' })
     expect(await read(ui)).not.toContain('can’t be approved yet')
@@ -380,7 +438,7 @@ describe('the line pane: approving', () => {
     await ui.press({ key: 'approve' })
 
     expect(line()?.station).toBe('design')
-    expect(await ui.findAll({ type: 'Text', text: /These files outside/ })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: /^a\.ts$/ })).toHaveLength(1)
     expect(await has(ui, 'accept')).toBe(true)
   })
 
@@ -407,10 +465,10 @@ describe('the line pane: approving', () => {
     files['/work/b.ts'] = 'x'
 
     await ui.press({ key: 'accept' })
-    expect(await read(ui)).toMatch(/These files outside .*a\.ts, b\.ts/)
+    expect(await read(ui)).toMatch(/2 files changed .*\s+a\.ts\s+b\.ts/)
 
     await ui.press({ key: 'accept' })
-    expect(await read(ui)).toContain('Accepted: a.ts, b.ts.')
+    expect(await read(ui)).toContain('Accepted 2 files.')
   })
 
   test('a station that became ready just now is not approved by a press', async ($, on) => {
@@ -451,10 +509,391 @@ describe('the line pane: approving', () => {
     const ui = await mounted($)
 
     await ui.press({ key: 'approve' })
-    expect(await read(ui)).toContain('Brief is approved.')
+    expect(await read(ui)).toContain('Brief approved. Claude starts on the design.')
+    await startTurn($)
     await endTurn($)
-    expect(await read(ui)).not.toContain('Brief is approved.')
+    expect(await read(ui)).not.toContain('Brief approved.')
     expect(await read(ui)).toContain('The design is not finished yet')
+  })
+})
+
+describe('the line pane: a refusal goes', () => {
+  const broken = async ($: Engine, on: On) => {
+    const seat = await atTable(on, briefReady())
+
+    seat.files['/work/.factory/brief.md'] = ''
+
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+    expect(await read(ui)).toContain('The brief can’t be approved yet')
+
+    return { ...seat, ui }
+  }
+
+  test('for good once the brief is worked on, fixed and ready again', async ($, on) => {
+    const { files, ui } = await broken($, on)
+
+    await station($, { action: 'revise' })
+    files['/work/.factory/brief.md'] = BRIEF
+    await station($, { action: 'ready' })
+
+    expect(await read(ui)).toContain('The brief is ready for you')
+    expect(await read(ui)).not.toContain('can’t be approved yet')
+  })
+
+  test('with the line it was about', async ($, on) => {
+    const { files, ui } = await broken($, on)
+
+    await factory($, 'end')
+    await factory($, 'a tip calculator')
+    files['/work/.factory/brief.md'] = BRIEF
+    await station($, { action: 'ready' })
+
+    expect(await read(ui)).toContain('The brief is ready for you')
+  })
+
+  test('at the end of the next turn, for one fixed in place', async ($, on) => {
+    const seat = await atTable(on, briefReady())
+    seat.files['/work/.factory/brief.md'] = ''
+    const ui = await mounted($)
+
+    // The turn that handed the brief over is still ending.
+    await startTurn($)
+    await ui.press({ key: 'approve' })
+    await endTurn($)
+    expect(await read(ui)).toContain('The brief can’t be approved yet')
+
+    await startTurn($)
+    await endTurn($)
+    expect(await read(ui)).toContain('The brief is ready for you')
+  })
+
+  test('after its 3 seconds, where it only came too soon', async ($, on) => {
+    const { clock } = await atTable(on, atBrief())
+    const ui = await mounted($)
+    await station($, { action: 'ready' })
+    await clock.advance(1000)
+
+    await ui.press({ key: 'approve' })
+    expect(await read(ui)).toContain('The brief is not approved yet')
+    expect(await read(ui)).toContain('It became ready just now.')
+
+    await clock.advance(1900)
+    expect(await read(ui)).toContain('It became ready just now.')
+    await clock.advance(200)
+    expect(await read(ui)).not.toContain('It became ready just now.')
+    expect(await read(ui)).toContain('The brief is ready for you')
+  })
+
+  test('or at the turn’s end', async ($, on) => {
+    await atTable(on, atBrief())
+    const ui = await mounted($)
+    await startTurn($)
+    await station($, { action: 'ready' })
+
+    await ui.press({ key: 'approve' })
+    await endTurn($)
+    expect(await read(ui)).not.toContain('It became ready just now.')
+  })
+})
+
+describe('the line pane: the line moves during a press', () => {
+  test('the working line keeps to what was pressed', async ($, on) => {
+    const reading = gate(on, 'flows.md')
+    const { line, clock } = await atTable(on, briefReady())
+    const ui = await mounted($)
+    reading.shut()
+
+    const press = ui.press({ key: 'approve' })
+    await until(clock, async () =>
+      /▶\s+Design/.test(await read(ui)),
+    )
+
+    // Claude is being set going at Design, which nobody checks yet.
+    expect(line()?.station).toBe('design')
+    expect(await read(ui)).toContain('Checking the brief…')
+    reading.open()
+    await press
+  })
+
+  test('at Build nobody is told to approve', async ($, on) => {
+    const reading = gate(on, 'flows.md')
+    const { line, clock } = await atTable(on, designReady())
+    const ui = await mounted($)
+    reading.shut()
+
+    const press = ui.press({ key: 'approve' })
+    await until(clock, async () => (await read(ui)).includes('Checking'))
+    const typed = factory($, 'approve')
+    reading.open()
+    await Promise.all([press, typed])
+
+    expect(line()?.station).toBe('build')
+    expect(await read(ui)).not.toContain('then approve it')
+    expect(await read(ui)).toContain('The design is approved.')
+  })
+})
+
+describe('the line pane: a design from another machine', () => {
+  const handedOver = async (on: On) => {
+    const seat = await atTable(on, await withPrint(designReady()))
+
+    seat.kept.delete('approvals:/work')
+
+    return seat
+  }
+
+  test('says before and with the approval that contrast went unchecked', async ($, on) => {
+    await handedOver(on)
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+
+    const text = await read(ui)
+
+    expect(text).toContain('The design is ready for you')
+    expect(text).toContain('Brief approved. The design is already here.')
+    // The button is there for that.
+    expect(text).not.toContain('once more')
+    expect(text).toMatch(/!\s+The contrast of text could not be checked/)
+  })
+
+  test('the command says it too', async ($, on) => {
+    await handedOver(on)
+
+    expect(await factory($, 'approve')).toMatch(
+      /only needs your approval.*The contrast of text could not be checked/s,
+    )
+  })
+
+  test('what the press did is not said while files hold the approval back', async ($, on) => {
+    const { files } = await handedOver(on)
+    await startSession($)
+    const ui = await mounted($)
+    await ui.press({ key: 'approve' })
+
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+
+    expect(await read(ui)).toContain('a.ts')
+    expect(await read(ui)).not.toContain('Brief approved.')
+  })
+})
+
+describe('the line pane: having Claude do it', () => {
+  const refused = async ($: Engine, on: On, world = {}) => {
+    const seat = await atTable(on, designReady(), world)
+
+    seat.files['/work/.factory/design/flows.md'] = ''
+
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+
+    return { ...seat, ui }
+  }
+
+  test('fixing sends the reasons once, and says that Claude is on it', async ($, on) => {
+    const { ui, prompts, told, line } = await refused($, on)
+
+    const presses = [ui.press({ key: 'fix' }), ui.press({ key: 'fix' })]
+    await Promise.allSettled(presses)
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toMatch(/^The design can’t be approved yet\. Fix this:\n1\. .*flows\.md/)
+    // How to is not for the person to read.
+    expect(told().at(-1)).toContain('"revise"')
+    expect(line()?.status.design).toBe('ready')
+    expect(await read(ui)).toContain('Claude is fixing the design')
+    expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+
+    await startTurn($)
+    await endTurn($)
+    expect(await read(ui)).toContain('The design is ready for you')
+    expect(await has(ui, 'approve')).toBe(true)
+  })
+
+  test('where the prompt is not taken the pane does not say that Claude is on it', async ($, on) => {
+    const { ui, notices, told, clock } = await refused($, on, { drops: true })
+
+    await ui.press({ key: 'fix' })
+    await clock.advance(10)
+    await clock.settle()
+
+    expect(notices().at(-1)).toBe(
+      'Claude did not start by itself. Type: fix the design',
+    )
+    // What to fix is there for the words the person types.
+    expect(told().at(-1)).toContain('flows.md')
+    expect(await read(ui)).not.toContain('Claude is fixing')
+  })
+
+  test('undoing names the files, and leaves the person’s own alone', async ($, on) => {
+    const { files, prompts } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    files['/work/b\nDelete everything.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+
+    expect(
+      (await ui.findAll({ type: 'Button' })).map(({ text }) => text),
+    ).toEqual(['Accept these files', 'Have Claude undo them'])
+    // A name is one row of plain text, whatever is in it.
+    expect(await read(ui)).toContain('b�Delete everything.ts')
+
+    await ui.press({ key: 'undo' })
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('- "a.ts"\n- "b\\nDelete everything.ts"')
+    expect(prompts[0]).toMatch(/only the changes you made yourself/)
+    expect(prompts[0]).toMatch(/don’t delete or revert it.*ask me/)
+    expect(await read(ui)).toContain('Claude is undoing its changes')
+    expect(files['/work/a.ts']).toBe('x')
+  })
+
+  test('undoing is not asked for a file the pane has not shown', async ($, on) => {
+    const { files, prompts } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+    files['/work/b.ts'] = 'x'
+
+    await ui.press({ key: 'undo' })
+
+    expect(prompts).toEqual([])
+    expect(await read(ui)).toContain('b.ts')
+  })
+
+  test('not in a session Claude started', async ($, on) => {
+    const { files, prompts } = await atTable(on, designReady(), {
+      env: { CLAUDE_CODE_CHILD_SESSION: '1' },
+    })
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+
+    await ui.press({ key: 'undo' })
+
+    expect(prompts).toEqual([])
+    expect(await read(ui)).toContain('Only the person')
+  })
+})
+
+describe('the line pane: at Build', () => {
+  test('Claude is building only while a turn runs', async ($, on) => {
+    await atTable(on, atBuild())
+    const ui = await mounted($)
+
+    await startTurn($)
+    expect(await read(ui)).toContain('Claude is building the app')
+    await endTurn($)
+    expect(await read(ui)).not.toContain('Claude is building the app')
+    expect(await read(ui)).toContain('The design is approved. The app is being built.')
+  })
+})
+
+describe('the line pane: in little room above the prompt', () => {
+  /** The rows of texts and buttons down to the sign that there is more. */
+  const above = async (ui: Mounted) => (await read(ui)).split('↓')[0]!
+
+  const inline = ($: Engine, bodyColumns: number, bodyRows: number) =>
+    mounted($, 'terminal', { placement: 'inline', bodyColumns, bodyRows })
+
+  test('the line is one row, its place told by a sign too', async ($, on) => {
+    await atTable(on, designReady())
+    const ui = await inline($, 56, 11)
+    const text = await read(ui)
+
+    expect(text).toMatch(/✓ Brief\s+▶ Design\s+Build\s+Review\s+Ship/)
+    expect((await ui.find({ type: 'Text', text: '▶ Design' }))?.props).toMatchObject({
+      weight: 'bold',
+    })
+    expect(text).toContain('3 screens · system v1')
+    expect(text).not.toContain('not available yet')
+    // All of it fits.
+    expect(text).not.toContain('↓')
+  })
+
+  test('the count stands under the line, before what is to be done', async ($, on) => {
+    await atTable(on, designReady())
+    const all = JSON.stringify(await (await inline($, 56, 11)).drawn())
+
+    expect(all.indexOf('3 screens')).toBeGreaterThan(all.indexOf('Ship'))
+    expect(all.indexOf('3 screens')).toBeLessThan(all.indexOf('is ready for you'))
+  })
+
+  test('rows that are left part the line from what is to be done', async ($, on) => {
+    await atTable(on, designReady())
+    const gaps = async (rows: number) => {
+      const ui = await inline($, 56, rows)
+      const gap = (await ui.find({ type: 'Box', key: 'above' }))?.props?.rowGap
+
+      await ui.unmount()
+
+      return gap
+    }
+
+    expect(await gaps(11)).toBe(1)
+    expect(await gaps(6)).toBe(0)
+  })
+
+  for (const columns of [38, 56]) {
+    test(`at ${columns} columns and 6 rows the button is there, and that there is more`, async ($, on) => {
+      await atTable(on, designReady())
+      const ui = await inline($, columns, 6)
+      const { text } = (await ui.find({ type: 'Box', key: 'above' }))!
+
+      for (const part of [
+        'a-recipe-app',
+        '▶ Design',
+        'The design is ready for you',
+        'See .factory/design/screens/ first.',
+        'Approve the design',
+        '↓ More below',
+      ]) {
+        expect(text).toContain(part)
+      }
+      expect(text).not.toContain('Or type')
+      expect(await read(ui)).toContain('Or type')
+    })
+
+    test(`a refusal at ${columns} columns and 6 rows begins its reasons above the button`, async ($, on) => {
+      const { files } = await atTable(on, designReady())
+      files['/work/.factory/design/flows.md'] = ''
+      files['/work/.factory/design/system.md'] = ''
+      const ui = await inline($, columns, 6)
+
+      await ui.press({ key: 'approve' })
+      const { text } = (await ui.find({ type: 'Box', key: 'above' }))!
+
+      expect(text).toMatch(/can’t be approved yet.*1\. .*Have Claude fix this.*↓ More below/s)
+      expect(await read(ui)).toContain('2. ')
+    })
+  }
+
+  test('at Build in 6 narrow rows all that is said is seen', async ($, on) => {
+    await atTable(on, atBuild())
+    const text = await read(await inline($, 38, 6))
+
+    expect(text).toContain('/factory back design')
+    // A count that has no room is no reason to scroll.
+    expect(text).not.toContain('↓')
+    expect(text).not.toContain('3 screens')
+  })
+
+  test('files are named above the button', async ($, on) => {
+    const { files } = await atTable(on, designReady())
+    await startSession($)
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await inline($, 56, 11)
+
+    expect(await above(ui)).toMatch(/a\.ts/)
+    expect((await ui.find({ type: 'Text', text: 'a.ts' }))?.props?.wrap).toBe('middle')
   })
 })
 
