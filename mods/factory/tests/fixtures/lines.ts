@@ -13,7 +13,9 @@ export const lineOf = (moved: Moved): Line => {
 const through = (line: Line) => lineOf(approveStation(lineOf(readyStation(line))))
 
 export const atBrief = () => lineOf(startLine('A recipe app'))
+export const briefReady = () => lineOf(readyStation(atBrief()))
 export const atDesign = () => through(atBrief())
+export const designReady = () => lineOf(readyStation(atDesign()))
 export const atBuild = () => through(atDesign())
 
 export type Project = { files: Files; store: Record<string, unknown> }
@@ -22,11 +24,14 @@ export type Project = { files: Files; store: Record<string, unknown> }
  * A project at `/work` whose line the factory wrote as given, beside what the
  * mod's store holds once the person has approved the files behind it.
  */
-export async function projectAt(line: Line): Promise<Project> {
-  const files: Files = {
+export async function projectAt(
+  line: Line,
+  made: Files = {
     '/work/.factory/brief.md': '# Brief\n',
     '/work/.factory/design/flows.md': '# Flows\n',
-  }
+  },
+): Promise<Project> {
+  const files: Files = { ...made }
   const store = new Map<string, unknown>()
   const $ = engineOver(files, store)
 

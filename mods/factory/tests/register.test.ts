@@ -3,9 +3,11 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Line } from '../types'
-import { copyOf, filesIn, versioned } from './fixtures/files'
-import type { Disk, Files } from './fixtures/files'
+import { filesIn } from './fixtures/files'
+import type { Files } from './fixtures/files'
 import { atBrief, atBuild, atDesign, projectAt } from './fixtures/lines'
+import { COPY, session } from './fixtures/session'
+import type { World } from './fixtures/session'
 
 const LINE = '/work/.factory/line.json'
 
@@ -14,123 +16,6 @@ const strayNote = (files: string, station = 'Design') =>
 
 const foundNote = (files: string, station = 'Design') =>
   `These files outside .factory/ have changed since the last check, while the line is at ${station}: ${files}. If you changed them, undo them. If not, leave them and tell the person, who can run /factory accept.`
-
-/** A worktree where EnterWorktree puts one. */
-const COPY = '/work/.claude/worktrees/one'
-
-type World = {
-  line?: Line
-  files?: Files
-  store?: Record<string, unknown>
-  disk?: Disk
-  cwd?: string
-  /** The folder the session is in; `COPY` is a worktree of `/work`. */
-  root?: string
-  id?: string
-  /** The copies git knows, each with its main; may be changed as it goes. */
-  git?: Record<string, string>
-  /** Where EnterWorktree puts the session. */
-  enters?: string
-  /** The store keys no write is taken for. */
-  refuses?: RegExp
-  /** What happens while EnterWorktree runs, the session already moved. */
-  asItMoves?: () => Promise<unknown>
-  /** What a command does to the files. */
-  shell?: (command: string, files: Files) => unknown
-}
-
-/** A session in `/work` whose tools answer `ran` and write only by `shell`. */
-async function session(
-  on: On,
-  {
-    line,
-    files,
-    store,
-    disk,
-    cwd,
-    root = '/work',
-    id = 's1',
-    git = { '/work': '/work', '/alias': '/work', [COPY]: '/work' },
-    enters = COPY,
-    refuses,
-    asItMoves,
-    shell,
-  }: World = {},
-) {
-  const project = line ? await projectAt(line) : { files: {}, store: {} }
-  const all: Files = Object.assign(project.files, files)
-  const ran: string[] = []
-  let at = root
-
-  filesIn(on, all, disk)
-  const kept = new Map(Object.entries({ ...project.store, ...store }))
-  const asked: string[] = []
-  const held = versioned(kept)
-  on('store.get', (_$, e) =>
-    e.isVersioned ? held.read(e.key) : { value: kept.get(e.key) },
-  )
-  on('store.set', (_$, e) =>
-    refuses?.test(e.key)
-      ? { deny: 'full' }
-      : { value: held.write(e.key, e.value, e) },
-  )
-  on('store.delete', (_$, e) => {
-    kept.delete(e.key)
-    return { value: undefined }
-  })
-  on('store.keys', () => ({ value: [...kept.keys()] }))
-  mock.env(on, { HOME: '/home/me' })
-  on('session.root', () => ({ value: at }))
-  on('session.cwd', () => ({ value: cwd ?? at }))
-  let isCleared = false
-  let target = enters
-  on('session.id', () => ({ value: isCleared ? 'cleared' : id }))
-  on('state.get', (_$, e, next) =>
-    isCleared && e.key === 'place'
-      ? { value: { value: undefined, version: 0 } }
-      : next(e),
-  )
-  on('vcs.detect', (_$, e) => {
-    asked.push(e.path)
-    return copyOf(git, e.path)
-  })
-  on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
-  on('turn.complete', () => ({ text: '' }))
-  on('tool.call', async (_$, e) => {
-    ran.push(e.tool)
-    if (e.tool === 'EnterWorktree') {
-      at = target
-      await asItMoves?.()
-    }
-    if (e.tool === 'ExitWorktree') at = root
-    if (e.tool === 'Bash' || e.tool === 'PowerShell' || e.tool === 'Monitor') {
-      await shell?.(String(e.command), all)
-    }
-
-    return { result: 'ran' }
-  })
-
-  return {
-    files: all,
-    ran,
-    kept,
-    /** The paths git was asked of. */
-    asked,
-    /** Puts the session in another folder, as the person's own move does. */
-    moveTo: (folder: string) => {
-      at = folder
-    },
-    /** Where the next EnterWorktree puts it. */
-    goTo: (folder: string) => {
-      target = folder
-    },
-    /** What /clear does: another id, no state, and no session.start. */
-    clear: () => {
-      isCleared = true
-    },
-  }
-}
 
 const enter = ($: Engine) => $.tool.call({ tool: 'EnterWorktree' })
 
@@ -1327,5 +1212,56 @@ describe('register: copies seen from the main checkout', () => {
 
     expect((await write($, 'src/deep/b.ts')).result).toBe('ran')
     expect(asked.includes('/work/src/deep')).toBe(false)
+  })
+})
+
+describe('register: the standing instructions', () => {
+  const typed = ($: Engine) =>
+    $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  const entered = (_$: unknown, e: { text: string; context?: readonly string[] }) =>
+    ({ text: e.text, context: e.context })
+
+  test('ride on a prompt while there is a line', async ($, on) => {
+    await session(on, { line: atDesign() })
+    on('prompt.submit', entered)
+
+    const { context } = await typed($)
+    expect(context).toHaveLength(1)
+    expect(context?.[0]).toMatch(/at Design.*Only the person approves/s)
+  })
+
+  test('without a line a prompt is left as it is', async ($, on) => {
+    await session(on)
+    on('prompt.submit', entered)
+
+    expect((await typed($)).context).toBeUndefined()
+  })
+
+  test('failing to read the project never holds a prompt back', async ($, on) => {
+    on('session.root', () => {
+      throw new Error('no root')
+    })
+    on('prompt.submit', entered)
+
+    expect((await typed($)).text).toBe('hi')
+  })
+})
+
+describe('register: when the factory itself fails', () => {
+  test('/factory says so, and does nothing', async ($, on) => {
+    on('env.get', () => {
+      throw new Error('no env')
+    })
+
+    expect(
+      (
+        await $.command.run({
+          command: 'factory',
+          args: 'approve',
+          origin: { kind: 'sdk' },
+          presentation: { isFullscreen: false, columns: 80 },
+        })
+      ).text,
+    ).toMatch(/could not/)
   })
 })

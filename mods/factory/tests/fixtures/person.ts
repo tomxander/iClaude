@@ -1,0 +1,94 @@
+import { mock } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { On, PromptOrigin } from 'claude-code'
+
+import type { Critique, Line } from '../../types'
+import { BRIEF, GOOD } from './design'
+import type { Files } from './files'
+import { projectAt } from './lines'
+import { session } from './session'
+import type { World } from './session'
+
+export const LINE_FILE = '/work/.factory/line.json'
+
+/**
+ * A session in a project whose line stands as given over a good brief and
+ * design, approved as the line says; and the prompts the factory sends.
+ */
+export async function atTable(
+  on: On,
+  line?: Line,
+  world: World & {
+    /** Whether a prompt sent now is refused, as while a command is answered. */
+    isHeld?: () => boolean
+  } = {},
+) {
+  const good = line
+    ? await projectAt(line, line.station === 'brief'
+        ? { '/work/.factory/brief.md': BRIEF }
+        : GOOD)
+    : { files: {} as Files, store: {} }
+  const project = await session(on, {
+    ...world,
+    files: Object.assign(good.files, world.files),
+    store: { ...good.store, ...world.store },
+  })
+  const prompts: string[] = []
+  const clock = mock.clock(on)
+  let critique: Critique | null | undefined
+
+  on('state.set', (_$, e, next) => {
+    if (e.key === 'critique') critique = e.value as Critique | null
+    return next(e)
+  })
+
+  on('prompt.submit', (_$, e) => {
+    if (world.isHeld?.()) throw new Error('it would wait on the turn')
+
+    prompts.push(e.text)
+    return { text: e.text, context: e.context }
+  })
+
+  return {
+    ...project,
+    prompts,
+    clock,
+    /** The critique the panes would show; undefined where none was set. */
+    critique: () => critique,
+    /** The line as the factory keeps it. */
+    line: () => {
+      const text = project.kept.get('line:/work')
+
+      return typeof text === 'string' ? (JSON.parse(text) as Line) : undefined
+    },
+  }
+}
+
+/** What `/factory <args>` answers. */
+export async function factory(
+  $: Engine,
+  args = '',
+  origin: PromptOrigin = { kind: 'composer' },
+): Promise<string> {
+  const { text } = await $.command.run({
+    command: 'factory',
+    args,
+    origin,
+    presentation: { isFullscreen: false, columns: 100 },
+  })
+
+  return text ?? ''
+}
+
+/** What the factory's own tool answers Claude. */
+export async function station(
+  $: Engine,
+  input: Record<string, unknown>,
+): Promise<string> {
+  const { result, deny, text } = await $.tool.call({
+    tool: 'mcp__factory__station',
+    ...input,
+  })
+
+  return typeof result === 'string' ? result : (deny ?? text ?? '')
+}

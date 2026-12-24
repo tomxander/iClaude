@@ -15,8 +15,9 @@ import {
 import type { Place } from '../line/place'
 import { ensureBaselines } from './watch'
 
-const DAMAGED: Record<Damage, string> = {
-  file: "The factory line's file .factory/line.json can't be read, so app code stays blocked. Restore it from git, or ask the person to run /factory end.",
+/** What Claude is told of a line that cannot be read. */
+export const DAMAGED: Record<Damage, string> = {
+  file: "The factory line's file .factory/line.json can't be read, so app code stays blocked. Ask the person to run /factory end.",
   record:
     "The factory's record of its line can't be read, so app code stays blocked. Ask the person to run /factory end.",
   // Ending the line needs the same store, so only a retry can help.

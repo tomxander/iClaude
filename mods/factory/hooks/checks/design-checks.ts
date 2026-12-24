@@ -170,7 +170,8 @@ function screenProblems(name: string, { markup, states }: Mockup) {
 }
 
 /**
- * Why the design is not ready to be looked at; nothing when it is. `screens`
+ * Why the design is not ready to be looked at, in the order to mend it: brief,
+ * flows, tokens, system, screens. Nothing when it is ready. `screens`
  * holds each mockup's text under its screen name, without `.html`.
  */
 export function designProblems(files: {
@@ -192,6 +193,20 @@ export function designProblems(files: {
   )
   const listed = new Set(brief.screens.map(screen => screen.name))
   const problems = [...brief.problems, ...flows.problems, ...tokens.problems]
+
+  for (const [group, fewest] of FEWEST_TOKENS) {
+    const count = tokens.tokens.filter(token => token.group === group).length
+
+    if (count < fewest) {
+      problems.push(
+        `tokens.css has ${count} --${group}-* tokens and needs at least ${fewest}.`,
+      )
+    }
+  }
+
+  if (files.system.trim() === '') {
+    problems.push('system.md is empty; describe the design system in it.')
+  }
 
   for (const name of listed) {
     if (!mockups.has(name)) {
@@ -216,20 +231,6 @@ export function designProblems(files: {
         `flows.md uses [${screen}:${state}], but screens/${screen}.html has no <section data-state="${state}">.`,
       )
     }
-  }
-
-  for (const [group, fewest] of FEWEST_TOKENS) {
-    const count = tokens.tokens.filter(token => token.group === group).length
-
-    if (count < fewest) {
-      problems.push(
-        `tokens.css has ${count} --${group}-* tokens and needs at least ${fewest}.`,
-      )
-    }
-  }
-
-  if (files.system.trim() === '') {
-    problems.push('system.md is empty; describe the design system in it.')
   }
 
   for (const [name, mockup] of mockups) {

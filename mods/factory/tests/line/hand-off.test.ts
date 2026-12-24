@@ -1,0 +1,247 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import {
+  atBrief,
+  atBuild,
+  atDesign,
+  briefReady,
+  designReady,
+} from '../fixtures/lines'
+import { atTable, station } from '../fixtures/person'
+
+const SCORES = {
+  hierarchy: 3,
+  spacing: 3,
+  type: 4,
+  colour: 2,
+  consistency: 5,
+  accessibility: 1,
+  flow: 4,
+}
+
+const FINDING = { area: 'colour', screen: 'home', text: 'Two reds compete.' }
+
+const start = ($: Parameters<typeof station>[0]) =>
+  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
+
+describe('the station tool', () => {
+  test('is listed from the start, with no way to approve', async ($, on) => {
+    const { tools } = await atTable(on)
+    await start($)
+
+    expect(tools).toHaveLength(1)
+    expect(tools[0]).toMatchObject({
+      name: 'station',
+      isDeferred: false,
+      inputSchema: {
+        properties: { action: { enum: ['ready', 'revise', 'critique'] } },
+        required: ['action'],
+      },
+    })
+  })
+
+  test('no action approves', async ($, on) => {
+    const { line } = await atTable(on, designReady())
+
+    for (const action of ['approve', 'approved', 'accept', 'end', 'back', '', null, 7, ['ready']]) {
+      expect(await station($, { action }), String(action)).toMatch(
+        /Only the person approves/,
+      )
+      expect(line()).toEqual(designReady())
+    }
+    await station($, { action: 'ready', status: 'approved', station: 'build' })
+    expect(line()).toEqual(designReady())
+  })
+
+  test('without a line it says so', async ($, on) => {
+    const { files } = await atTable(on)
+
+    expect(await station($, { action: 'ready' })).toMatch(/no factory line/)
+    expect(files).toEqual({})
+  })
+
+  test('of a damaged line it says what to do', async ($, on) => {
+    await atTable(on, undefined, { store: { 'line:/work': 'x' } })
+
+    expect(await station($, { action: 'ready' })).toMatch(/can't be read/)
+  })
+})
+
+describe('the station tool: ready', () => {
+  test('a good brief is ready, and Claude is to stop', async ($, on) => {
+    const { line } = await atTable(on, atBrief())
+
+    expect(await station($, { action: 'ready' })).toMatch(
+      /Brief is ready.*Stop here.*\/factory approve/s,
+    )
+    expect(line()).toEqual(briefReady())
+  })
+
+  test('a brief that is missing or out of form stays at work', async ($, on) => {
+    const { line, files } = await atTable(on, atBrief())
+
+    files['/work/.factory/brief.md'] = '## Who\nFriends\n'
+    expect(await station($, { action: 'ready' })).toMatch(
+      /1\. brief\.md: the heading "## Jobs" is missing\.\n2\. /,
+    )
+    delete files['/work/.factory/brief.md']
+    expect(await station($, { action: 'ready' })).toMatch(
+      /brief\.md is empty or missing/,
+    )
+    expect(line()).toEqual(atBrief())
+  })
+
+  test('a good design is ready, a version on', async ($, on) => {
+    const { line } = await atTable(on, atDesign())
+
+    expect(await station($, { action: 'ready' })).toMatch(
+      /Design is ready.*Stop here/s,
+    )
+    expect(line()).toEqual(designReady())
+  })
+
+  test('a missing mockup is told, and Design stays at work', async ($, on) => {
+    const { line, files } = await atTable(on, atDesign())
+    delete files['/work/.factory/design/screens/history.html']
+
+    expect(await station($, { action: 'ready' })).toContain(
+      '1. brief.md lists the screen "history", but screens/history.html does not exist.',
+    )
+    expect(line()).toEqual(atDesign())
+  })
+
+  test('all problems come at once, first what to mend first', async ($, on) => {
+    const { files } = await atTable(on, atDesign())
+    files['/work/.factory/design/flows.md'] = ''
+    files['/work/.factory/design/tokens.css'] = ':root{}'
+    delete files['/work/.factory/design/system.md']
+    files['/work/.factory/design/screens/home.html'] = '<p style="gap:3px">'
+
+    const text = await station($, { action: 'ready' })
+    const at = ['flows.md', 'tokens.css', 'system.md', 'screens/home.html'].map(
+      name => text.indexOf(name),
+    )
+    expect(at.every(found => found >= 0)).toBe(true)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+  })
+
+  test('ready twice does not count another version', async ($, on) => {
+    const { line } = await atTable(on, designReady())
+
+    expect(await station($, { action: 'ready' })).toMatch(
+      /already ready.*revise/s,
+    )
+    expect(line()).toEqual(designReady())
+  })
+
+  test('Build is not handed over', async ($, on) => {
+    const { line } = await atTable(on, atBuild())
+
+    expect(await station($, { action: 'ready' })).toMatch(/at Build/)
+    expect(line()).toEqual(atBuild())
+  })
+
+  test('a line that never holds still is given up on', async ($, on) => {
+    const { line } = await atTable(on, atBrief(), {
+      misses: key => key === 'line:/work',
+    })
+
+    expect(await station($, { action: 'ready' })).toMatch(/again/)
+    expect(line()).toEqual(atBrief())
+  })
+})
+
+describe('the station tool: revise', () => {
+  test('takes a ready station back to work', async ($, on) => {
+    const { line } = await atTable(on, briefReady())
+
+    expect(await station($, { action: 'revise' })).toMatch(/being worked on/)
+    expect(line()).toEqual(atBrief())
+  })
+
+  test('never one that is approved', async ($, on) => {
+    const { line } = await atTable(on, atBuild())
+
+    expect(await station($, { action: 'revise' })).toMatch(/not ready/)
+    expect(line()).toEqual(atBuild())
+  })
+})
+
+describe('the station tool: critique', () => {
+  test('keeps the scores and findings, and nothing else', async ($, on) => {
+    const { line, critique } = await atTable(on, atDesign())
+    const text = await station($, {
+      action: 'critique',
+      critique: {
+        scores: SCORES,
+        findings: [{ ...FINDING, more: 1 }, { area: 'flow', text: 'Too long.' }],
+        keep: ['the total'],
+      },
+    })
+
+    expect(text).toMatch(/2 findings/)
+    expect(critique()).toEqual({
+      scores: SCORES,
+      findings: [FINDING, { area: 'flow', text: 'Too long.' }],
+    })
+    expect(line()).toEqual(atDesign())
+  })
+
+  const refused: [string, unknown, RegExp][] = [
+    ['nothing', undefined, /critique must be an object/],
+    ['a text', '{}', /critique must be an object/],
+    ['no scores', { findings: [] }, /scores must be an object/],
+    [
+      'an area missing',
+      { scores: { ...SCORES, flow: undefined }, findings: [] },
+      /scores\.flow must be a whole number from 1 to 5/,
+    ],
+    [
+      'a score out of range',
+      { scores: { ...SCORES, type: 6, colour: 2.5, spacing: '3' }, findings: [] },
+      /scores\.spacing.*scores\.type.*scores\.colour/s,
+    ],
+    [
+      'an area that is none',
+      { scores: { ...SCORES, color: 3 }, findings: [] },
+      /scores\.color is not an area/,
+    ],
+    ['no findings', { scores: SCORES }, /findings must be a list/],
+    [
+      'eleven findings',
+      { scores: SCORES, findings: Array(11).fill(FINDING) },
+      /findings has 11.*at most 10/,
+    ],
+    [
+      'a screen there is not',
+      { scores: SCORES, findings: [{ ...FINDING, screen: 'cart' }] },
+      /findings\[0\]\.screen "cart".*home, history, split|findings\[0\]\.screen "cart".*history, home, split/,
+    ],
+    [
+      'a finding of no area or words',
+      { scores: SCORES, findings: [{ area: 'vibes', screen: 7, text: ' ' }, null] },
+      /findings\[0\]\.area.*findings\[0\]\.screen.*findings\[0\]\.text.*findings\[1\]/s,
+    ],
+  ]
+
+  for (const [what, critique, why] of refused) {
+    test(`with ${what} it is refused, saying why`, async ($, on) => {
+      const table = await atTable(on, atDesign())
+
+      expect(await station($, { action: 'critique', critique })).toMatch(why)
+      expect(table.critique()).toBeUndefined()
+    })
+  }
+
+  test('is for Design alone', async ($, on) => {
+    const { critique } = await atTable(on, atBrief())
+
+    expect(
+      await station($, {
+        action: 'critique',
+        critique: { scores: SCORES, findings: [] },
+      }),
+    ).toMatch(/at Brief/)
+    expect(critique()).toBeUndefined()
+  })
+})

@@ -1,0 +1,137 @@
+import type { Line } from '../../types'
+import { DAMAGED } from '../guard/paths'
+import type { Kept } from '../line/keep'
+import { TITLES } from '../line/moves'
+
+const TOOL = 'mcp__factory__station'
+
+const ONLY_THE_PERSON =
+  "Only the person approves, by typing /factory approve. You can't do it for them, by any tool or command, and \"looks good\" in chat is not an approval: tell them what to type."
+
+/** `brief.md` in the form `parseBrief` reads. */
+const BRIEF_FORM = `## Who
+One or two sentences: the people, and the moment they reach for this app.
+
+## Jobs
+- What they come to do, in their words. Each becomes a flow, so list only real ones.
+
+## Screens
+- \`first-screen\`: what it is for
+- \`second-screen\`: what it is for
+- \`third-screen\`: what it is for
+
+## Feel
+How it should feel in that moment, and what it must not feel like. Any reference the person gave, and what to take from it.
+
+## Platforms
+Phone, desktop or both, and which matters most.
+
+## Out of scope
+- What this version will not do.`
+
+const briefPrompt = ({ idea }: Line, home: string) =>
+  `The person started a factory line for this app idea:
+
+<idea>
+${idea}
+</idea>
+
+The line is at Brief. Agree with them what the app is, and write it to ${home}/.factory/brief.md. Write nothing outside ${home}/.factory/, and no app code. If brief.md is there already, read it first: if it is for this idea, ask what should change; if not, replace it.
+
+1. Ask before you write, unless the idea already answers it. Ask at most three questions at a time, all on one screen, in plain words, each with the answer you would assume, so they can just say yes. Ask only what would change the design: who uses it and in what situation, the one thing it must do well, how it should feel or what it should remind them of, phone or desktop. One round is usually enough and two is the most. Decide the rest yourself, and mark it "(assumed)" in the brief.
+2. Write brief.md with exactly these headings, 3 to 7 screens, and each screen on one line in this form. A screen name is a lowercase letter, then up to 39 lowercase letters, digits or hyphens. Be specific to these people: a designer who reads only this file should not mistake the app for any other.
+
+\`\`\`markdown
+${BRIEF_FORM}
+\`\`\`
+
+3. Call ${TOOL} with action "ready". If it lists problems, fix them all and call it again.
+4. Then stop. Sum the brief up in a few lines, name what you assumed, and ask the person to read it and either type /factory approve or say what to change. ${ONLY_THE_PERSON}`
+
+const designPrompt = ({ systemVersion }: Line, home: string) => {
+  const before =
+    systemVersion > 0
+      ? `
+
+There is already a design, version ${systemVersion}. Ask the person what should change, unless they have said, and compare it with the brief as it is now. Have the designer change that and keep the rest.`
+      : ''
+
+  return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code.${before}
+
+1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it.
+2. When it is done, start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
+3. Send the designer the findings you agree with, and what the critic said to keep. Do this once: the scores inform the person and need not be perfect.
+4. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again.
+5. Then stop. Tell the person in a few lines what the design is going for, what the critic still finds wrong, and that each screen opens in a browser from ${home}/.factory/design/screens/. Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
+}
+
+const buildPrompt = (_line: Line, home: string) =>
+  `The person approved the design. The line is at Build, and app code may be written now.
+
+Build the app from the files in ${home}/.factory/, as you would normally build one:
+- brief.md says who it is for, what it must do and what is out of scope.
+- design/tokens.css is the only source of style values. Copy it into the app and use its variables; write no colour or size of your own.
+- design/screens/ holds a mockup of each screen, with its empty, loading and error states. Match layout, type, spacing and words, at phone and desktop width.
+- design/system.md says why it looks as it does and how each component behaves. design/flows.md is how the screens connect.
+
+Use Next.js, TypeScript and Tailwind wired to the tokens, unless the brief names something else. Build one screen at a time, with all its states, and run it as you go. The brief and design are frozen: if one is wrong, tell the person, who can reopen it with /factory back design or /factory back brief.`
+
+/**
+ * What sets Claude going at the line's station. It stands alone: the standing
+ * instructions do not always reach a prompt the factory itself sends.
+ */
+export function stationPrompt(line: Line, home: string): string {
+  switch (line.station) {
+    case 'brief':
+      return briefPrompt(line, home)
+    case 'design':
+      return designPrompt(line, home)
+    default:
+      return buildPrompt(line, home)
+  }
+}
+
+const WAITING = `It is ready and waits for the person. Don't go on with it. If they ask for a change, call ${TOOL} with action "revise" first, make the change, then call it with "ready" again.`
+
+function stationText(line: Line): string {
+  const isReady = line.status[line.station] === 'ready'
+
+  switch (line.station) {
+    case 'brief':
+      return isReady
+        ? WAITING
+        : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
+    case 'design':
+      return isReady
+        ? `${WAITING} The agent factory:designer makes the change.`
+        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done.`
+    default:
+      return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
+  }
+}
+
+/** What Claude is told beside every prompt; nothing where there is no line. */
+export function standingText(kept: Kept, home: string): string | undefined {
+  if (kept.kind === 'none') return undefined
+  if (kept.kind === 'damaged') return DAMAGED[kept.what]
+
+  const { line } = kept
+  const isBlocked = line.station === 'brief' || line.station === 'design'
+
+  return [
+    `This project has a factory line, "${line.name}", at ${TITLES[line.station]}. Its files are in ${home}/.factory/.`,
+    ...(isBlocked
+      ? [
+          `Until the person has approved the brief and then the design, write only under ${home}/.factory/, by shell commands too: no app code, no scaffolding, no installs.`,
+        ]
+      : []),
+    stationText(line),
+    ...(isBlocked ? [ONLY_THE_PERSON] : []),
+  ].join('\n')
+}
+
+export const TOOL_DESCRIPTION = `Hands a station of the project's factory line over, at Brief and Design.
+- "ready": checks the station's files. It answers with every problem to fix, or marks the station ready for the person to look at; then stop and ask them.
+- "revise": takes a station that is ready back to work, when the person asks for a change.
+- "critique": keeps the scores and findings factory:design-critic answered with, given as "critique".
+It cannot approve anything. Only the person can, by typing /factory approve.`

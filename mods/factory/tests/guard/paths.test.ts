@@ -17,7 +17,7 @@ const AT_BRIEF =
 const AT_DESIGN =
   'The factory line is at Design. App code starts once the person approves the design with /factory approve. Until then, write only under .factory/.'
 const UNREADABLE =
-  "The factory line's file .factory/line.json can't be read, so app code stays blocked. Restore it from git, or ask the person to run /factory end."
+  "The factory line's file .factory/line.json can't be read, so app code stays blocked. Ask the person to run /factory end."
 const BRIEF_FROZEN =
   'The brief is approved and frozen. The person can reopen it with /factory back brief.'
 const DESIGN_FROZEN =
