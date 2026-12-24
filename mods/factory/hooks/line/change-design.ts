@@ -28,6 +28,9 @@ export type LineKept = Kept & { kind: 'line' }
 
 type Found = { kept: LineKept } | { refused: string }
 
+/** What a change ends with where nothing is wrong. */
+export const CHECKED = 'The design is checked and waits for your approval.'
+
 /** The person's own changes that this load of the code has checked. */
 const finished = new Set<string>()
 
@@ -360,7 +363,7 @@ async function handOver(
 
       return {
         is: 'done',
-        text: `${told} The design is checked and waits for your approval.`,
+        text: `${told} ${CHECKED}`,
       }
     }
     case 'ready': {
@@ -378,7 +381,7 @@ async function handOver(
         is: 'done',
         text: handed.unchecked
           ? `${told} ${unchecked}`
-          : `${told} The design is checked and waits for your approval.`,
+          : `${told} ${CHECKED}`,
       }
     }
   }

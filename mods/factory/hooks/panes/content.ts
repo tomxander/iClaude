@@ -17,6 +17,7 @@ import {
   straysTold,
 } from '../line/act'
 import { LAPSED, LOOK_FIRST, TO_REOPEN, WHERE_TO_LOOK } from '../line/command'
+import { CHECKED } from '../line/change-design'
 import { isAside, isWished } from '../line/going'
 import type { Kept, Lapse } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
@@ -200,15 +201,23 @@ export function contentOf(...of: Parameters<typeof contentFor>): Content {
 function contentFor(
   shown: Shown,
   isShort: boolean,
-  studio?: { hasField: boolean },
+  // The first of a wish; `isTyping` is of a value, which has the few rows.
+  studio?: { hasField: boolean; isTyping?: boolean },
 ): Content {
   const { kept, strays, unchecked, isRunning, going } = shown
   const { line, lapse } = kept
   const { station } = line
   const answer = answerIn(shown)
+  const isFewRows = studio !== undefined && isShort
+  const done =
+    isFewRows && answer?.text.endsWith(`. ${CHECKED}`)
+      ? `${answer.text.slice(0, -CHECKED.length - 2)}, and checked.`
+      : answer?.text ?? ''
   const said: Item[][] =
     answer?.is === 'done'
-      ? [[{ text: answer.text, ...(answer.isWarning && { isWarning: true }) }]]
+      ? isFewRows && studio.isTyping
+        ? []
+        : [[{ text: done, ...(answer.isWarning && { isWarning: true }) }]]
       : answer?.is === 'failed'
         ? [[{ text: answer.text, isWarning: true }]]
         : []
@@ -321,8 +330,6 @@ function contentFor(
     ...tooMany,
     ...(unchecked === undefined ? [] : [[{ text: unchecked, isWarning: true as const }]]),
   ]
-
-  const isFewRows = isStudio && isShort
 
   // The reasons stand again where Claude did not start on them.
   switch (answer?.is === 'fixing' && missed === 'fix' ? 'unfit' : answer?.is) {
@@ -517,7 +524,7 @@ export function workingOn({ working }: Pressed): string {
 }
 
 /** Of another press meanwhile, for it not to seem taken. */
-const STILL_CHECKING = 'Still checking the design. Press again once this is done.'
+const STILL_CHECKING = 'Still checking. Press again when done.'
 
 const ASKING = () => 'Asking Claude…'
 

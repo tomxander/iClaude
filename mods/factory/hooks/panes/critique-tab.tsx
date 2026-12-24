@@ -78,6 +78,7 @@ type About = {
   judging: Judging | undefined
   isRunning: boolean
   isOpen: boolean // the design is still to be approved
+  isTerminal: boolean
   isShort: boolean
   columns: number
   rows: number
@@ -175,7 +176,8 @@ export function critiqueTab(
             <Box width={13} flexShrink={0}>
               <Text weight={isLow ? 'bold' : 'regular'}>{TITLES[area]}</Text>
             </Box>
-            <Box width={5} flexShrink={0}>
+            {/* Where letters differ in width a mark takes more than a cell. */}
+            <Box width={about.isTerminal ? 5 : 7} flexShrink={0}>
               <Text {...look}>{marksOf(scores[area])}</Text>
             </Box>
             <Box width={6} flexShrink={0}>

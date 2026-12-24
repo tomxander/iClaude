@@ -53,7 +53,7 @@ const NOT_NOW = 'Values can be changed once Claude is done'
 const MEASURED = 'contrast on the background'
 const ENOUGH_FOR = `${ENOUGH}:1 or more is easy to read`
 const STILL_CHECKING =
-  'The design is still being checked. Press Enter again in a moment.'
+  'Not set yet: still checking. Press Enter again soon.'
 const NO_BG =
   'There is no --color-bg to measure colours on, so there are no ratios.'
 
@@ -551,7 +551,7 @@ export function systemTab(
       0,
       ...all.map(({ token }) => inOneLine(token.value).length),
     )
-    const wanted = Math.min(longest, 24) + (isTerminal ? 0 : 2)
+    const wanted = Math.min(longest, 24)
     // As if one of them failed, for the words to be the same in every row.
     const fails =
       isNarrow || roomWith(FAILS_FOR) >= wanted ? FAILS_FOR : FAILS
@@ -711,10 +711,11 @@ export function systemTab(
     part === 'colour' &&
     system.colours.some(({ ratio }) => ratio !== undefined)
   // It stays where it is while a value is checked, for no row to jump.
-  const top = [
-    ...(isOpen ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []),
-    ...(isMeasured ? [MEASURED] : []),
-  ].join(' · ')
+  const first = isOpen ? [canEdit ? HOW_TO_EDIT : NOT_NOW] : []
+  const whole = [...first, ...(isMeasured ? [MEASURED] : [])].join(' · ')
+  // Too long for a phone: what is measured then goes before its limit.
+  const top = whole.length <= columns ? whole : first.join('')
+  const limit = top === whole ? ENOUGH_FOR : `Contrast: ${ENOUGH_FOR}`
   const isInTop = top.length + 3 + ENOUGH_FOR.length <= columns
   const explained = isMeasured && !isInTop
 
@@ -754,7 +755,7 @@ export function systemTab(
             <Text dimColor wrap="end">
               {isMeasured && isInTop ? `${top} · ${ENOUGH_FOR}` : top}
             </Text>
-            {explained && !isShort && <Text dimColor>{ENOUGH_FOR}</Text>}
+            {explained && !isShort && <Text dimColor>{limit}</Text>}
           </Box>
         )}
         {isBare && marked(kit, <Text>{NO_BG}</Text>)}
@@ -762,7 +763,7 @@ export function systemTab(
         {drawn.length === 0 && (
           <Text dimColor>The design has no tokens of this kind.</Text>
         )}
-        {explained && isShort && <Text dimColor>{ENOUGH_FOR}</Text>}
+        {explained && isShort && <Text dimColor>{limit}</Text>}
       </Box>
     ),
   }

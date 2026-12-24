@@ -312,7 +312,7 @@ describe('the line pane: approving', () => {
     await until(clock, async () => (await read(ui)).includes('Still checking'))
 
     expect(await read(ui)).toContain(
-      'Still checking the design. Press again once this is done.',
+      'Still checking. Press again when done.',
     )
     expect(await has(ui, 'approve')).toBe(false)
     expect(line()?.station).toBe('design')

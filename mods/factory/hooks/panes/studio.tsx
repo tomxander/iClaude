@@ -559,6 +559,7 @@ export async function studio(
             judging: shown.judging,
             isRunning: shown.isRunning,
             isOpen,
+            isTerminal,
             isShort,
             columns,
             rows,
@@ -571,7 +572,10 @@ export async function studio(
         )
       : flows
   const hasField = mayAsk && onShown !== undefined && kit.Input !== undefined
-  const content = contentOf(shown, isShort, { hasField })
+  const content = contentOf(shown, isShort, {
+    hasField,
+    isTyping: view.tab === 'system' && view.editing != null,
+  })
   const atWork = working(kit, shown)
 
   const air = isShort ? 0 : 1

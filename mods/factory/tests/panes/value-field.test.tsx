@@ -118,7 +118,7 @@ describe('a press that has the design checked', () => {
     await ui.tap({ key: 'value---color-line' })
     await ui.type({ key: 'token', text: '#ddd' } as never)
     expect((await field(ui))?.props.value).toBe('#ddd')
-    expect(await read(ui)).toContain('still being checked. Press Enter again')
+    expect(await read(ui)).toContain('still checking. Press Enter again')
     expect(token(table, '--color-line')).toBe('#ccc')
     browser.open()
     await settled(table)
@@ -367,4 +367,32 @@ describe('the System tab around a change', () => {
       expect(await has(ui, 'line')).toBe(true)
     })
   }
+
+  test('in few rows an answer is one row, and gives way to an open field', async ($, on) => {
+    const { table } = await measured(on)
+    const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: 8 })
+    await edit(ui, table, '#222')
+    expect(await read(ui)).toContain('--color-ink is #222 now, and checked.')
+    expect(await read(ui)).not.toContain('waits for your approval')
+    await ui.press({ key: 'value---color-ink' })
+    await enter(ui, 'token', 'bluish')
+    expect(await read(ui)).toContain('is not a colour')
+    expect(await read(ui)).not.toContain('and checked.')
+  })
+
+  test('on a phone its top rows are short enough to be read whole', async ($, on) => {
+    await atStudio(on)
+    const ui = await atSystem($, 'mobile', { bodyColumns: 44, bodyRows: 50 })
+    expect(await read(ui)).toContain('Press a value to change it\n')
+    expect(await read(ui)).toContain('Contrast: 4.5:1 or more is easy to read')
+  })
+
+  test('beside an oklch in 80 columns there is room for the plain words', async ($, on) => {
+    await atStudio(on, designReady(), {
+      files: { [TOKENS]: CSS.replace('}', '--color-accent-pressed: oklch(0.38 0.12 35); --color-placeholder: #a89c92;\n}') },
+    })
+    const ui = await atSystem($, 'desktop', { bodyColumns: 80, bodyRows: 50 })
+    expect(await read(ui)).toContain('hard to read, fails AA')
+    expect(await read(ui)).toContain('oklch(0.38 0.12 35)')
+  })
 })
