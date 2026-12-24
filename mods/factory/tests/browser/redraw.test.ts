@@ -424,14 +424,14 @@ describe('redraw: what a page may not bring along', () => {
 })
 
 describe('redraw: long screens', () => {
-  test('6,000 px are 3 sections, each with what is in it', () => {
+  test('6,000 px are 5 sections, each with what is in it', () => {
     const capture = page([text({ s: 'top' }), text({ y: 5000, s: 'low' })], {
       h: 6000,
     })
     const first = redraw(capture, 0)
-    const last = redraw(capture, 2)
+    const last = redraw(capture, 4)
 
-    expect(first.sections).toBe(3)
+    expect(first.sections).toBe(5)
     expect(first.svg).toContain('top')
     expect(first.svg).not.toContain('low')
     expect(last.svg).toContain('viewBox="0 4800 390 1200"')
@@ -439,6 +439,14 @@ describe('redraw: long screens', () => {
     expect(redraw(capture, 9).svg).toBe(last.svg)
     expect(redraw(capture, -1).svg).toBe(first.svg)
     expect(redraw(page([]), 0).sections).toBe(1)
+  })
+
+  test('a little more than one is still one, with all of it', () => {
+    const { svg, sections } = redraw(page([], { h: 1400 }), 0)
+
+    expect(sections).toBe(1)
+    expect(svg).toContain('viewBox="0 0 390 1400"')
+    expect(redraw(page([], { h: 1500 }), 1).svg).toContain('viewBox="0 1200 390 300"')
   })
 
   test('20,000 texts stay under the limit of a drawing', () => {
@@ -455,9 +463,9 @@ describe('redraw: long screens', () => {
   test('what texts share is written once', () => {
     const family = '"Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", sans-serif'
     const rows = Array.from({ length: 480 }, (_, i) =>
-      text({ s: `Row ${i}`, family, y: i * 4, weight: i % 8 ? 400 : 700 }),
+      text({ s: `Row ${i}`, family, y: i * 2, weight: i % 8 ? 400 : 700 }),
     )
-    const { svg, leftOut } = redraw(page(rows, { h: 2400 }), 0)
+    const { svg, leftOut } = redraw(page(rows, { h: 1200 }), 0)
 
     expect(svg.match(/Ubuntu/g)).toHaveLength(1)
     expect(svg.length < 50_000).toBe(true)
@@ -490,9 +498,9 @@ describe('redraw: long screens', () => {
   })
 
   test('too many texts lose the lowest, never a box', () => {
-    const texts = Array.from({ length: 3000 }, (_, i) => text({ s: `Row ${i}`, y: i / 2 }))
+    const texts = Array.from({ length: 3000 }, (_, i) => text({ s: `Row ${i}`, y: i / 3 }))
     // A side bar painted last, as one stuck to the edge is.
-    const { svg, leftOut } = redraw(page([...texts, box({ w: 77 }), box({ w: 78, fill: '#111' }), text({ s: 'Menu', y: 20 })], { h: 2400 }), 0)
+    const { svg, leftOut } = redraw(page([...texts, box({ w: 77 }), box({ w: 78, fill: '#111' }), text({ s: 'Menu', y: 20 })], { h: 1200 }), 0)
 
     expect(svg).toContain('width="78"')
     expect(svg).toContain('Menu')

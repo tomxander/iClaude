@@ -1,0 +1,263 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { Line, Outcome, Place } from '../../types'
+import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
+import type { Checked } from '../checks/station-checks'
+import { screenNames } from '../docs/files'
+import {
+  STILL_ASKING,
+  cantYet,
+  isOnItsWay,
+  isUnseen,
+  moveLine,
+  movedOn,
+  withoutLine,
+} from './act'
+import type { Seen } from './act'
+import { isClaudeAtWork, isWaiting } from './going'
+import { readLine } from './keep'
+import type { Kept } from './keep'
+import { TITLES, readyStation, reviseStation } from './moves'
+import type { Approvable } from './moves'
+import { noteReady } from './readied'
+
+export type LineKept = Kept & { kind: 'line' }
+
+type Found = { kept: LineKept } | { refused: string }
+
+/** Nothing was done, and `text` says why. */
+export const failed = (text: string): Outcome => ({ is: 'failed', text })
+
+/** Why something went wrong, in words for the person. */
+export class Why extends Error {}
+
+const ONCE_DONE = 'You can choose once Claude is done.'
+
+const NOT_CHECKED =
+  'The design could not be checked. Have Claude finish it, and it is handed over.'
+
+/** The line where it is as the person saw it, and the design may change. */
+async function asSeen(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+): Promise<Found> {
+  const kept = await readLine($, place)
+
+  if (kept.kind !== 'line') return { refused: withoutLine(kept) }
+  if (isUnseen(kept.line, seen) || kept.line.station !== 'design') {
+    return { refused: movedOn(kept.line) }
+  }
+
+  return { kept }
+}
+
+/** The same with Design at work, taken back to it where it was ready. */
+export async function atWork(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+): Promise<Found> {
+  const { value: going } = await $.state.get({
+    plugin: 'factory',
+    key: 'going',
+  })
+
+  // Before the line moves, which forgets what Claude was asked.
+  if (isOnItsWay(going) || isWaiting(going)) return { refused: STILL_ASKING }
+
+  const found = await asSeen($, place, seen)
+
+  if ('refused' in found || found.kept.line.status.design === 'working') {
+    return found
+  }
+
+  const moved = await moveLine($, place, withoutLine, line =>
+    isUnseen(line, seen) ? { refused: movedOn(line) } : reviseStation(line),
+  )
+
+  return 'refused' in moved ? moved : asSeen($, place, seen)
+}
+
+/**
+ * Whether the design is at work by another session's doing: this one wrote
+ * the line last, and it was not at work then.
+ */
+export async function isElsewhere(
+  $: EngineInterface,
+  { status, systemVersion }: Line,
+): Promise<boolean> {
+  const { value: own } = await $.state.get({ plugin: 'factory', key: 'line' })
+
+  return (
+    status.design === 'working' &&
+    own !== undefined &&
+    (own?.status.design !== 'working' || own.systemVersion !== systemVersion)
+  )
+}
+
+/** Drops what the critique says of mockups deleted since. */
+async function pruneCritique($: EngineInterface, home: string): Promise<void> {
+  const key = { plugin: 'factory', key: 'critique' } as const
+  const { value } = await $.state.get(key)
+
+  if (!value) return
+
+  const screens = await screenNames($, home)
+  const findings = value.findings.filter(
+    ({ screen }) => screen === undefined || screens.includes(screen),
+  )
+
+  if (findings.length < value.findings.length) {
+    await $.state.set(key, { ...value, findings })
+  }
+}
+
+/**
+ * Checks the station at work and has it wait for the person, whoever hands it
+ * over: Claude with its tool, or the factory after a change of its own.
+ */
+export async function makeReady(
+  $: EngineInterface,
+  place: Place,
+  station: Approvable,
+  without: (kept: Exclude<Kept, { kind: 'line' }>) => string = withoutLine,
+  isStill: (line: Line) => boolean = () => true,
+): Promise<
+  | (Checked & { is: 'unfit' })
+  | (Checked & { is: 'ready'; line: Line })
+  | { is: 'refused'; text: string }
+> {
+  const checked = await checkStation($, place.home, station)
+
+  if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
+
+  const moved = await moveLine($, place, without, line =>
+    line.station === station && isStill(line)
+      ? readyStation(line)
+      : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
+  )
+
+  if ('refused' in moved) return { is: 'refused', text: moved.refused }
+
+  await noteReady($).catch(() => undefined)
+  await noteUnchecked($, moved.line.systemVersion, checked.unchecked)
+  if (station === 'design') {
+    await pruneCritique($, place.home).catch(() => undefined)
+  }
+
+  return { ...checked, is: 'ready', line: moved.line }
+}
+
+/** A change of the design's files that the factory makes by itself. */
+export type Change = {
+  /**
+   * Makes it. It throws with every file as it was, a `Why` where the person
+   * can do something about it.
+   */
+  make: () => Promise<unknown>
+  /** What it says first once it is made: `B is the home screen now.` */
+  now: string
+  /** What it says where it was not: `home is as it was`. */
+  before: string
+  /** What there is to do after it, that undoes nothing; its text is told. */
+  after?: () => Promise<string | undefined>
+  /** It leaves the design as it is, so one that is ready stays so. */
+  isNone?: true
+}
+
+/**
+ * Makes a change to the design for the person, without Claude: takes a design
+ * that was ready back to work, makes the change, and checks it and has it wait
+ * for them again. Where the change fails, the line is as it was too. What the
+ * check finds goes to Claude by a button, for which the answer is `unfit`.
+ */
+export async function changeDesign(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+  { make, now, before, after, isNone }: Change,
+): Promise<Outcome> {
+  const found = await asSeen($, place, seen)
+
+  if ('refused' in found) return failed(found.refused)
+
+  const { line } = found.kept
+  const wasReady = line.status.design === 'ready'
+  const { value: going } = await $.state.get({
+    plugin: 'factory',
+    key: 'going',
+  })
+
+  // What Claude is at work on, or is about to be, is not changed under it.
+  if (isWaiting(going) || (!wasReady && (await isClaudeAtWork($)))) {
+    return failed(ONCE_DONE)
+  }
+
+  const isAnothers = await isElsewhere($, line)
+
+  if (wasReady && !isNone) {
+    const revised = await atWork($, place, seen)
+
+    if ('refused' in revised) return failed(revised.refused)
+  }
+
+  try {
+    await make()
+  } catch (error) {
+    // Nothing changed, so it is ready as before, at the version it had.
+    if (wasReady && !isNone) {
+      await moveLine($, place, withoutLine, each =>
+        isUnseen(each, seen) || each.status.design !== 'working'
+          ? { refused: '' }
+          : { line: { ...each, status: { ...each.status, design: 'ready' } } },
+      )
+    }
+
+    return failed(
+      `${before}: ${error instanceof Why ? error.message : 'the files could not be written'}. Try again.`,
+    )
+  }
+
+  let told = now
+
+  // From here on the change is made, and whatever fails, that is said first.
+  try {
+    const more = await after?.()
+
+    if (more !== undefined) told = `${told} ${more}`
+    if (wasReady && isNone) return { is: 'done', text: told }
+    if (isAnothers) {
+      return {
+        is: 'done',
+        text: `${told} Another session may be at work on the design, and hands it over.`,
+      }
+    }
+
+    const handed = await makeReady(
+      $,
+      place,
+      'design',
+      withoutLine,
+      each => !isUnseen(each, seen),
+    )
+
+    switch (handed.is) {
+      case 'unfit':
+        return {
+          is: 'unfit',
+          text: `${told} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
+          problems: handed.problems,
+        }
+      case 'refused':
+        return { is: 'done', text: `${told} ${handed.text}` }
+      case 'ready':
+        return {
+          is: 'done',
+          text: `${told} The design is checked and waits for your approval.`,
+        }
+    }
+  } catch {
+    return failed(`${told} ${NOT_CHECKED}`)
+  }
+}

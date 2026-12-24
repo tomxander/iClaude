@@ -45,6 +45,21 @@ export function rowsOf(text: string, columns: number): number {
   return rows
 }
 
+/** The rows that things of these widths take, set side by side and wrapped. */
+export function rowsWrapped(widths: number[], columns: number, gap: number) {
+  let rows = widths.length > 0 ? 1 : 0
+  let used = 0
+
+  for (const width of widths) {
+    if (used > 0 && used + gap + width > columns) {
+      rows++
+      used = width
+    } else used += (used > 0 ? gap : 0) + width
+  }
+
+  return rows
+}
+
 /** How many of the buttons stand in the first row, by their widths. */
 export function inFirstRow(widths: number[], columns: number, gap: number) {
   let used = 0

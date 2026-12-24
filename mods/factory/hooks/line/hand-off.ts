@@ -1,20 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Critique, Finding, Place } from '../../types'
-import {
-  checkStation,
-  noteUnchecked,
-  numbered,
-} from '../checks/station-checks'
+import { numbered } from '../checks/station-checks'
 import { screenNames } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
 import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
+import { makeReady } from './change-design'
 import { isRecord, readLine } from './keep'
 import type { Kept } from './keep'
-import { TITLES, isApprovable, readyStation, reviseStation } from './moves'
+import { TITLES, isApprovable, reviseStation } from './moves'
 import { placeOf } from './place'
-import { noteReady } from './readied'
 
 const AREAS: readonly Finding['area'][] = [
   'hierarchy',
@@ -83,23 +79,6 @@ const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>) =>
 const STOP =
   "Stop here: don't go on to the next station. Tell the person in a few lines what there is to look at, and ask them to type /factory approve or say what to change."
 
-/** Drops what the critique says of mockups deleted since. */
-async function pruneCritique($: EngineInterface, home: string): Promise<void> {
-  const key = { plugin: 'factory', key: 'critique' } as const
-  const { value } = await $.state.get(key)
-
-  if (!value) return
-
-  const screens = await screenNames($, home)
-  const findings = value.findings.filter(
-    ({ screen }) => screen === undefined || screens.includes(screen),
-  )
-
-  if (findings.length < value.findings.length) {
-    await $.state.set(key, { ...value, findings })
-  }
-}
-
 async function ready($: EngineInterface, place: Place): Promise<string> {
   const kept = await readLine($, place)
 
@@ -116,35 +95,23 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
     return `${title} is already ready and waits for the person. To change it, call this tool with "revise" first, then "ready" again.`
   }
 
-  const { problems, unchecked, listed } = await checkStation(
-    $,
-    place.home,
-    station,
-  )
+  const handed = await makeReady($, place, station, withoutLine)
+
+  if (handed.is === 'refused') return handed.text
+
+  const { unchecked, listed } = handed
   const all = listed ? ` ${listed}` : ''
 
-  if (problems.length > 0) {
-    return `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(problems)}${unchecked ? `\n${unchecked}${all}` : ''}`
+  if (handed.is === 'unfit') {
+    return `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(handed.problems)}${unchecked ? `\n${unchecked}${all}` : ''}`
   }
 
-  const moved = await moveLine($, place, withoutLine, line =>
-    line.station === station
-      ? readyStation(line)
-      : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
-  )
-
-  if ('refused' in moved) return moved.refused
-
-  await noteReady($).catch(() => undefined)
-  await noteUnchecked($, moved.line.systemVersion, unchecked)
-  if (station === 'design') {
-    await pruneCritique($, place.home).catch(() => undefined)
-  }
+  const { line } = handed
 
   const what =
     station === 'brief'
       ? `Brief is ready, in ${place.home}/.factory/brief.md. You can show it here if they ask.`
-      : `Design is ready, version ${moved.line.systemVersion}. Tell the person to look through the screens with /studio, or to open them in a browser from ${place.home}/.factory/design/screens/: ${HOW_TO_LOOK}${unchecked ? ` ${unchecked} Tell the person that too.${all}` : ''}`
+      : `Design is ready, version ${line.systemVersion}. Tell the person to look through the screens with /studio, or to open them in a browser from ${place.home}/.factory/design/screens/: ${HOW_TO_LOOK}${unchecked ? ` ${unchecked} Tell the person that too.${all}` : ''}`
 
   return `${what} ${STOP}`
 }

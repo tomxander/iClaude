@@ -1,13 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Outcome, Pressed, Station, Strays } from '../../types'
-import { actOnPress, straysTold } from '../line/act'
+import { actOnPress, isDesignAct, straysTold } from '../line/act'
 import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
-import { lookForBegun, noteBegun } from '../line/going'
+import { beginTurn } from '../line/begin'
+import { lookForBegun } from '../line/going'
 import { dropAnswer, readLine } from '../line/keep'
 import { placeOf } from '../line/place'
 import { noteAccepted, pressedTooSoon } from '../line/readied'
+import { forgetVariants } from './pictures'
+import { look } from './view'
 
 const PRESSED = { plugin: 'factory', key: 'pressed' } as const
 const TURN = { plugin: 'factory', key: 'turn' } as const
@@ -59,6 +62,22 @@ async function straysNow($: EngineInterface): Promise<Strays> {
   return value ?? { paths: [], isWatchOff: false }
 }
 
+/** Once a variant is chosen, or three more are asked for, none is picked. */
+async function lookAtOriginal(
+  $: EngineInterface,
+  action: Pressable,
+  { is }: Outcome,
+): Promise<void> {
+  const isOver =
+    (action.do === 'use' && is !== 'failed') ||
+    (action.do === 'variants' && is === 'asked')
+
+  if (!isOver) return
+
+  forgetVariants(action.look.screen)
+  await look($, { pick: 'original' })
+}
+
 async function carryOut(
   $: EngineInterface,
   action: Pressable,
@@ -66,18 +85,12 @@ async function carryOut(
   // A press says nothing of who made it, and only the person has a surface to
   // press on, except in a session Claude itself drives.
   if (await isChildSession($)) {
-    switch (action.do) {
-      case 'change':
-      case 'variants':
-      case 'use':
-      case 'check':
-        return { is: 'failed', text: ONLY_BY_HAND }
-      default:
-        return {
+    return isDesignAct(action)
+      ? { is: 'failed', text: ONLY_BY_HAND }
+      : {
           is: 'refused',
           text: onlyThePerson(action.do === 'accept' ? 'accept' : 'approve'),
         }
-    }
   }
 
   // The button of what comes next may be drawn under a second click.
@@ -87,6 +100,7 @@ async function carryOut(
 
   const outcome = await actOnPress($, action)
 
+  await lookAtOriginal($, action, outcome)
   if (action.do === 'accept' && outcome.is === 'done') await noteAccepted($)
 
   return outcome
@@ -142,12 +156,15 @@ export async function press(
   }
 }
 
-/** Notes that Claude is at work in the main conversation. */
-export async function noteTurnStart($: EngineInterface): Promise<void> {
+/** Notes that Claude is at work in the main conversation, on `text`. */
+export async function noteTurnStart(
+  $: EngineInterface,
+  text: string,
+): Promise<void> {
   const { value } = await $.state.get(TURN)
 
   await $.state.set(TURN, { count: (value?.count ?? 0) + 1, isRunning: true })
-  await noteBegun($)
+  await beginTurn($, text)
 }
 
 /**

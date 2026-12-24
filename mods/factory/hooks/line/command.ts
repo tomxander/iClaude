@@ -7,6 +7,7 @@ import { HOW_TO_LOOK } from '../guide/text'
 import { act, straysTold, unfinished, unknownWord, withoutLine } from './act'
 import type { Action } from './act'
 import { togglePane } from '../panes/toggle'
+import { notMadeYet, openWish } from './going'
 import { readLine } from './keep'
 import type { Lapse } from './keep'
 import { TITLES, isApprovable } from './moves'
@@ -145,8 +146,15 @@ async function status($: EngineInterface): Promise<string> {
 
   const screens = await screenNames($, place.home).catch(() => [])
   const strays = await freshStrays($, place).then(straysTold, () => '')
+  const wish =
+    line.status.design === 'ready' ? await openWish($) : undefined
 
-  return [whereIs(line, screens.length, lapse), strays].filter(Boolean).join(' ')
+  return [
+    wish
+      ? `The factory line "${line.name}" is at ${TITLES[line.station]}. ${notMadeYet(wish)}`
+      : whereIs(line, screens.length, lapse),
+    strays,
+  ].filter(Boolean).join(' ')
 }
 
 /** Answers `/factory`, refusing to move the line for anyone but the person. */

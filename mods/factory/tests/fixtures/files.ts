@@ -12,6 +12,8 @@ export type Disk = {
   mtimes?: Record<string, number>
   /** What happens to a copy or a move: it fails, or a copy is cut short. */
   fails?: 'copy' | 'rename' | 'half'
+  /** Whether the file or folder can't be read now. */
+  isDown?: (path: string) => boolean
 }
 
 type Range = { as?: 'text' | 'bytes'; offset?: number; length?: number }
@@ -34,7 +36,7 @@ function base64Of(bytes: Uint8Array) {
  * `$.fs` over the named files (absolute path to text or bytes); a folder is
  * there while a file is under it. Writes and removals change `files` itself.
  */
-function memoryFs(files: Files, { links = {}, mtimes = {}, fails }: Disk = {}) {
+function memoryFs(files: Files, { links = {}, mtimes = {}, fails, isDown }: Disk = {}) {
   const real = (path: string): string => {
     const link = Object.keys(links).find(
       name => path === name || path.startsWith(`${name}/`),
@@ -63,6 +65,8 @@ function memoryFs(files: Files, { links = {}, mtimes = {}, fails }: Disk = {}) {
       path: string,
       { as, offset = 0, length }: Range = {},
     ): Answer<string | { base64: string }> => {
+      if (isDown?.(path)) return { deny: 'EIO: the disk does not answer' }
+
       const content = files[path]
 
       if (content === undefined) return missing(path)

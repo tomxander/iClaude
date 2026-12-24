@@ -88,6 +88,41 @@ describe('findBrowser', () => {
   })
 })
 
+describe('findBrowser: what Playwright downloaded', () => {
+  const chromes = [
+    ['/home/me/.cache/ms-playwright', 'chrome-linux64/chrome'],
+    [
+      '/home/me/Library/Caches/ms-playwright',
+      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    ],
+    ['C:\\Users\\me\\AppData\\Local/ms-playwright', 'chrome-win64/chrome.exe'],
+    ['/caches/pw', 'chrome-linux/chrome'],
+  ] as const
+
+  for (const [cache, inside] of chromes) {
+    test(`in ${cache}, the newest first`, async () => {
+      const env: Record<string, string> = {
+        PATH,
+        HOME: '/home/me',
+        LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local',
+        PLAYWRIGHT_BROWSERS_PATH: '/caches/pw',
+      }
+      const files = Object.fromEntries(
+        ['chromium-998', 'chromium-1200', 'chromium-1090', 'firefox-2000'].map(
+          build => [`${cache}/${build}/${inside}`, 'x'],
+        ),
+      )
+      expect(await findBrowser(engineWithBrowser(files, { env }))).toBe(
+        `${cache}/chromium-1200/${inside}`,
+      )
+      delete files[`${cache}/chromium-1200/${inside}`]
+      expect(await findBrowser(engineWithBrowser(files, { env }))).toBe(
+        `${cache}/chromium-1090/${inside}`,
+      )
+    })
+  }
+})
+
 describe('capture', () => {
   test('runs the script on the mockup and gives what it read', async () => {
     const picture = { ...pictureOf([{ s: 'Hello' }]), png: 'AAAA' }
@@ -167,8 +202,19 @@ describe('capture', () => {
     )
     expect(await failure(() => new Error('spawn node ENOENT'))).toMatch(/Node/)
     expect(await failure(() => new Error('timed out after 40000 ms'))).toMatch(
-      /timed out/,
+      /longer than 40 seconds/,
     )
+  })
+
+  test('an error’s own text goes to the log and to nobody else', async () => {
+    for (const ran of [
+      new Error('state.set: denied: it was made while ui.render is dispatched'),
+      { exitCode: 3, stderr: 'TypeError: x is not a function' },
+    ]) {
+      expect(await failure(() => ran)).toBe(
+        'something went wrong as it was taken',
+      )
+    }
   })
 
   test('what is not a picture is a failure', async () => {

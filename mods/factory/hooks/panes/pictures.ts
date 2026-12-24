@@ -4,6 +4,7 @@ import type { Capture, StateName } from '../../types'
 import { capture } from '../browser/capture'
 import type { Failed } from '../browser/capture'
 import { mockupPrints } from '../browser/mockups'
+import type { Sums } from '../line/keep'
 import type { Folder } from '../browser/mockups'
 import { redraw } from '../browser/redraw'
 
@@ -19,7 +20,7 @@ export type Shot = {
 /** What there is to show of a mockup now. */
 export type Picture = {
   capture?: Capture
-  isOld: boolean // `capture` is of the files as they were before
+  isOld: boolean // `capture` is of the files before a change; a new one comes
   isComing: boolean
   failure?: Failed
 }
@@ -47,13 +48,29 @@ const withPrint = (shot: Shot, print: string) => `${keyOf(shot)} ${print}`
 export async function shotPrint(
   $: EngineInterface,
   { home, folder, name }: Pick<Shot, 'home' | 'folder' | 'name'>,
+  sums?: Sums,
 ): Promise<string | undefined> {
-  return (await mockupPrints($, home, [name], folder)).get(name)
+  return (await mockupPrints($, home, [name], folder, sums)).get(name)
 }
 
-/** Has the studio drawn again. */
-async function tell($: EngineInterface): Promise<void> {
-  await $.state.set({ plugin: 'factory', key: 'pictures' }, crypto.randomUUID())
+const TELLS_AGAIN_MS = 50
+const MOST_TELLS = 100
+
+/**
+ * Has the studio drawn again. A picture comes beside the drawing, and while
+ * that goes on no state may be written: then it is told a little later.
+ */
+async function tell($: EngineInterface, tries = 1): Promise<void> {
+  try {
+    await $.state.set(
+      { plugin: 'factory', key: 'pictures' },
+      crypto.randomUUID(),
+    )
+  } catch {
+    if (tries < MOST_TELLS) {
+      $.clock.after(TELLS_AGAIN_MS, () => void tell($, tries + 1))
+    }
+  }
 }
 
 function keep(shot: Shot, print: string, came: Capture | Failed): void {
@@ -132,20 +149,40 @@ export function pictureOf(
   }
 
   const failure = failures.get(key)
+
+  // The one before is of another screen by now, and would stay for good.
+  if (failure) return { isOld: false, isComing: false, failure }
+
   const old = kept.get(latest.get(keyOf(shot)) ?? '')
 
-  if (!failure) {
-    wanted = key
-    $.clock.after(0, () => {
-      void take($, shot, print).catch(() => undefined)
-    })
-  }
+  wanted = key
+  $.clock.after(0, () => {
+    void take($, shot, print).catch(() => undefined)
+  })
 
   return {
     ...(old && { capture: old }),
     isOld: old !== undefined,
-    isComing: !failure,
-    ...(failure && { failure }),
+    isComing: true,
+  }
+}
+
+/** Forgets the pictures of a screen's variants: the next three are others. */
+export function forgetVariants(screen: string): void {
+  for (const [shot, key] of latest) {
+    const [, folder, name] = JSON.parse(shot) as string[]
+
+    if (folder === 'variants' && name?.slice(0, -2) === screen) {
+      latest.delete(shot)
+      kept.delete(key)
+    }
+  }
+}
+
+/** Forgets what failed by the machine's fault, which may be mended by now. */
+export function forgetFaults(): void {
+  for (const [key, { isMachine }] of failures) {
+    if (isMachine) failures.delete(key)
   }
 }
 

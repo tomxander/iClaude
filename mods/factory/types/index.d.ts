@@ -73,6 +73,25 @@ export type Outcome = {
   problems?: string[]
 }
 /**
+ * What the buttons of the factory's panes do. Each new one needs its words in
+ * `workingOn` and its doer in `actOnPress`: the compiler asks for both.
+ */
+export type PressAction =
+  | 'approve'
+  | 'accept'
+  | 'fix'
+  | 'undo'
+  | 'again'
+  | DesignAction
+/** Those that change the design itself, or ask Claude for a change of it. */
+export type DesignAction =
+  | 'change'
+  | 'variants'
+  | 'use'
+  | 'check'
+  | 'missing'
+  | 'browser'
+/**
  * What became of a button of the factory's panes. `working` while it is at it, `by`
  * naming the load of this code that is. `answer` is dropped once the line is
  * written, and is shown while the line is as `mark` says; `turn` counts the
@@ -80,16 +99,7 @@ export type Outcome = {
  */
 export type Pressed = {
   working?: {
-    action:
-      | 'approve'
-      | 'accept'
-      | 'fix'
-      | 'undo'
-      | 'again'
-      | 'change'
-      | 'variants'
-      | 'use'
-      | 'check'
+    action: PressAction
     station: Station
     by: string
   }
@@ -102,11 +112,21 @@ export type Pressed = {
  */
 export type Going = {
   id: string
-  what: 'station' | 'fix' | 'undo' | 'change' | 'variants' | 'check'
+  what: 'station' | 'fix' | 'undo' | 'check' | 'browser' | 'wish'
   station: Station
   typed: string
   is: 'asked' | 'begun' | 'missed'
   isTaken?: true // while `asked`: the prompt was not refused
+  // Of a `wish`, a change of the design the person asked for in the studio: it
+  // outlives a handover of the design, which can't be approved without it.
+  wish?: Wish
+  turn: number // the turns begun before it was asked
+}
+/** A change of the design, as the panes and the refusals name it. */
+export type Wish = {
+  what: string // `your change to home`
+  doing: string // `Claude is changing home`
+  sent: string // what Claude was sent, by which its turn is known
 }
 /** One of the three mockups a screen is tried in. */
 export type Letter = 'a' | 'b' | 'c'
@@ -227,13 +247,14 @@ export type Capture = {
 declare module 'claude-code' {
   interface PluginState {
     factory: {
-      line: Line | null
+      line: Line | null // as this session last wrote it
       view: View
       // Set anew as a picture comes or fails, for the studio to be drawn again;
       // the pictures themselves are kept in the code's memory.
       pictures: string
-      // What the person asked for in the studio, until Claude has it.
-      words: string | null
+      // What the person asked for in the studio, until Claude has it: by the
+      // screen and the variant it was typed for. It goes with the line.
+      words: Record<string, string> | null
       critique: Critique | null
       // When a station last became ready, or when the turn it did so in ended.
       // `isByApprove` where the person's own approval of the brief did it.
@@ -261,8 +282,6 @@ declare module 'claude-code' {
         off: string[]
         isOffTold: boolean
       }
-      // The browser found, as a path; unset until one is.
-      browser: string
       // What the contrast check found on each screen looked at, by the print of what
       // the screen is made of. Only screens whose every picture was read.
       looks: Record<string, { problems: string[]; unmeasured: string[] }>

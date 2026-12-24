@@ -6,8 +6,6 @@ import { isRecord } from '../line/keep'
 import { statOf } from '../line/place'
 import type { Folder } from './mockups'
 
-const KEPT = { plugin: 'factory', key: 'browser' } as const
-
 /** Names a browser goes by on the path, in the order to try them. */
 const NAMES = ['google-chrome', 'chromium', 'chromium-browser']
 
@@ -21,8 +19,23 @@ const WINDOWS = [
   'Microsoft\\Edge\\Application\\msedge.exe',
 ]
 
+/** Where Playwright keeps a Chromium, in the folder of one `chromium-<n>`. */
+const PLAYWRIGHT = [
+  'chrome-linux/chrome',
+  'chrome-linux64/chrome',
+  ...['chrome-mac', 'chrome-mac-arm64', 'chrome-mac-x64'].flatMap(folder => [
+    `${folder}/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`,
+    `${folder}/Chromium.app/Contents/MacOS/Chromium`,
+  ]),
+  'chrome-win/chrome.exe',
+  'chrome-win64/chrome.exe',
+]
+
 /** Longer than the script allows itself, for it to end its Chrome itself. */
 const TIMEOUT_MS = 40_000
+
+/** Said where the reason is of no use to anyone but us; the log has it. */
+export const NO_REASON = 'something went wrong as it was taken'
 
 export const NO_BROWSER = 'no Chrome, Chromium or Edge was found on this machine'
 
@@ -57,6 +70,41 @@ async function placesFor($: EngineInterface): Promise<string[]> {
   ]
 }
 
+/** The Chromiums Playwright has downloaded, the newest first. */
+async function downloaded($: EngineInterface): Promise<string[]> {
+  const own = await $.env.get('PLAYWRIGHT_BROWSERS_PATH')
+  const home = await $.env.get('HOME')
+  const local = await $.env.get('LOCALAPPDATA')
+  const caches = [
+    // `0` has it kept in a project's own packages.
+    ...(own && own !== '0' ? [own] : []),
+    ...(home
+      ? [`${home}/.cache/ms-playwright`, `${home}/Library/Caches/ms-playwright`]
+      : []),
+    ...(local ? [`${local}/ms-playwright`] : []),
+  ]
+  const places: string[] = []
+
+  for (const cache of caches) {
+    const entries = await $.fs.list(cache).catch(() => [])
+    const builds = entries
+      .flatMap(({ name }) => /^chromium-(\d+)$/.exec(name)?.[1] ?? [])
+      .sort((a, b) => Number(b) - Number(a))
+
+    places.push(
+      ...builds.flatMap(build =>
+        PLAYWRIGHT.map(path => `${cache}/chromium-${build}/${path}`),
+      ),
+    )
+  }
+
+  return places
+}
+
+// In memory and not in `$.state`: a picture is taken beside a drawing, during
+// which no state may be written.
+let kept: string | undefined
+
 /**
  * The browser to take pictures with, or undefined where there is none. One
  * found is kept for the session while it is there; one not found is looked for
@@ -65,13 +113,13 @@ async function placesFor($: EngineInterface): Promise<string[]> {
 export async function findBrowser(
   $: EngineInterface,
 ): Promise<string | undefined> {
-  const { value: kept } = await $.state.get(KEPT)
+  if (kept !== undefined && (await isFile($, kept))) return kept
 
-  if (kept && (await isFile($, kept))) return kept
+  kept = undefined
 
-  for (const path of await placesFor($)) {
+  for (const path of [...(await placesFor($)), ...(await downloaded($))]) {
     if (await isFile($, path)) {
-      await $.state.set(KEPT, path)
+      kept = path
 
       return path
     }
@@ -117,6 +165,20 @@ export type Failed = { failed: string; isMachine?: true }
 
 /** What the script exits with where no browser came to run. */
 const NO_START = 2
+
+/** And where its last line is an error's own text and no reason of ours. */
+const NO_WORDS = 3
+
+/** Keeps an error's own text for the debug log. */
+function unsaid($: EngineInterface, why: string): string {
+  try {
+    $.ui.log(`no picture: ${why}`, { to: 'debug' })
+  } catch {
+    // The log is no reason to fail.
+  }
+
+  return NO_REASON
+}
 
 /**
  * Reads one state of a mockup as a browser draws it, at a width. Never throws:
@@ -168,6 +230,8 @@ export async function capture(
     if (ran.exitCode !== 0) {
       const last = ran.stderr.trim().split(/\r?\n/).pop()?.trim()
 
+      if (ran.exitCode === NO_WORDS) return { failed: unsaid($, last ?? '') }
+
       return {
         failed: last || 'the browser script gave no reason',
         ...(ran.exitCode === NO_START && { isMachine: true }),
@@ -185,11 +249,17 @@ export async function capture(
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error)
 
-    return /ENOENT|not found|cannot start/i.test(why)
-      ? {
-          failed: 'Node is needed to take pictures and could not be started',
-          isMachine: true,
-        }
-      : { failed: why }
+    if (/ENOENT|not found|cannot start/i.test(why)) {
+      return {
+        failed: 'Node is needed to take pictures and could not be started',
+        isMachine: true,
+      }
+    }
+
+    return {
+      failed: /timed out/i.test(why)
+        ? `it took longer than ${TIMEOUT_MS / 1000} seconds`
+        : unsaid($, why),
+    }
   }
 }

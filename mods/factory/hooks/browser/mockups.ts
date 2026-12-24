@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { designPaths, printOf } from '../line/keep'
+import type { Sums } from '../line/keep'
 
 /** The folders of the design a mockup may be in. */
 export type Folder = 'screens' | 'variants'
@@ -17,6 +18,7 @@ export async function mockupPrints(
   home: string,
   names: string[],
   folder: Folder = 'screens',
+  sums?: Sums,
 ): Promise<Map<string, string>> {
   const shared = (await designPaths($, home)).filter(isLoadable)
   const prints = new Map<string, string>()
@@ -24,7 +26,12 @@ export async function mockupPrints(
   for (const name of names) {
     prints.set(
       name,
-      await printOf($, home, [...shared, `design/${folder}/${name}.html`]),
+      await printOf(
+        $,
+        home,
+        [...shared, `design/${folder}/${name}.html`],
+        sums,
+      ),
     )
   }
 

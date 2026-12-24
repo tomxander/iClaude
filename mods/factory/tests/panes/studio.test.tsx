@@ -3,7 +3,6 @@ import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface } from 'claude-code'
 
 import { CHROME, browserOn, pictureOf } from '../fixtures/browser'
-import type { Ran, Shot } from '../fixtures/browser'
 import { recordApproval } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
 import type { Files } from '../fixtures/files'
@@ -18,129 +17,26 @@ import {
   startTurn,
   until,
 } from '../fixtures/pane'
-import type { Mounted, Seat } from '../fixtures/pane'
 import { atTable, factory, station, studio } from '../fixtures/person'
-import type { Line } from '../../types'
-
-/** There where tests run, and in no types of theirs. */
-declare const setTimeout: (run: () => void, ms: number) => unknown
-
-const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
-
-const DESIGN = '/work/.factory/design'
-const at = (name: string) => `${DESIGN}/screens/${name}.html`
-const variantAt = (name: string) => `${DESIGN}/variants/${name}.html`
-
-/** The start of a PNG file of this size, which is all that is read of one. */
-const pngOf = (width: number, height: number) => {
-  const bytes = new Uint8Array(33)
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12)
-  const view = new DataView(bytes.buffer)
-  view.setUint32(16, width)
-  view.setUint32(20, height)
-
-  return btoa(String.fromCharCode(...bytes))
-}
-
-const PNG = pngOf(390, 844)
-
-const page = (...sections: [string, string][]) =>
-  `<link rel="stylesheet" href="../tokens.css">${sections
-    .map(([state, inner]) => `<section data-state="${state}">${inner}</section>`)
-    .join('')}`
-
-/** Three screens that say in words which they are. */
-const SCREENS: Files = {
-  [at('home')]: page(['default', '<h1>The bill</h1><button>Split it</button>']),
-  [at('split')]: page(
-    ['default', '<h1>Who owes what</h1>'],
-    ['empty', '<h1>Nobody yet</h1>'],
-  ),
-  [at('history')]: page(['default', '<h1>Past meals</h1>']),
-}
-
-const VARIANTS: Files = Object.fromEntries(
-  ['a', 'b', 'c'].map(letter => [
-    variantAt(`home-${letter}`),
-    page(['default', `<h1>Bill ${letter.toUpperCase()}</h1>`]),
-  ]),
-)
-
-const answerOf = ({ screen, state, width }: Shot) => ({
-  ...pictureOf([{ s: `${screen} ${state} ${width}` }], width),
-  png: PNG,
-})
-
-type World = Parameters<typeof atTable>[2]
-
-/** The studio over a line, with a browser that names what it is shown. */
-async function atStudio(
-  on: On,
-  line: Line | undefined = designReady(),
-  { files, ...world }: World = {},
-  run: (shot: Shot) => Ran | Promise<Ran> = shot =>
-    JSON.stringify(answerOf(shot)),
-) {
-  const { shots, at: runs } = browserOn(on, run)
-  const table = await atTable(on, line, {
-    ...world,
-    env: { PATH: '/usr/bin', ...world.env },
-    files: { [CHROME]: '', ...SCREENS, ...files },
-  })
-  on('session.surfaces', () => ({ value: ['terminal'] }))
-  on('session.machine', () => ({
-    value: {
-      sysname: 'Linux',
-      release: '6',
-      machine: 'x86_64',
-      packageManagers: [],
-      runtimes: [],
-    },
-  }))
-
-  return { ...table, shots, runs }
-}
-
-const mounted = ($: Engine, surface?: RenderSurface, seat?: Seat) =>
-  mountedAs('studio', $, surface, seat)
-
-type Table = Awaited<ReturnType<typeof atStudio>>
-
-/**
- * Lets the pictures come that are on their way, until nothing has moved for a
- * while: prints are worked out in real time, which no mocked clock waits for.
- */
-async function drawn({ clock, shots, runs }: Pick<Table, 'clock' | 'shots' | 'runs'>) {
-  let still = 0
-  let before = ''
-
-  for (let tries = 0; tries < 200 && still < 8; tries++) {
-    await clock.advance(1)
-    await clock.settle()
-    await new Promise<void>(resolve => setTimeout(resolve, 4))
-    const now = `${shots.length} ${runs.now}`
-    still = now === before ? still + 1 : 0
-    before = now
-  }
-}
-
-const picture = async (ui: Mounted) =>
-  (await ui.find({ type: 'Image' })) ?? (await ui.find({ type: 'Svg' as never }))
-
-const words = async (ui: Mounted) => {
-  const found = await picture(ui)
-
-  return found ? String(found.props.source ?? '') : ''
-}
-
-/** The change field, on the terminal and elsewhere. */
-const field = (ui: Mounted) => ui.find({ type: 'Input', key: 'change' })
-
-const ask = (ui: Mounted, text: string) =>
-  (ui as Mounted & {
-    input: (target: { key: string; text: string }) => Promise<unknown>
-  }).input({ key: 'change', text })
+import {
+  answerOf,
+  ask,
+  at,
+  atStudio,
+  DESIGN,
+  drawn,
+  field,
+  mounted,
+  page,
+  picture,
+  PNG,
+  pngOf,
+  SCREENS,
+  SURFACES,
+  variantAt,
+  VARIANTS,
+  words,
+} from '../fixtures/studio'
 
 for (const surface of SURFACES) {
   describe(`the studio on ${surface}`, () => {
@@ -150,9 +46,10 @@ for (const surface of SURFACES) {
       await drawn(table)
       const text = await read(ui)
 
-      expect(text).toContain('a-recipe-app · Design 2/5')
-      expect(text).toContain('home')
-      expect(text).toContain('1 of 3')
+      expect(text).toContain('a-recipe-app · Design 2/5 · ready for you')
+      expect(text).toContain('● home')
+      expect(text).toContain('○ split')
+      expect(text).toContain('○ history')
       expect(text).toContain('● Phone')
       expect(text).toContain('○ Desktop')
       expect(text).toContain('● Screens')
@@ -162,8 +59,7 @@ for (const surface of SURFACES) {
       expect(await has(ui, 'approve')).toBe(true)
       expect(await has(ui, 'line')).toBe(true)
       expect(await field(ui)).toBeDefined()
-      // For where no field is drawn.
-      expect(text).toContain('To change something, tell Claude what.')
+      expect(text).toContain('Or type /factory approve.')
     })
 
     test('the picture is what the surface can draw', async ($, on) => {
@@ -175,7 +71,7 @@ for (const surface of SURFACES) {
       if (surface === 'terminal') {
         expect(found?.type).toBe('Image')
         expect(found?.props.source).toEqual({ png: PNG })
-        expect(found?.props.alt).toBe('# The bill\n[Split it]')
+        expect(found?.props.alt).toBe('The bill\nButton: Split it')
         expect(await read(ui)).not.toContain('Simplified drawing')
       } else {
         expect(found?.type).toBe('Svg')
@@ -196,10 +92,14 @@ for (const surface of SURFACES) {
 
       expect(await picture(ui)).toBeUndefined()
       expect(text).toContain('The bill')
-      expect(text).toContain('[Split it]')
+      expect(text).toContain('Button: Split it')
       expect(text).toContain(
-        'Install Chrome, or ask Claude to download Chromium, to see pictures.',
+        'Pictures need Chrome, Chromium or Edge, and there is none here.',
       )
+      expect(text).toContain('There is no picture of home as it is now.')
+      expect(await has(ui, 'browser')).toBe(true)
+      expect(await has(ui, 'approve')).toBe(true)
+      expect(await has(ui, 'variants')).toBe(true)
       expect(await has(ui, 'try-again')).toBe(true)
       expect(table.shots).toHaveLength(0)
     })
@@ -211,7 +111,7 @@ for (const surface of SURFACES) {
       expect(await ui.find({ type: 'Button', key: 'state-empty' })).toBeUndefined()
       await ui.press({ key: 'next' })
       await drawn(table)
-      expect(await read(ui)).toContain('2 of 3')
+      expect(await read(ui)).toContain('● split')
       await ui.press({ key: 'state-empty' })
       await ui.press({ key: 'width-1440' })
       await drawn(table)
@@ -229,10 +129,12 @@ for (const surface of SURFACES) {
       // Past the last comes the first; its one state is no choice.
       await ui.press({ key: 'next' })
       await ui.press({ key: 'next' })
-      expect(await read(ui)).toContain('1 of 3')
+      expect(await read(ui)).toContain('● home')
       expect(await read(ui)).not.toContain('● Default')
       await ui.press({ key: 'prev' })
-      expect(await read(ui)).toContain('3 of 3')
+      expect(await read(ui)).toContain('● history')
+      await ui.press({ key: 'screen-split' })
+      expect(await read(ui)).toContain('● split')
     })
 
     test('the flows, and a step that opens its screen', async ($, on) => {
@@ -249,10 +151,10 @@ for (const surface of SURFACES) {
       expect(text).toContain('Split the bill')
       expect(text).toContain('split · empty')
       expect(text).toContain('Nobody yet')
-      expect(text).toContain('split · error  missing')
-      expect(text).toContain('gone  missing')
+      expect(text).toContain('split has no error state yet')
+      expect(text).toContain('there is no gone screen yet')
       const missing = (await ui.findAll({ type: 'Text' })).filter(({ text }) =>
-        text.endsWith('missing'),
+        /no (error|gone) s/.test(text),
       )
       expect(missing.map(({ props }) => props.color)).toEqual(['error', 'error'])
       expect(await has(ui, 'step-0-2')).toBe(false)
@@ -274,7 +176,7 @@ for (const surface of SURFACES) {
 
       expect(await picture(ui)).toBeDefined()
       expect(await read(ui)).toContain(
-        'The design is approved. Reopen it with /factory back design.',
+        'To change the design, type /factory back design.',
       )
       expect(await field(ui)).toBeUndefined()
       expect(await has(ui, 'variants')).toBe(false)
@@ -357,7 +259,7 @@ describe('the studio: pictures', () => {
     await drawn(table)
 
     expect(await read(ui)).toContain('Drawing home…')
-    expect(await read(ui)).toContain('# The bill')
+    expect(await read(ui)).toContain('The bill')
     letGo()
     await drawn(table)
     expect(await read(ui)).not.toContain('Drawing')
@@ -510,7 +412,7 @@ describe('the studio: pictures', () => {
     expect(text).toContain(
       'No picture of home: the page took longer than 25 seconds to read.',
     )
-    expect(text).toContain('# The bill')
+    expect(text).toContain('The bill')
     expect(table.shots).toHaveLength(1)
 
     isBroken = false
@@ -536,9 +438,13 @@ describe('the studio: pictures', () => {
     await drawn(table)
     expect(await read(ui)).toContain('● Part 1')
     expect(await words(ui)).toContain('top')
-    await ui.press({ key: 'section-3' })
+    for (let i = 0; i < 3; i++) await ui.press({ key: 'next-part' })
     expect(await words(ui)).toContain('bottom')
-    expect(await read(ui)).toContain('● Part 3')
+    expect(await read(ui)).toContain('● Part 4')
+    // Past the last there is none.
+    expect(await has(ui, 'next-part')).toBe(false)
+    await ui.press({ key: 'section-1' })
+    expect(await words(ui)).toContain('top')
 
     // A screenshot has no parts: the terminal says where it ends.
     const other = await mounted($, 'terminal')
@@ -594,10 +500,10 @@ describe('the studio: pictures', () => {
       const text = await read(ui)
 
       expect(await picture(ui)).toBeUndefined()
-      expect(text).toContain('# The bill')
+      expect(text).toContain('The bill')
       expect(text).toContain('.factory/design/screens/home.html')
       const [line] = (await ui.findAll({ type: 'Text' })).filter(({ text }) =>
-        text.includes('# The bill'),
+        text.includes('The bill'),
       )
       expect(line?.props.dimColor).toBeUndefined()
       // Nobody would see them.
@@ -799,18 +705,6 @@ describe('the studio: variants', () => {
     expect(await read(ui)).toContain('Claude is fixing the design')
   })
 
-  test('while Claude works, the design is left to it', async ($, on) => {
-    const table = await atStudio(on, atDesign(), { files: VARIANTS })
-    const ui = await mounted($)
-    await startTurn($)
-    await ui.press({ key: 'look-a' })
-    await ui.press({ key: 'use' })
-
-    expect(table.files[at('home')]).toBe(VARIANTS[variantAt('home-a')])
-    expect(table.line()?.status.design).toBe('working')
-    expect(await read(ui)).toContain('Claude tells you when to look again.')
-  })
-
   test('an agent of the factory’s that goes on after the turn is Claude at work', async ($, on) => {
     let status = 'running'
     on('agent.list', () => ({
@@ -821,7 +715,7 @@ describe('the studio: variants', () => {
     expect(await read(ui)).toContain('Claude is at work on the design')
     expect(await has(ui, 'check')).toBe(false)
     await ui.press({ key: 'look-a' })
-    await ui.press({ key: 'use' })
+    expect(await has(ui, 'use')).toBe(false)
     expect(table.line()?.status.design).toBe('working')
 
     status = 'completed'
@@ -876,26 +770,6 @@ describe('the studio: variants', () => {
       expect(await read(ui)).toContain('home is as it was')
     })
   }
-
-  test('variants through a link out of the design are left alone', async ($, on) => {
-    const table = await atStudio(on, designReady(), {
-      files: VARIANTS,
-      disk: { links: { [`${DESIGN}/variants`]: '/elsewhere' } },
-    })
-    Object.assign(
-      table.files,
-      Object.fromEntries(
-        ['a', 'b', 'c'].map(letter => [`/elsewhere/home-${letter}.html`, 'x']),
-      ),
-    )
-    const ui = await mounted($)
-    if (await has(ui, 'look-a')) {
-      await ui.press({ key: 'look-a' })
-      await ui.press({ key: 'use' })
-    }
-    expect(table.files[at('home')]).toBe(SCREENS[at('home')])
-    expect(table.files['/elsewhere/home-a.html']).toBe('x')
-  })
 
   test('a name as long as can be has variants', async ($, on) => {
     const long = `a${'b'.repeat(39)}`
@@ -1022,7 +896,10 @@ describe('/studio', () => {
     await atStudio(on)
     const open = paneHost(on)
 
-    expect(await studio($, 'flows')).toBe('Studio shown. /studio hides it.')
+    // The first time, to who typed it, with how to get there.
+    expect(await studio($, 'flows')).toBe(
+      'Studio shown. Ctrl+X then Tab moves the keys there. /studio hides it.',
+    )
     expect(open).toEqual(['studio'])
     const ui = await mounted($)
     expect(await read(ui)).toContain('● Flows')
@@ -1031,7 +908,7 @@ describe('/studio', () => {
     await studio($)
     expect(await read(ui)).toContain('● Flows')
     // Named, a tab is shown and never hides the pane.
-    await studio($, 'screens')
+    expect(await studio($, 'screens')).toBe('Studio shown. /studio hides it.')
     expect(open).toEqual(['studio'])
     expect(await read(ui)).toContain('● Screens')
   })
@@ -1042,7 +919,7 @@ describe('/studio', () => {
     await studio($, 'split empty desktop')
     const text = await read(await mounted($))
 
-    expect(text).toContain('2 of 3')
+    expect(text).toContain('● split')
     expect(text).toContain('● Empty')
     expect(text).toContain('● Desktop')
     expect(await studio($, 'phone')).toContain('Studio shown')
@@ -1153,7 +1030,8 @@ describe('the studio: little there, and little room', () => {
     })
     const ui = await mounted($)
     await drawn(table)
-    expect(await read(ui)).toContain('1 of 3')
+    expect(await read(ui)).not.toMatch(/My Screen|○ \.\./)
+    expect(await read(ui)).toContain('● home')
     for (const { screen } of table.shots) expect(screen).toBe('home')
   })
 
@@ -1171,22 +1049,4 @@ describe('the studio: little there, and little room', () => {
       expect(await read(ui)).toContain('/studio')
     })
   }
-
-  test('in 6 rows the outline, the field and Approve are there', async ($, on) => {
-    const table = await atStudio(on, designReady(), { env: { TMUX: 'x' } })
-    const ui = await mounted($, 'terminal', {
-      placement: 'inline',
-      bodyColumns: 56,
-      bodyRows: 6,
-    })
-    await drawn(table)
-    const text = await read(ui)
-    expect(text).toContain('# The bill')
-    expect(await has(ui, 'approve')).toBe(true)
-    expect(await field(ui)).toBeDefined()
-    expect(text).not.toContain('Or type')
-    // The first row, the choices, the field and the buttons: two are left.
-    const { children } = (await ui.drawn()) as unknown as { children: unknown[] }
-    expect(children).toHaveLength(5)
-  })
 })

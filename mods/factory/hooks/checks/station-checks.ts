@@ -268,14 +268,17 @@ async function drawnProblems(
     }
   }
 
-  await $.state.set(
-    LOOKS,
-    Object.fromEntries(
-      [...known]
-        .filter(([name]) => !failed.has(name))
-        .map(([name, found]) => [prints.get(name)!, found]),
-    ),
-  )
+  // Only for the next check to be quicker.
+  await $.state
+    .set(
+      LOOKS,
+      Object.fromEntries(
+        [...known]
+          .filter(([name]) => !failed.has(name))
+          .map(([name, found]) => [prints.get(name)!, found]),
+      ),
+    )
+    .catch(() => undefined)
 
   const unmeasured = unmeasuredIn(known)
 

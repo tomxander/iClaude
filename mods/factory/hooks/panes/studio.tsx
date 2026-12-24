@@ -6,24 +6,39 @@ import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { View } from '../../types'
 import { isOnItsWay, withoutLine } from '../line/act'
 import type { Seen } from '../line/act'
-import { pickPrint } from '../line/design-acts'
+import { keepWords, pickPrint, wordsFor } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
+import { isWaiting } from '../line/going'
 import { fingerprint, readLine } from '../line/keep'
+import type { Sums } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
 import { contentOf } from './content'
 import type { Content, Shown } from './content'
 import { flowsTab } from './flows-tab'
-import { rowsOf } from './fold'
-import { BUTTON_GAP, buttons, heading, item, working } from './parts'
+import { rowsOf, rowsWrapped } from './fold'
+import {
+  BUTTON_FRAME,
+  BUTTON_GAP,
+  buttons,
+  heading,
+  item,
+  working,
+} from './parts'
 import { isWorking, press } from './press'
 import {
+  WIDER,
   choices,
+  chosenOf,
+  isCutIn,
   onShow,
   picksRow,
+  rowsOfChoices,
+  rowsOfNames,
   screenRow,
   screenView,
   tabs,
+  useLabel,
 } from './screens-tab'
 import type { OnShow, PictureKit } from './screens-tab'
 import { shownOf } from './shown'
@@ -35,87 +50,93 @@ type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 export const OPENS_AT_DESIGN =
   'The studio opens at Design, once the brief is approved.'
 
-const APPROVED = 'The design is approved. Reopen it with /factory back design.'
-
 const NO_SCREENS =
   'No screens yet. Claude makes them, and each is here as soon as it is made.'
 
 /** With fewer rows they stand close, and what can be left out is. */
 const SHORT = 16
 
-/** With fewer still the field gives its row: the prompt is right below. */
-const NO_FIELD = 6
+/** The rows a screen has at the least, whatever else there is to say. */
+const LEAST_SCREEN = 2
 
-/** The rows around the picture where there is room for all of them. */
-const ROWS_AROUND = 13
+/** The rows it has at the least where there is room beside the chat. */
+const ROOMY_SCREEN = 8
 
-/** The rows under a screen's words that say where the file is. */
-const ROWS_OF_PATH = 4
+/** Said beside where the button would be: in a short pane there is one row. */
+const CHOOSE_FIRST = 'Choose one, then you can approve.'
 
-/** The most that is said beside the buttons before it goes over the picture. */
-const MOST_BESIDE = 3
+const ONCE_DONE = 'You can choose once Claude is done.'
 
-function name({ Text }: PictureKit, { kept: { line } }: Shown) {
-  const at = STATIONS.indexOf(line.station) + 1
+const MORE_BELOW = '↓ More below'
 
+const TO_LINE = 'Factory line'
+
+/** Something of the pane with the rows it takes there. */
+type Part = { rows: number; drawn: RenderElement }
+
+const rowsIn = (parts: Part[]) => parts.reduce((sum, { rows }) => sum + rows, 0)
+
+/** Where the line is, in words that say what there is to do. */
+const nameOf = ({ kept: { line } }: Shown, { state }: Content) =>
+  `${line.name} · ${TITLES[line.station]} ${STATIONS.indexOf(line.station) + 1}/${STATIONS.length} · ${state}`
+
+function toLine($: EngineInterface, { Box, Button }: PictureKit) {
   return (
-    <Text dimColor wrap="end">
-      {`${line.name} · ${TITLES[line.station]} ${at}/${STATIONS.length}`}
-    </Text>
-  )
-}
-
-function toLine($: EngineInterface, { Button }: PictureKit) {
-  return (
-    <Button
-      key="line"
-      plain
-      dimColor
-      label="Factory line"
-      onPress={() => showPane($, 'factory')}
-    />
-  )
-}
-
-/** With a variant on show there is no approval, which would not be of it. */
-function withChoice(content: Content, onShown: OnShow | undefined): Content {
-  if (!onShown || onShown.look.pick === 'original') return content
-
-  return {
-    ...content,
-    buttons: content.buttons.filter(({ press }) => press !== 'approve'),
-    hint: 'To approve, use one of these or keep the original first.',
-  }
-}
-
-/** Whether there is no more to say than that the design waits for them. */
-const isCalm = ({ kept: { line, lapse } }: Shown, { isTrouble }: Content) =>
-  line.status[line.station] === 'ready' && !lapse && !isTrouble
-
-/** The rows that `told` takes. */
-function rowsTold(shown: Shown, content: Content, columns: number): number {
-  return content.body
-    .flat()
-    .reduce(
-      (sum, { text }) => sum + rowsOf(text, columns),
-      isCalm(shown, content) ? 0 : 1,
-    )
-}
-
-/** What the line pane says too, but for where to look. */
-function told(kit: PictureKit, shown: Shown, content: Content) {
-  const { Box } = kit
-  const parts = content.body.flat()
-  const isQuiet = isCalm(shown, content)
-
-  if (isQuiet && parts.length === 0) return null
-
-  return (
-    <Box flexDirection="column">
-      {!isQuiet && heading(kit, content.heading, content.isTrouble)}
-      {parts.map(each => item(kit, each))}
+    <Box flexShrink={0}>
+      <Button
+        key="line"
+        plain
+        dimColor
+        label={TO_LINE}
+        onPress={() => showPane($, 'factory')}
+      />
     </Box>
   )
+}
+
+/** A `Part` that is a text, and that text. */
+type Told = Part & { text: string }
+
+/** What the line pane says too, but for where to look. */
+function toldOf(
+  kit: PictureKit,
+  shown: Shown,
+  content: Content,
+  columns: number,
+): { head: Told[]; body: Told[] } {
+  const {
+    kept: { line },
+  } = shown
+  const items = content.body.flat()
+  const rowsOfItem = (text: string, isMarked?: boolean) =>
+    rowsOf(text, isMarked ? columns - 2 : columns)
+  // The header says that it waits for them, and an old approval is explained
+  // right below; past Design an answer says it all.
+  const isQuiet =
+    !content.isTrouble &&
+    (isApprovable(line.station)
+      ? content.state === 'ready for you' ||
+        content.state === 'needs your approval again'
+      : shown.pressed?.answer !== undefined)
+  const isChoice = content.why !== undefined && !content.isTrouble
+
+  return {
+    head:
+      isQuiet || isChoice
+        ? []
+        : [
+            {
+              text: content.heading,
+              rows: rowsOfItem(content.heading, content.isTrouble),
+              drawn: heading(kit, content.heading, content.isTrouble),
+            },
+          ],
+    body: items.map(each => ({
+      text: each.text,
+      rows: rowsOfItem(each.text, each.isWarning),
+      drawn: item(kit, each),
+    })),
+  }
 }
 
 /** Keeps the words first, for them to be there still if this comes to nothing. */
@@ -127,7 +148,7 @@ async function ask(
 ): Promise<void> {
   if (text.trim() === '') return
 
-  await $.state.set({ plugin: 'factory', key: 'words' }, text)
+  await keepWords($, look, text)
   await press($, seen.station, { do: 'change', seen, look, text })
 }
 
@@ -137,7 +158,7 @@ function field(
   { Input }: PictureKit,
   seen: Seen,
   look: Look,
-  words: string | null | undefined,
+  words: string | undefined,
 ) {
   // Sent twice from one drawing, as by a double click, it is asked once.
   let sent: string | undefined
@@ -162,62 +183,61 @@ function field(
   )
 }
 
-/** The variants to look through, and the choice of one. */
+/** The variants to look through, and the choice of one where there is one. */
 function picking(
   $: EngineInterface,
   kit: PictureKit,
   seen: Seen,
   onShown: OnShow,
-  print: string,
-) {
-  const { Box, Button } = kit
-  const { look } = onShown
+  print: string | undefined,
+  { isShort, columns }: { isShort: boolean; columns: number },
+): Part {
+  const { Box, Text, Button } = kit
+  const { look, picks } = onShown
+  const label = useLabel(look.pick)
+  // Close together, all of it stands in one row above the prompt.
+  const gap = isShort ? 1 : 2
+  const all =
+    'Variants:● Original'.length + gap + picks.length * ('○ A'.length + gap)
 
-  return (
-    <Box columnGap={3} flexWrap="wrap">
-      {picksRow($, kit, onShown)}
-      <Button
-        key="use"
-        label={look.pick === 'original' ? 'Keep the original' : 'Use this one'}
-        onPress={() => press($, seen.station, { do: 'use', seen, look, print })}
-      />
-    </Box>
-  )
-}
-
-/** The line's own buttons, and what else can be asked of Claude. */
-function actions(
-  $: EngineInterface,
-  kit: PictureKit,
-  shown: Shown,
-  content: Content,
-  seen: Seen,
-  look: Look | undefined,
-) {
-  const { Box, Button } = kit
-
-  return (
-    <Box columnGap={BUTTON_GAP} flexWrap="wrap">
-      {buttons($, kit, shown, content, 0, content.buttons.length)}
-      {look && (
-        <Button
-          key="variants"
-          label="Try 3 variants"
-          onPress={() => press($, seen.station, { do: 'variants', seen, look })}
-        />
-      )}
-    </Box>
-  )
+  return {
+    rows: rowsWrapped(
+      [
+        all,
+        print === undefined ? ONCE_DONE.length : label.length + BUTTON_FRAME,
+      ],
+      columns,
+      gap + 1,
+    ),
+    drawn: (
+      <Box columnGap={gap + 1} flexWrap="wrap">
+        {picksRow($, kit, onShown, gap)}
+        {print === undefined ? (
+          <Text dimColor>{ONCE_DONE}</Text>
+        ) : (
+          <Button
+            key="use"
+            label={label}
+            onPress={() =>
+              press($, seen.station, { do: 'use', seen, look, print })
+            }
+          />
+        )}
+      </Box>
+    ),
+  }
 }
 
 /** A glance: a press may not reach what is drawn as a widget. */
 function widget(kit: PictureKit, shown: Shown): RenderElement {
   const { Box, Text } = kit
-  const content = contentOf(shown, true, true)
+  const content = contentOf(shown, true, { hasField: false })
 
   return (
     <Box flexDirection="column">
-      {name(kit, shown)}
+      <Text dimColor wrap="end">
+        {nameOf(shown, content)}
+      </Text>
       {heading(kit, content.heading, content.isTrouble)}
       <Text dimColor>To look through the screens, type /studio.</Text>
     </Box>
@@ -229,17 +249,24 @@ function above(
   $: EngineInterface,
   kit: PictureKit,
   shown: Shown,
+  content: Content,
   view: View,
   onShown: OnShow | undefined,
-  isShort: boolean,
-) {
-  const { Box, Button } = kit
+  {
+    isShort,
+    isTerminal,
+    columns,
+  }: { isShort: boolean; isTerminal: boolean; columns: number },
+): Part[] {
+  const { Box, Text, Button } = kit
 
   if (isShort) {
-    return onShown
-      ? [
+    return [
+      {
+        rows: 1,
+        drawn: onShown ? (
           <Box justifyContent="space-between" columnGap={2}>
-            {screenRow($, kit, onShown)}
+            {screenRow($, kit, onShown, { hasNames: false, hasKeys: true })}
             <Box flexShrink={0}>
               <Button
                 key="tab-flows"
@@ -249,32 +276,78 @@ function above(
                 onPress={() => show($, { tab: 'flows' })}
               />
             </Box>
-          </Box>,
-          choices($, kit, onShown, true),
-        ]
-      : [
-          <Box justifyContent="space-between" columnGap={2}>
-            {tabs($, kit, view)}
-            {toLine($, kit)}
-          </Box>,
-        ]
+          </Box>
+        ) : (
+          tabs($, kit, view)
+        ),
+      },
+    ]
   }
 
+  const rowsNamed = onShown ? rowsOfNames(onShown, columns) : 0
+
   return [
-    <Box flexDirection="column">
-      <Box justifyContent="space-between" columnGap={2}>
-        <Box flexShrink={1}>{name(kit, shown)}</Box>
-        <Box flexShrink={0}>{toLine($, kit)}</Box>
-      </Box>
-      {tabs($, kit, view)}
-    </Box>,
-    onShown && (
-      <Box columnGap={4} flexWrap="wrap">
-        {screenRow($, kit, onShown)}
-        {choices($, kit, onShown, false)}
-      </Box>
-    ),
+    {
+      rows: 1,
+      drawn: (
+        <Text dimColor wrap="end">
+          {nameOf(shown, content)}
+        </Text>
+      ),
+    },
+    // And a row of air under the tabs.
+    {
+      rows: onShown ? 2 : 1,
+      drawn: <Box marginBottom={onShown ? 1 : 0}>{tabs($, kit, view)}</Box>,
+    },
+    ...(onShown
+      ? [
+          {
+            rows: Math.max(1, rowsNamed),
+            drawn: screenRow($, kit, onShown, {
+              hasNames: rowsNamed > 0,
+              hasKeys: isTerminal,
+            }),
+          },
+        ]
+      : []),
   ]
+}
+
+/** Buttons that only the studio has, beside those of the line. */
+function more(
+  $: EngineInterface,
+  { Button }: PictureKit,
+  seen: Seen,
+  { look, missing }: { look: Look | undefined; missing: string[] },
+) {
+  const variants = 'Try 3 variants'
+  const add = 'Have Claude add what is missing'
+
+  return {
+    widths: [
+      ...(look ? [variants] : []),
+      ...(missing.length > 0 ? [add] : []),
+    ].map(({ length }) => length + BUTTON_FRAME),
+    drawn: [
+      look && (
+        <Button
+          key="variants"
+          label={variants}
+          onPress={() => press($, seen.station, { do: 'variants', seen, look })}
+        />
+      ),
+      missing.length > 0 && (
+        <Button
+          key="missing"
+          label={add}
+          onPress={() =>
+            press($, seen.station, { do: 'missing', seen, missing })
+          }
+        />
+      ),
+    ],
+  }
 }
 
 /**
@@ -282,6 +355,9 @@ function above(
  * with what the person can ask for and their approval. It reads the files as
  * it is drawn, so it is drawn again after whatever may have changed them; the
  * pictures come beside it, for they take seconds.
+ *
+ * The screen has the room that the rest leaves. In few rows the rest gives
+ * way: the change field first, the words for it being typed in the chat too.
  */
 export async function studio(
   $: EngineInterface,
@@ -295,8 +371,9 @@ export async function studio(
 
   await $.state.get({ plugin: 'factory', key: 'line' })
   await $.state.get({ plugin: 'factory', key: 'pictures' })
+  // Drawn again as the words are sent.
+  await $.state.get({ plugin: 'factory', key: 'words' })
 
-  const { value: words } = await $.state.get({ plugin: 'factory', key: 'words' })
   const view = await viewOf($)
   const place = await placeOf($)
   const { home } = place
@@ -307,7 +384,7 @@ export async function studio(
     return (
       <Box flexDirection="column">
         <Text>{OPENS_AT_DESIGN}</Text>
-        <Box>{toLine($, kit)}</Box>
+        {toLine($, kit)}
       </Box>
     )
   }
@@ -316,122 +393,280 @@ export async function studio(
 
   if (placement === 'widget') return widget(kit, said)
 
+  const { line } = kept
   const rows = scroll.bodyRows
-  const isShort = surface === 'terminal' && rows < SHORT
-  const isOpen = isApprovable(kept.line.station)
-  // First: what is shown was read after it, and is at least as new.
-  const now = isOpen ? await fingerprint($, home, 'design') : undefined
+  const isTerminal = surface === 'terminal'
+  const isShort = isTerminal && rows < SHORT
+  const isOpen = isApprovable(line.station)
+  const isReady = line.status.design === 'ready'
+  // Each file is read once for all that is drawn from it now.
+  const sums: Sums = new Map()
+  // First: what is shown was read with it or after, and is at least as new.
+  const now = isOpen ? await fingerprint($, home, 'design', sums) : undefined
+  const chosen = await chosenOf($, home, view, {
+    isOpen,
+    isRunning: said.isRunning,
+  })
   const onShown =
-    view.tab === 'screens'
-      ? await onShow($, place, view, surface, said.isRunning)
+    view.tab === 'screens' && chosen
+      ? await onShow($, place, chosen, view, surface, sums)
       : undefined
   const flows =
     view.tab === 'flows'
       ? await flowsTab($, kit, home, { isShort, columns })
       : undefined
-  const isOld = onShown?.picture?.isOld === true
+  const picture = onShown?.picture
+  const isOld = picture?.isOld === true
+  // Another tab shows no picture, and the choice there is as it was left.
+  const pick = onShown?.look.pick ?? chosen?.pick ?? 'original'
   const shown: Shown = {
     ...said,
     ...(now !== undefined && { print: isOld ? '' : now }),
+    ...(chosen && pick !== 'original' && { picked: chosen.screen }),
+    ...(onShown && picture?.failure && { unseen: onShown.look.screen }),
   }
-  const content = withChoice(contentOf(shown, isShort, true), onShown)
   const seen: Seen = {
-    station: kept.line.station,
-    systemVersion: kept.line.systemVersion,
+    station: line.station,
+    systemVersion: line.systemVersion,
   }
-  const atWork = working(kit, shown)
   // One thing at a time: what was asked last may still be on its way.
-  const isFree = !isWorking(shown.pressed) && !isOnItsWay(shown.going)
-  const isBeside =
-    surface !== 'terminal' ||
-    (!isShort && rowsTold(shown, content, columns) <= MOST_BESIDE)
-  const line = isOpen ? told(kit, shown, content) : null
-  const hint = isShort ? undefined : content.hint
-  const picks = onShown && onShown.picks.length > 0
-  // While Claude is at it there is no button to ask for three more.
-  const isTaken =
-    shown.isRunning ||
-    (shown.pressed?.answer?.is === 'asked' && shown.going?.is !== 'missed')
+  const isFree =
+    !isWorking(shown.pressed) &&
+    !isOnItsWay(shown.going) &&
+    !isWaiting(shown.going)
+  const mayAsk = isOpen && isFree
+  // Claude has the design, so nothing is chosen under its hands.
+  const isBusy = !isFree || (!isReady && shown.isRunning)
+  const hasField = mayAsk && onShown !== undefined && kit.Input !== undefined
+  const content = contentOf(shown, isShort, { hasField })
+  const atWork = working(kit, shown)
 
-  const below = isOpen
+  const air = isShort ? 0 : 1
+  const head = above($, kit, shown, content, view, onShown, {
+    isShort,
+    isTerminal,
+    columns,
+  })
+  const choosing: Part[] = onShown
     ? [
-        onShown &&
-          picks &&
-          isFree &&
+        {
+          rows: rowsOfChoices(onShown, isShort, columns),
+          drawn: choices($, kit, onShown, isShort),
+        },
+      ]
+    : []
+  const picks: Part[] =
+    onShown && onShown.picks.length > 0
+      ? [
           picking(
             $,
             kit,
             seen,
             onShown,
-            isOld ? '' : await pickPrint($, home, onShown.look),
+            isBusy
+              ? undefined
+              : isOld && pick !== 'original'
+                ? ''
+                : await pickPrint($, home, onShown.look, sums),
+            { isShort, columns },
           ),
-        onShown &&
-          isFree &&
-          !(isShort && rows < NO_FIELD) &&
-          field($, kit, seen, onShown.look, words),
-        isBeside && line,
-        atWork ??
-          (content.buttons.length > 0 || (onShown && !picks && !isTaken) ? (
-            <Box flexDirection="column">
-              <Box justifyContent="space-between" columnGap={2}>
-                {actions(
-                  $,
-                  kit,
-                  shown,
-                  content,
-                  seen,
-                  isFree && !picks && !isTaken ? onShown?.look : undefined,
-                )}
-                {isShort && onShown && (
-                  <Box flexShrink={0}>{toLine($, kit)}</Box>
-                )}
+        ]
+      : []
+  const asking: Part[] = hasField
+    ? [
+        {
+          rows: 1,
+          drawn: field(
+            $,
+            kit,
+            seen,
+            onShown.look,
+            await wordsFor($, onShown.look),
+          ) as RenderElement,
+        },
+      ]
+    : []
+
+  // While a press is worked on, what it is about is said by its progress.
+  const told = atWork
+    ? { head: [], body: [] }
+    : toldOf(kit, shown, content, columns)
+  const mayVary =
+    mayAsk &&
+    !shown.isRunning &&
+    picks.length === 0 &&
+    content.state !== 'at work in another session' &&
+    shown.pressed?.answer?.is !== 'asked' &&
+    // In few rows what is unfinished comes first.
+    (isReady || !isShort)
+  const own = more($, kit, seen, {
+    look: mayVary ? onShown?.look : undefined,
+    missing: mayAsk && !shown.isRunning ? (flows?.missing ?? []) : [],
+  })
+  const hasButtons = content.buttons.length > 0 || own.widths.length > 0
+  const why = content.why
+  const notes = isShort
+    ? []
+    : [why, content.hint].filter(text => text !== undefined)
+  const ending: Part = {
+    rows:
+      (atWork
+        ? 1
+        : hasButtons
+          ? rowsWrapped(
+              [
+                ...content.buttons.map(
+                  ({ label }) => label.length + BUTTON_FRAME,
+                ),
+                ...own.widths,
+              ],
+              columns - TO_LINE.length - BUTTON_GAP,
+              BUTTON_GAP,
+            )
+          : 0) +
+      (atWork
+        ? 0
+        : notes.reduce((sum, text) => sum + rowsOf(text, columns), 0)),
+    drawn: (
+      <Box flexDirection="column">
+        {!atWork && why !== undefined && !isShort && <Text>{why}</Text>}
+        <Box justifyContent="space-between" columnGap={BUTTON_GAP}>
+          {atWork ??
+            (hasButtons ? (
+              <Box columnGap={BUTTON_GAP} flexWrap="wrap" flexShrink={1}>
+                {buttons($, kit, shown, content, 0, content.buttons.length)}
+                {own.drawn}
               </Box>
-              {hint && <Text dimColor>{hint}</Text>}
-            </Box>
-          ) : (
-            hint && <Text dimColor>{hint}</Text>
-          )),
-      ]
-    : [
-        <Box flexDirection="column">
-          {content.body
-            .flat()
-            .filter(({ text }) => text === shown.pressed?.answer?.text)
-            .map(each => item(kit, each))}
-          <Text>{APPROVED}</Text>
-        </Box>,
-      ]
-
-  // Words that leave room have what can be done with them right below.
-  const rowsWithin = onShown
-    ? onShown.words.length + ROWS_OF_PATH
-    : (flows?.rows ?? 1)
-  const isLow =
-    !isShort && onShown?.picture === undefined && isBeside
-      ? rowsWithin + ROWS_AROUND < rows
-      : false
-
-  return (
-    <Box flexDirection="column" rowGap={isShort ? 0 : 1}>
-      {above($, kit, shown, view, onShown, isShort)}
-      <Box
-        flexDirection="column"
-        rowGap={isShort ? 0 : 1}
-        {...(!isLow && { overflowY: 'scroll' as const })}
-      >
-        {!isBeside && line}
-        {flows ? (
-          flows.drawn
-        ) : onShown ? (
-          await screenView($, kit, surface, onShown, view, {
-            columns,
-            rows: Math.max(1, rows - ROWS_AROUND),
-          })
-        ) : (
-          <Text dimColor>{NO_SCREENS}</Text>
+            ) : (
+              <Text wrap="end">
+                {isShort && why !== undefined && isFree ? CHOOSE_FIRST : ''}
+              </Text>
+            ))}
+          {toLine($, kit)}
+        </Box>
+        {!atWork && !isShort && content.hint && (
+          <Text dimColor>{content.hint}</Text>
         )}
       </Box>
-      {below}
+    ),
+  }
+  // A row with nothing but the way to the line is one too.
+  ending.rows = Math.max(1, ending.rows)
+
+  const toldRows = rowsIn(told.head) + rowsIn(told.body)
+  const fixed = rowsIn(head) + rowsIn(picks) + ending.rows
+  // What is left for the screen with these in place, gaps and all.
+  const leaves = (...parts: Part[][]) =>
+    rows -
+    fixed -
+    parts.reduce(
+      (sum, part) => sum + (part.length > 0 ? rowsIn(part) + air : 0),
+      2 * air,
+    )
+  const all = [...told.head, ...told.body]
+  const least = isShort ? LEAST_SCREEN : ROOMY_SCREEN
+  const isBeside = !isTerminal || leaves(all, isShort ? [] : choosing) >= least
+  // Too long to stand by the buttons: its heading does, and points to the rest,
+  // unless the screen needs even that row.
+  const hasHeading = isShort && all.length > 0 && leaves([], []) > least
+  const beside: Part[] = isBeside
+    ? all
+    : hasHeading
+      ? [
+          {
+            rows: 1,
+            drawn: (
+              <Box columnGap={2}>
+                <Box flexShrink={1}>
+                  {all[0]!.rows === 1 ? (
+                    all[0]!.drawn
+                  ) : (
+                    <Text wrap="end">{all[0]!.text}</Text>
+                  )}
+                </Box>
+                {toldRows > 1 && (
+                  <Box flexShrink={0}>
+                    <Text dimColor>{MORE_BELOW}</Text>
+                  </Box>
+                )}
+              </Box>
+            ),
+          },
+        ]
+      : []
+  // What went wrong is not to be looked for.
+  const isToldFirst =
+    !isBeside && (!isShort || (!hasHeading && content.isTrouble))
+  const chosenFrom =
+    !isShort || leaves(beside, choosing) >= least ? choosing : []
+  const isCut =
+    isShort &&
+    placement === 'inline' &&
+    onShown !== undefined &&
+    (await isCutIn($, onShown, {
+      columns,
+      rows: Math.max(1, leaves(beside, chosenFrom)),
+    }))
+  const wider: Part[] =
+    isCut && leaves(beside, chosenFrom) > least
+      ? [{ rows: 1, drawn: <Text dimColor>{WIDER}</Text> }]
+      : []
+  const asked =
+    !isShort || leaves(beside, chosenFrom, wider, asking) >= least ? asking : []
+  const left = Math.max(1, leaves(beside, chosenFrom, wider, asked))
+
+  // Words that leave room have what can be done with them right below.
+  const isLow =
+    isTerminal &&
+    !isShort &&
+    isBeside &&
+    picture === undefined &&
+    (onShown
+      ? onShown.words.reduce(
+          (sum, { text }) => sum + rowsOf(text, columns - 2),
+          0,
+        ) + 4
+      : (flows?.rows ?? 1)) < left
+
+  const main = flows ? (
+    flows.drawn
+  ) : onShown ? (
+    await screenView($, kit, onShown, {
+      home,
+      surface,
+      view,
+      room: { columns, rows: left },
+      isShort,
+      getBrowser: () => press($, seen.station, { do: 'browser', seen }),
+    })
+  ) : (
+    <Text dimColor>{NO_SCREENS}</Text>
+  )
+  const block = (parts: Part[]) =>
+    parts.length > 0 && (
+      <Box flexDirection="column" flexShrink={0}>
+        {parts.map(({ drawn }) => drawn)}
+      </Box>
+    )
+
+  return (
+    <Box flexDirection="column" rowGap={air}>
+      {block([...head, ...chosenFrom, ...picks, ...wider])}
+      <Box
+        flexDirection="column"
+        rowGap={air}
+        {...(!isLow && { overflowY: 'scroll' as const })}
+      >
+        {isToldFirst && block(all)}
+        {main}
+        {!isBeside &&
+          !isToldFirst &&
+          (!hasHeading || toldRows > 1) &&
+          block(all)}
+      </Box>
+      {block(asked)}
+      {block(beside)}
+      {block([ending])}
     </Box>
   )
 }

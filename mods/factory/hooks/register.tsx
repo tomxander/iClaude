@@ -11,6 +11,7 @@ import { readLine } from './line/keep'
 import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
 import { brokenPane, linePane } from './panes/line-pane'
+import { forgetFaults } from './panes/pictures'
 import { noteTurnOver, noteTurnStart } from './panes/press'
 import { studio } from './panes/studio'
 import { runStudio } from './panes/studio-command'
@@ -125,7 +126,7 @@ export function register(on: On) {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await noteTurnStart($).catch(() => undefined)
+      await noteTurnStart($, e.text).catch(() => undefined)
       await prepare($).catch(() => undefined)
     }
 
@@ -142,6 +143,8 @@ export function register(on: On) {
       await noteTurnOver($).catch(() => undefined)
     }
 
+    // Claude may have put a browser there.
+    forgetFaults()
     // Files changed by hand, or by an agent's command still running, move no
     // line, and may have an approval lapse or a picture grow old.
     $.ui.invalidate('ui.render')

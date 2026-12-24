@@ -10,7 +10,10 @@ type Svg = Extract<Paint, { k: 'svg' }>
 type Rect = { x: number; y: number; w: number; h: number }
 
 /** How much of a page one drawing shows, in px. */
-const SECTION = 2400
+const SECTION = 1200
+
+/** What is left below the last whole one is shown with it, up to so much. */
+const LEAST_SECTION = 240
 
 /** The most characters of a drawing; the surface refuses one past 131,072. */
 const MOST = 120_000
@@ -493,10 +496,10 @@ export function redraw(
 } {
   const w = Math.max(size(capture.w), 1)
   const h = Math.max(size(capture.h), 1)
-  const sections = Math.max(Math.ceil(h / SECTION), 1)
+  const sections = Math.max(Math.ceil((h - LEAST_SECTION) / SECTION), 1)
   const at = Math.min(Math.max(Math.trunc(num(section)), 0), sections - 1)
   const top = at * SECTION
-  const height = Math.min(h - top, SECTION)
+  const height = at === sections - 1 ? h - top : SECTION
   const paints = capture.paint.filter(paint =>
     isBetween(paint, top, top + height),
   )

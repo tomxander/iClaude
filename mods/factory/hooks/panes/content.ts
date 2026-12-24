@@ -1,4 +1,12 @@
-import type { Going, Line, Outcome, Pressed, Station, Strays } from '../../types'
+import type {
+  Going,
+  Line,
+  Outcome,
+  PressAction,
+  Pressed,
+  Station,
+  Strays,
+} from '../../types'
 import { HOW_TO_LOOK } from '../guide/text'
 import {
   GO_ON,
@@ -9,6 +17,7 @@ import {
   straysTold,
 } from '../line/act'
 import { LAPSED, LOOK_FIRST, TO_REOPEN, WHERE_TO_LOOK } from '../line/command'
+import { isWished } from '../line/going'
 import type { Kept, Lapse } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { markOf } from './press'
@@ -22,6 +31,12 @@ export type Shown = {
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
+  isElsewhere: boolean // the design is at work by another session's doing
+  undecided: string[] // the screens with variants not chosen between yet
+  // Of the studio: the screen whose variant is on show, of which there is no
+  // approval, and the one there is no picture of as it is now.
+  picked?: string
+  unseen?: string
   // Of the design files, where pictures of them are drawn: what an approval
   // there is of. `''`, which is no print, while a picture is an old one.
   print?: string
@@ -55,9 +70,11 @@ export type Press =
 /** All that the pane says of a line, however much room there is. */
 export type Content = {
   heading: string
+  state: string // the same in the fewest words, after the station's name
   isTrouble: boolean // the heading is marked as a warning
   body: Item[][] // in parts, the first being the one to read first
   buttons: { press: Press; label: string; isMain?: true }[] // in order
+  why?: string // why there is no Approve, where one is to be expected
   hint?: string // the command, for where no button can be pressed
 }
 
@@ -65,6 +82,8 @@ export type Content = {
 const TO_BUILD = `To have Claude build the app, type: ${GO_ON}`
 
 const NOT_STARTED = 'Claude did not start'
+
+const TELL_CLAUDE = 'To change something, tell Claude what.'
 
 /** Names and reasons shown before the rest are only counted. */
 const MOST_SHOWN = 12
@@ -101,7 +120,7 @@ function answerIn(shown: Shown): Omit<Outcome, 'short'> | undefined {
       return isApprovable(shown.kept.line.station) && !isHeldBack(shown)
         ? answer
         : undefined
-    default:
+    case 'soon':
       return isReady(shown) && !isHeldBack(shown) ? answer : undefined
   }
 }
@@ -124,12 +143,32 @@ const strayItems = (paths: string[]): Item[] => [
 
 /**
  * Where the line is and what the person can do now, the first thing first.
- * `isStudio` is for the pane where they look at the design as they read it.
+ * `studio` is for the pane where they look at the design as they read it: with
+ * a variant on show there is no approval, which would not be of it.
  */
-export function contentOf(
+export function contentOf(...of: Parameters<typeof contentFor>): Content {
+  const content = contentFor(...of)
+  const [{ picked }] = of
+  const buttons = content.buttons.filter(({ press }) => press !== 'approve')
+
+  if (picked === undefined || buttons.length === content.buttons.length) {
+    return content
+  }
+
+  const { hint: _, ...rest } = content
+
+  return {
+    ...rest,
+    state: 'choose a variant',
+    buttons,
+    why: `Choose a variant of ${picked}, or keep the original. Then you can approve.`,
+  }
+}
+
+function contentFor(
   shown: Shown,
   isShort: boolean,
-  isStudio = false,
+  studio?: { hasField: boolean },
 ): Content {
   const { kept, strays, unchecked, isRunning, going } = shown
   const { line, lapse } = kept
@@ -142,8 +181,16 @@ export function contentOf(
         ? [[{ text: answer.text, isWarning: true }]]
         : []
   const plain = { isTrouble: false, buttons: [] }
-  const missed = going?.is === 'missed' ? going.what : undefined
-  const studio =
+  // That no browser is got is told of, and holds up nothing.
+  const missed =
+    going?.is === 'missed' && going.what !== 'browser' ? going.what : undefined
+
+  if (going?.is === 'missed' && going.what === 'browser') {
+    said.push([{ text: `${NOT_STARTED}. Type: ${going.typed}`, isWarning: true }])
+  }
+
+  const isStudio = studio !== undefined
+  const open =
     !isStudio && station === 'design' && shown.screens > 0
       ? [{ press: 'studio' as const, label: 'Open studio' }]
       : []
@@ -155,6 +202,7 @@ export function contentOf(
   if (missed === 'station' && !isReady(shown) && !isHeldBack(shown)) {
     return {
       heading: NOT_STARTED,
+      state: NOT_STARTED,
       isTrouble: true,
       body: [],
       buttons: [{ press: 'again', label: 'Have Claude go on', isMain: true }],
@@ -167,6 +215,7 @@ export function contentOf(
 
     return {
       ...plain,
+      state: 'the design is approved',
       heading:
         station !== 'build'
           ? `The line is at ${TITLES[station]}`
@@ -194,6 +243,7 @@ export function contentOf(
       heading: isUndoing
         ? 'Claude is undoing its changes'
         : 'App files changed too early',
+      state: isUndoing ? 'Claude is undoing its changes' : 'held back, see below',
       isTrouble: !isUndoing,
       body: [
         ...(missed === undefined || missed === 'fix' ? [] : [missedItem]),
@@ -215,6 +265,16 @@ export function contentOf(
     }
   }
 
+  if (isWished(going, isRunning)) {
+    return {
+      ...plain,
+      heading: going.wish.doing,
+      state: going.wish.doing,
+      body: [[{ text: 'It tells you when to look again.' }], ...said],
+      buttons: open,
+    }
+  }
+
   const tooMany: Item[][] = strays.isWatchOff
     ? [[{ text: straysTold(strays), isWarning: true }]]
     : []
@@ -231,12 +291,14 @@ export function contentOf(
       return {
         ...plain,
         heading: `Claude is fixing the ${station}`,
+        state: `Claude is fixing the ${station}`,
         body: [[{ text: 'It tells you when to look again.' }]],
-        buttons: studio,
+        buttons: open,
       }
     case 'unfit':
       return {
         heading: cantYet(`The ${station}`),
+        state: 'not approved, see below',
         isTrouble: true,
         body: [
           ...(missed === 'fix' ? [missedItem] : []),
@@ -251,16 +313,17 @@ export function contentOf(
         buttons: [
           { press: 'fix', label: 'Have Claude fix this', isMain: true },
           ...(isReady(shown) ? [approve] : []),
-          ...studio,
+          ...open,
         ],
       }
     case 'soon':
     case 'refused':
       return {
         heading: `The ${station} is not approved yet`,
+        state: 'not approved, see below',
         isTrouble: true,
         body: [[{ text: answer!.text }], ...notes],
-        buttons: [approve, ...studio],
+        buttons: [approve, ...open],
       }
   }
 
@@ -268,6 +331,7 @@ export function contentOf(
     const isAsked = answer?.is === 'asked' && missed === undefined
     // Claude stopped with the design unfinished, or never began.
     const isLeft = !isRunning && !isAsked && going?.is !== 'asked'
+    const isAnothers = isLeft && shown.isElsewhere
 
     return {
       ...plain,
@@ -275,9 +339,20 @@ export function contentOf(
         ? answer.text
         : missedItem.length > 0
           ? NOT_STARTED
-          : isRunning && isStudio
-            ? `Claude is at work on the ${station}`
-            : notFinished(station),
+          : isAnothers
+            ? `Another session may be at work on the ${station}`
+            : isRunning && isStudio
+              ? `Claude is at work on the ${station}`
+              : notFinished(station),
+      state: isAsked
+        ? answer.text
+        : missedItem.length > 0
+          ? NOT_STARTED
+          : isAnothers
+            ? 'at work in another session'
+            : isRunning
+              ? 'Claude is at work'
+              : 'not finished yet',
       isTrouble: missedItem.length > 0,
       body: isAsked
         ? [[{ text: 'It tells you when to look again.' }], ...tooMany]
@@ -292,13 +367,30 @@ export function contentOf(
             : [...said, goOn, ...tooMany],
       buttons:
         isStudio && isLeft
-          ? [{ press: 'check', label: 'Have Claude finish it' }]
-          : studio,
-      ...(isStudio && { hint: 'To change something, tell Claude what.' }),
+          ? [
+              {
+                press: 'check',
+                label: isAnothers
+                  ? 'Have Claude finish it here'
+                  : 'Have Claude finish it',
+              },
+            ]
+          : open,
+      ...(studio && !studio.hasField && { hint: TELL_CLAUDE }),
     }
   }
 
-  const why: Item[] = lapse ? [{ text: LAPSED[lapse] }] : []
+  // In few rows of the studio the screen needs what a longer line would take.
+  const why: Item[] = lapse
+    ? [
+        {
+          text:
+            studio && isShort && lapse === 'changed'
+              ? 'It changed after you approved it.'
+              : LAPSED[lapse],
+        },
+      ]
+    : []
   const look: Item[] = isStudio
     ? []
     : isShort
@@ -310,18 +402,49 @@ export function contentOf(
             : []),
         ]
 
+  const { picked, unseen, undecided } = shown
+
+  if (going?.is === 'missed' && going.wish) {
+    said.push([
+      {
+        text: `${NOT_STARTED} on ${going.wish.what}. Ask again, or approve the design as it is.`,
+        isWarning: true,
+      },
+    ])
+  }
+  if (picked === undefined && undecided.length > 0) {
+    notes.push([
+      {
+        text:
+          studio && isShort
+            ? 'Approving takes the original screens.'
+            : originalsOnly(undecided),
+      },
+    ])
+  }
+  if (picked === undefined && unseen !== undefined) {
+    notes.push([{ text: `There is no picture of ${unseen} as it is now.` }])
+  }
+
   return {
     ...plain,
     heading: lapse
       ? `The ${station} needs your approval again`
       : `The ${station} is ready for you`,
+    state: lapse ? 'needs your approval again' : 'ready for you',
     body: isShort
       ? [look, ...notes, why, ...said]
       : [...said, ...notes, [...why, ...look]],
-    buttons: [{ ...approve, isMain: true }, ...studio],
-    hint: 'Or type /factory approve. To change something, tell Claude what.',
+    buttons: [{ ...approve, isMain: true }, ...open],
+    hint: studio?.hasField
+      ? 'Or type /factory approve.'
+      : `Or type /factory approve. ${TELL_CLAUDE}`,
   }
 }
+
+/** What an approval is of while variants wait to be chosen between. */
+const originalsOnly = (screens: string[]) =>
+  `${screens.length > 2 ? `${screens.length} screens` : screens.join(' and ')} ${screens.length === 1 ? 'has' : 'have'} variants you did not choose. Approving takes the original screens.`
 
 /** What to type for what the first button does; none where Claude is to fix. */
 export function commandFor({ buttons: [first] }: Content): string | undefined {
@@ -338,24 +461,28 @@ export function commandFor({ buttons: [first] }: Content): string | undefined {
 
 /** What the pane says while a press is carried out, of what was pressed. */
 export function workingOn({ working }: Pressed): string {
-  switch (working?.action) {
-    case 'accept':
-      return 'Keeping these files…'
-    case 'fix':
-    case 'undo':
-    case 'again':
-    case 'change':
-    case 'variants':
-    case 'check':
-      return 'Asking Claude…'
-    case 'use':
-      return 'Changing the screen and checking the design…'
-    default:
-      // Its screens are looked at in a browser.
-      return working?.station === 'design'
-        ? 'Checking the design. This can take a while…'
-        : 'Checking the brief…'
-  }
+  return working ? AT_IT[working.action](working.station) : ''
+}
+
+const ASKING = () => 'Asking Claude…'
+
+/** Each is named, for a new one not to pass as another. */
+const AT_IT: Record<PressAction, (station: Station) => string> = {
+  // Its screens are looked at in a browser.
+  approve: station =>
+    station === 'design'
+      ? 'Checking the design. This can take a while…'
+      : 'Checking the brief…',
+  accept: () => 'Keeping these files…',
+  fix: ASKING,
+  undo: ASKING,
+  again: ASKING,
+  change: ASKING,
+  variants: ASKING,
+  check: ASKING,
+  missing: ASKING,
+  browser: ASKING,
+  use: () => 'Putting your choice in place and checking the design…',
 }
 
 function stateOf(

@@ -2,7 +2,7 @@ import { mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptOrigin } from 'claude-code'
 
-import type { Critique, Line } from '../../types'
+import type { Critique, Line, Pressed } from '../../types'
 import { BRIEF, GOOD } from './design'
 import { fingerprint } from '../../hooks/line/keep'
 import { engineOver } from './files'
@@ -27,6 +27,8 @@ export async function atTable(
     refusesNotes?: boolean
     /** Whether the factory's prompts are dropped, by a hook or by Escape. */
     drops?: boolean | (() => boolean | Promise<boolean>)
+    /** Whether a write of this state is refused, as while something is drawn. */
+    refusesState?: (key: string) => boolean
   } = {},
 ) {
   const good = line
@@ -44,6 +46,10 @@ export async function atTable(
   const shown = new Map<string, unknown>()
 
   on('state.set', (_$, e, next) => {
+    if (world.refusesState?.(e.key)) {
+      return { deny: 'it was made while ui.render is being dispatched' }
+    }
+
     shown.set(e.key, e.value)
     return next(e)
   })
@@ -82,6 +88,8 @@ export async function atTable(
     clock,
     /** The critique the panes would show; undefined where none was set. */
     critique: () => shown.get('critique') as Critique | null | undefined,
+    /** What the last press came to, as the panes would show it. */
+    pressed: () => shown.get('pressed') as Pressed | undefined,
     /** The line the panes would show; undefined where none was set. */
     shownLine: () => shown.get('line') as Line | null | undefined,
     /** What the factory told Claude where the person does not see it typed. */

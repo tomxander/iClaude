@@ -48,7 +48,16 @@ async function finish(line, error) {
       ? [process.stdout, line]
       : [process.stderr, String(error?.message ?? error).replace(/\s+/g, ' ')]
   await new Promise(done => stream.write(`${text}\n`, done))
-  process.exit(error === undefined ? 0 : error?.isMachine ? 2 : 1)
+  // 3 says that the line is an error's own, and not in words for the person.
+  process.exit(
+    error === undefined
+      ? 0
+      : error?.isMachine
+        ? 2
+        : error instanceof Failure
+          ? 1
+          : 3,
+  )
 }
 
 const failed = error => void finish(undefined, error)

@@ -136,7 +136,7 @@ export function stationPrompt(
 /** After a change to a design that was ready. */
 export const JUDGE_AGAIN = `Before "ready", run factory:design-critic once on the changed design and pass its JSON with action "critique", with no further round of fixes.`
 
-const FROM_STUDIO = `The person asked for this in the design studio. The design is back at work for it already, so don't call "revise".`
+const FROM_STUDIO = `The person asked for this in the design studio. The design is back at work for it, even where it reads as ready here, so don't call "revise".`
 
 /** How a change asked for in the studio is made; their words go beside it. */
 export const HOW_TO_CHANGE = `${FROM_STUDIO} Give their words to the agent factory:designer as they are, with the screen, state and width. ${JUDGE_AGAIN}`
@@ -145,10 +145,16 @@ export const HOW_TO_CHANGE = `${FROM_STUDIO} Give their words to the agent facto
 const PICKED = `If they tell you in the chat which one they want, call ${TOOL} with "revise", put it in place of the screen in design/screens/, delete the three, and call it with "ready".`
 
 /** How variants of a screen are made. */
-export const HOW_TO_VARY = `${FROM_STUDIO} One factory:designer makes all three and changes nothing else. No critic: the person judges them. Then call ${TOOL} with "ready", and tell them in a line each how the three differ, and to look through them with /studio and press "Use this one". ${PICKED}`
+export const HOW_TO_VARY = `${FROM_STUDIO} One factory:designer makes all three and changes nothing else. No critic: the person judges them. Then call ${TOOL} with "ready", and tell them in a line each how the three differ, and to look through them with /studio and choose there. ${PICKED}`
 
 /** How a design that was left at work is handed over. */
 export const HOW_TO_CHECK = `The person pressed a button for this. Finish what is unfinished under design/, then call ${TOOL} with "ready" and mend what it lists.`
+
+/** About what Chromium weighs, zipped. */
+export const BROWSER_SIZE = '170 MB'
+
+/** How a browser is got for the pictures, to where the studio looks. */
+export const HOW_TO_GET_BROWSER = `The person pressed a button for this. It is a tool for the studio and no install of the app's, so it may be had before the design is approved. Tell them its size and where it goes, and wait for their yes. Then run "npx --yes playwright install --no-shell chromium" outside the project, which puts it in Playwright's own folder, where the studio looks for it. On Linux say so if it lacks system libraries, and add them only if they agree. Then tell them that /studio draws the pictures now.`
 
 const VARIANTS = `Three variants of a screen, where the person asks for them, are made by factory:designer in design/variants/<screen>-a.html, -b.html and -c.html, with the screen left as it is; the person picks one in /studio. ${PICKED}`
 

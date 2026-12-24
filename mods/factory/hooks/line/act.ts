@@ -15,14 +15,27 @@ import {
   stationPrompt,
   undoLine,
 } from '../guide/text'
+import { beginWish } from './begin'
 import {
+  addMissing,
   changeScreen,
   checkDesign,
+  getBrowser,
   makeVariants,
   useVariant,
+  variantsIn,
 } from './design-acts'
 import type { DesignAct } from './design-acts'
-import { forgetGoing, noteAsked, noteMissed, noteTaken } from './going'
+import {
+  forgetGoing,
+  isWaiting,
+  noteAsked,
+  noteMissed,
+  noteTaken,
+  notMadeYet,
+  openWish,
+} from './going'
+import type { Asked } from './going'
 import {
   dropApprovals,
   endLine,
@@ -180,7 +193,7 @@ type Prompt = {
   alone: string // sent in place of `text` where the note is not taken
   consent: string // the person's act
   station: Station
-  asked: Pick<Going, 'what' | 'typed'>
+  asked: Asked
 }
 
 const BY_BUTTON = "The person's press of a button in the factory's panes"
@@ -222,7 +235,9 @@ async function send(
 
   void isGoing
     .then(async isStarted => {
-      if (isStarted) return noteTaken($, id)
+      if (isStarted) {
+        return (await noteTaken($, id)) ? beginWish($) : undefined
+      }
 
       const content = [{ type: 'text' as const, text: notStarted(asked.typed) }]
 
@@ -318,6 +333,9 @@ async function start(
     if (await writeLine($, place.home, line, kept.version)) {
       await resetBaseline($, place).catch(() => undefined)
       await forgetCritique($).catch(() => undefined)
+      await $.state
+        .set({ plugin: 'factory', key: 'words' }, null)
+        .catch(() => undefined)
       const { missed } = await setGoing($, line, place.home, { typed: 'start' })
 
       return `The factory line "${line.name}" has started, at Brief. ${missed ?? 'Claude may ask you a few questions, then writes .factory/brief.md for you to approve.'} App code waits until you have approved the brief and then the design. Type /factory to see where it is.`
@@ -337,6 +355,9 @@ export const movedOn = ({ station, status }: Line) =>
 
 const CHANGED_SINCE =
   'The design changed since it was drawn here. Look at it as it is now, then approve it.'
+
+const OF_ORIGINALS =
+  'This is of the original screens: the variants you did not choose are no part of it.'
 
 const refused = (text: string): Outcome => ({ is: 'refused', text })
 
@@ -387,6 +408,10 @@ async function approve(
   if (seen === undefined && (await isJustReady($, true))) {
     return refused(TOO_SOON)
   }
+
+  const wish = station === 'design' ? await openWish($) : undefined
+
+  if (wish) return refused(notMadeYet(wish))
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
@@ -449,7 +474,10 @@ async function approve(
     await noteUnchecked($, moved.line.systemVersion, design?.unchecked)
   }
 
+  const isUndecided =
+    station === 'design' && (await variantsIn($, home)).length > 0
   const notes = [
+    isUndecided ? OF_ORIGINALS : '',
     strays.isWatchOff ? straysTold(strays) : '',
     (isDone ? design?.unchecked : unchecked) ?? '',
   ]
@@ -475,7 +503,7 @@ async function approve(
     return {
       is: 'done',
       text: `Design is approved. The line is at Build${missed ? `. ${missed}` : ', and Claude starts building now.'} The design files are frozen; /factory back design reopens them.${notes}`,
-      short: 'Design approved. Claude starts building.',
+      short: `Design approved${isUndecided ? ', with the original screens' : ''}. Claude starts building.`,
     }
   }
 
@@ -647,7 +675,7 @@ async function again(
 
 /** Whether what Claude was last asked is neither taken nor refused yet. */
 export const isOnItsWay = (going: Going | null | undefined): boolean =>
-  going?.is === 'asked' && !going.isTaken
+  going?.is === 'asked' && !going.isTaken && going.what !== 'browser'
 
 export const STILL_ASKING =
   'What you asked last has not reached Claude yet. Wait a moment, then try again.'
@@ -670,7 +698,7 @@ export async function sendFor(
 ): Promise<Outcome> {
   const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
 
-  if (isOnItsWay(going)) return refused(STILL_ASKING)
+  if (isOnItsWay(going) || isWaiting(going)) return refused(STILL_ASKING)
 
   const { text } = outcome
   const where = [standingText(kept, home) ?? '', ...(how ? [how] : [])].join(
@@ -759,6 +787,25 @@ export async function act(
   }
 }
 
+/** Whether it is of the studio's own: nothing it comes to is on an approval. */
+export function isDesignAct(action: Pressable): action is DesignAct {
+  switch (action.do) {
+    case 'approve':
+    case 'accept':
+    case 'fix':
+    case 'undo':
+    case 'again':
+      return false
+    case 'change':
+    case 'variants':
+    case 'use':
+    case 'check':
+    case 'missing':
+    case 'browser':
+      return true
+  }
+}
+
 /** The same for a button, of what was drawn with it. */
 export async function actOnPress(
   $: EngineInterface,
@@ -792,8 +839,12 @@ export async function actOnPress(
         return await useVariant($, place, action)
       case 'check':
         return await checkDesign($, place, action.seen)
+      case 'missing':
+        return await addMissing($, place, action)
+      case 'browser':
+        return await getBrowser($, place, action.seen)
     }
   } catch {
-    return refused(FAILED)
+    return { is: isDesignAct(action) ? 'failed' : 'refused', text: FAILED }
   }
 }

@@ -2,6 +2,8 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Place } from '../../types'
 import { screenNames } from '../docs/files'
+import { isElsewhere } from '../line/change-design'
+import { variantsIn } from '../line/design-acts'
 import { isClaudeAtWork } from '../line/going'
 import type { Kept } from '../line/keep'
 import type { Shown } from './content'
@@ -30,6 +32,8 @@ export async function shownOf(
     key: 'going',
   })
 
+  const { station, status } = kept.line
+
   return {
     kept,
     screens: (await screenNames($, home).catch(() => [])).length,
@@ -41,6 +45,11 @@ export async function shownOf(
         : undefined,
     pressed,
     isRunning: await isClaudeAtWork($),
+    isElsewhere: station === 'design' && (await isElsewhere($, kept.line)),
+    undecided:
+      station === 'design' && status.design === 'ready'
+        ? await variantsIn($, home)
+        : [],
     going: going?.station === kept.line.station ? going : undefined,
   }
 }

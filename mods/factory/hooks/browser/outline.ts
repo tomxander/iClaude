@@ -2,10 +2,10 @@ import type { StateName } from '../../types'
 import { unescaped } from './clean'
 
 /** A tag with its attributes, or the text up to the next one. */
-const PIECES =
-  /<(\/?)([a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|[^<]+|</gi
+const PIECES = /<(\/?)([a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|[^<]+|</gi
 
-const HIDDEN = /<!--[\s\S]*?(?:-->|$)|<(script|style|svg|title)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
+const HIDDEN =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style|svg|title)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
 
 /** Fields and buttons that hold no text of their own. */
 const LONE_BUTTON = /^(submit|button|reset)$/
@@ -22,7 +22,12 @@ function attributesOf(written: string): Map<string, string> {
   return found
 }
 
-type Piece = { close: boolean; name: string; attributes: Map<string, string>; text: string }
+type Piece = {
+  close: boolean
+  name: string
+  attributes: Map<string, string>
+  text: string
+}
 
 const piecesOf = (html: string): Piece[] =>
   [...html.replace(HIDDEN, '').matchAll(PIECES)].map(
@@ -56,6 +61,8 @@ function sectionOf(pieces: Piece[], state: StateName): Piece[] {
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+const HEADING = /^h[1-6]$/
+
 /** Tags that stand within a word as well as around one. */
 const WITHIN_WORDS = /^(a|abbr|b|code|em|i|mark|s|sub|sup|u)$/
 
@@ -69,28 +76,31 @@ const wordsOf = (pieces: Piece[]) =>
       .join(''),
   ).replace(/ ([.,;:!?)])/g, '$1')
 
-/** The text from `at` to the tag that closes `name`, or to the end. */
-function textFrom(pieces: Piece[], at: number, name: string): string {
+/** Where the tag at `at` is closed, or the next heading begins, or the end. */
+function endOf(pieces: Piece[], at: number, name: string): number {
   const end = pieces.findIndex(
     (piece, i) =>
       i > at &&
       piece.name !== '' &&
-      (piece.close ? piece.name === name : /^h[1-6]$/.test(piece.name)),
+      (piece.close ? piece.name === name : HEADING.test(piece.name)),
   )
 
-  return wordsOf(pieces.slice(at + 1, end < 0 ? undefined : end))
+  return end < 0 ? pieces.length : end
 }
+
+/** The text from `at` to there. */
+const textFrom = (pieces: Piece[], at: number, name: string): string =>
+  wordsOf(pieces.slice(at + 1, endOf(pieces, at, name)))
 
 /** What a `<select>` shows: the option selected, else the first. */
 function chosen(pieces: Piece[], at: number): string {
-  const options = pieces
-    .map((piece, i) => ({ ...piece, i }))
-    .slice(at + 1)
+  const options = pieces.map((piece, i) => ({ ...piece, i })).slice(at + 1)
   const end = options.findIndex(({ close, name }) => close && name === 'select')
   const own = options
     .slice(0, end < 0 ? undefined : end)
     .filter(({ close, name }) => !close && name === 'option')
-  const shown = own.find(({ attributes }) => attributes.has('selected')) ?? own[0]
+  const shown =
+    own.find(({ attributes }) => attributes.has('selected')) ?? own[0]
 
   return shown ? textFrom(pieces, shown.i, 'option') : ''
 }
@@ -133,19 +143,106 @@ function labelsOf(pieces: Piece[]) {
   return { byId, around }
 }
 
+/** One line of a screen told in words. */
+export type Told = {
+  is: 'heading' | 'words' | 'control' // a button or a field
+  text: string
+}
+
+/** What a list or a table has one of for each thing in it. */
+const ROW = /^(li|tr)$/
+
+/** Side by side in a row, each of these is a thing of its own. */
+const PART = /^(span|strong|small)$/
+
+/** The most of one text: what it goes on with is in the file. */
+const LONGEST = 200
+
+const cut = (text: string) =>
+  text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text
+
 /**
- * A screen in words, where it cannot be shown as a picture: its headings,
- * buttons and fields in the order they stand.
+ * A screen in words, where it cannot be shown as a picture: its headings, its
+ * texts, a row of a list as one line, and its buttons and fields, in the order
+ * they stand.
  */
-export function outline(html: string, state: StateName): string[] {
+export function outline(html: string, state: StateName): Told[] {
   const pieces = sectionOf(piecesOf(html), state)
   const labels = labelsOf(pieces)
-  const lines: string[] = []
+  const lines: Told[] = []
+  // The row that is being read: its parts, and what follows it as lines.
+  let parts: string[] = []
+  let words: Piece[] = []
+  let controls: Told[] = []
+  let depth = 0
+  // Up to there the text is told already.
+  let muted = 0
+  let isInLabel = false
 
-  pieces.forEach(({ close, name, attributes }, at) => {
-    if (close || name === '') return
+  const endPart = () => {
+    const text = wordsOf(words)
 
-    const heading = /^h([1-6])$/.exec(name)?.[1]
+    words = []
+    if (text !== '') parts.push(text)
+  }
+  const endRow = () => {
+    endPart()
+    if (parts.length > 0) {
+      lines.push({ is: 'words', text: cut(parts.join(' · ')) })
+    }
+    lines.push(...controls)
+    parts = []
+    controls = []
+  }
+  const control = (text: string) => {
+    if (depth > 0) endPart()
+    else endRow()
+
+    const told = { is: 'control' as const, text: cut(text) }
+
+    if (depth > 0) controls.push(told)
+    else lines.push(told)
+  }
+
+  pieces.forEach((piece, at) => {
+    const { close, name, attributes } = piece
+
+    if (name === '' || WITHIN_WORDS.test(name)) {
+      if (at >= muted && !isInLabel) words.push(piece)
+
+      return
+    }
+    if (name === 'label') {
+      isInLabel = !close
+      if (!isInLabel) endPart()
+
+      return
+    }
+    if (PART.test(name)) {
+      const before = words.findLast(
+        ({ text, name }) => name !== '' || text.trim(),
+      )
+
+      // Small print in a row stands below what it goes with.
+      const isApart = depth > 0 && name === 'small'
+
+      if (!close && (isApart || (before?.close && PART.test(before.name)))) {
+        endPart()
+      }
+      if (at >= muted && !isInLabel) words.push(piece)
+
+      return
+    }
+    if (ROW.test(name)) {
+      if (depth === 0) endRow()
+      else endPart()
+      depth = Math.max(0, depth + (close ? -1 : 1))
+      if (depth === 0) endRow()
+
+      return
+    }
+
+    const isHeading = HEADING.test(name)
     const type = attributes.get('type')?.toLowerCase() ?? 'text'
     const label = tidy(
       attributes.get('aria-label') ??
@@ -154,25 +251,48 @@ export function outline(html: string, state: StateName): string[] {
         '',
     )
     const field = (value: string) =>
-      lines.push(label ? `${label}: ${value}`.trim() : value || 'A field')
+      control(label ? `${label}: ${value}`.trim() : value || 'A field')
 
-    if (heading) {
-      lines.push(`${'#'.repeat(Number(heading))} ${textFrom(pieces, at, name)}`)
+    if (close) {
+      if (depth > 0) endPart()
+      else endRow()
+    } else if (isHeading) {
+      if (depth > 0) endPart()
+      else endRow()
+
+      const text = textFrom(pieces, at, name)
+
+      if (depth > 0) parts.push(text)
+      else if (text !== '') lines.push({ is: 'heading', text: cut(text) })
+      muted = endOf(pieces, at, name)
     } else if (name === 'button') {
       const named = attributes.get('aria-label')
-      lines.push(`[${named || textFrom(pieces, at, name) || label || 'Button'}]`)
-    } else if (name === 'select') field(chosen(pieces, at))
-    else if (name === 'textarea') {
+
+      control(
+        `Button: ${named || textFrom(pieces, at, name) || label || 'no name'}`,
+      )
+      muted = endOf(pieces, at, name)
+    } else if (name === 'select') {
+      field(chosen(pieces, at))
+      muted = endOf(pieces, at, name)
+    } else if (name === 'textarea') {
       field(textFrom(pieces, at, name) || (attributes.get('placeholder') ?? ''))
-    } else if (name === 'input' && type !== 'hidden') {
+      muted = endOf(pieces, at, name)
+    } else if (name === 'input') {
       const value = attributes.get('value') || attributes.get('placeholder')
 
-      if (LONE_BUTTON.test(type)) lines.push(`[${label || (value ?? 'Submit')}]`)
-      else if (/^(checkbox|radio)$/.test(type)) {
+      if (type === 'hidden') return
+      if (LONE_BUTTON.test(type)) {
+        control(`Button: ${label || (value ?? 'Submit')}`)
+      } else if (/^(checkbox|radio)$/.test(type)) {
         field(attributes.has('checked') ? 'yes' : 'no')
       } else field(value ?? '')
-    }
+    } else if (name === 'br') words.push(piece)
+    else if (depth > 0) endPart()
+    else endRow()
   })
+  depth = 0
+  endRow()
 
   return lines
 }

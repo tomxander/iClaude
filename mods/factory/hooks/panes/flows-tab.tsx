@@ -17,6 +17,15 @@ const NONE = 'No flows yet. Claude writes them first, one for each job of the br
 const labelOf = ({ screen, state }: Step) =>
   state === 'default' ? screen : `${screen} · ${state}`
 
+/** What a step needs that is not there; as a sentence, and as Claude is told. */
+const lackOf = ({ screen, state }: Step, states: StateName[] | undefined) =>
+  states && states.length > 0
+    ? {
+        told: `${screen} has no ${state} state yet`,
+        named: `${screen} (${state})`,
+      }
+    : { told: `there is no ${screen} screen yet`, named: screen }
+
 /** The states each of these screens has; none for one that is not there. */
 async function statesBy(
   $: EngineInterface,
@@ -43,13 +52,19 @@ export async function flowsTab(
   { Box, Text, Button }: Kit,
   home: string,
   { isShort, columns }: { isShort: boolean; columns: number },
-): Promise<{ drawn: RenderElement; rows: number }> {
+): Promise<{
+  drawn: RenderElement
+  rows: number
+  missing: string[] // the screens and states the steps need and have not
+}> {
   const text = await $.fs
     .read(`${home}/.factory/design/flows.md`)
     .catch(() => '')
   const { flows } = parseFlows(text)
 
-  if (flows.length === 0) return { drawn: <Text dimColor>{NONE}</Text>, rows: 2 }
+  if (flows.length === 0) {
+    return { drawn: <Text dimColor>{NONE}</Text>, rows: 2, missing: [] }
+  }
 
   const states = await statesBy(
     $,
@@ -57,13 +72,22 @@ export async function flowsTab(
     flows.flatMap(({ steps }) => steps.map(({ screen }) => screen)),
   )
 
+  const has = ({ screen, state }: Step) =>
+    states.get(screen)?.includes(state) === true
+  const nameOf = (step: Step) =>
+    has(step) ? labelOf(step) : lackOf(step, states.get(step.screen)).told
+  const missing = flows
+    .flatMap(({ steps }) => steps)
+    .filter(step => !has(step))
+    .map(step => lackOf(step, states.get(step.screen)).named)
+
   const rows = flows.reduce(
     (sum, { steps }) =>
       sum +
       2 +
       steps.reduce(
         (each, step) =>
-          each + rowsOf(`${step.text}  ${labelOf(step)}  missing`, columns - 4),
+          each + rowsOf(`${step.text}  ${nameOf(step)}`, columns - 4),
         0,
       ),
     0,
@@ -79,7 +103,7 @@ export async function flowsTab(
                 <Text dimColor>{`${at + 1}.`}</Text>
               </Box>
               <Box columnGap={2} flexWrap="wrap" flexShrink={1}>
-                {states.get(step.screen)?.includes(step.state) ? (
+                {has(step) ? (
                   <Button
                     key={`step-${of}-${at}`}
                     plain
@@ -93,7 +117,7 @@ export async function flowsTab(
                     }
                   />
                 ) : (
-                  <Text color="error">{`${labelOf(step)}  missing`}</Text>
+                  <Text color="error">{nameOf(step)}</Text>
                 )}
                 {step.text !== '' && <Text dimColor>{plain(step.text)}</Text>}
               </Box>
@@ -104,5 +128,5 @@ export async function flowsTab(
     </Box>
   )
 
-  return { drawn, rows }
+  return { drawn, rows, missing: [...new Set(missing)] }
 }

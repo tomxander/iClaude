@@ -1,7 +1,7 @@
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { Approvals, Line, Station, Status } from '../../types'
-import { forgetGoing } from './going'
+import { forgetWithLine } from './going'
 import { APPROVABLE, STATIONS, isApprovable } from './moves'
 import type { Approvable } from './moves'
 import { endedKey, lineFile, lineKey, statOf } from './place'
@@ -323,32 +323,51 @@ export function designPaths(
   return filesUnder($, `${home}/.factory`, 'design')
 }
 
-/** What the person approves of a station, as `printOf` its files. */
+/** SHA-256 by path, for what reads one file for several prints at a time. */
+export type Sums = Map<string, Promise<string | null>>
+
+/**
+ * What the person approves of a station, as `printOf` its files. Variants are
+ * no part of the design until one is chosen.
+ */
 export async function fingerprint(
   $: EngineInterface,
   home: string,
   station: Approvable,
+  sums?: Sums,
 ): Promise<string> {
-  return printOf(
-    $,
-    home,
-    station === 'brief' ? ['brief.md'] : await designPaths($, home),
-  )
+  const paths =
+    station === 'brief'
+      ? ['brief.md']
+      : (await designPaths($, home)).filter(
+          path => !path.startsWith('design/variants/'),
+        )
+
+  return printOf($, home, paths, sums)
 }
 
-/** SHA-256 over each file's path from `.factory/` and the SHA-256 of its bytes. */
+/**
+ * SHA-256 over each file's path from `.factory/` and the SHA-256 of its bytes.
+ * With `sums`, which are for one drawing alone, each file is read once.
+ */
 export async function printOf(
   $: EngineInterface,
   home: string,
   paths: string[],
+  sums: Sums = new Map(),
 ): Promise<string> {
   const base = `${home}/.factory`
   const files: [string, string][] = []
 
   for (const path of [...paths].sort()) {
-    const bytes = await bytesAt($, `${base}/${path}`)
+    const at = `${base}/${path}`
+    const sum = sums.get(at) ?? contentPrint($, at)
 
-    if (bytes !== null) files.push([path, await sha256(bytes)])
+    sums.set(at, sum)
+
+    const print = await sum
+
+    if (print !== null) files.push([path, print])
   }
 
   return sha256(new TextEncoder().encode(JSON.stringify(files)))
@@ -516,11 +535,16 @@ export async function dropAnswer($: EngineInterface): Promise<void> {
 /**
  * Puts the line where the panes read it; null once there is none. What a press
  * came to and what Claude was asked were of the line before, though both may
- * look the same.
+ * look the same; a wish of the person's that waits is of the design still.
  */
 async function showLine($: EngineInterface, line: Line | null): Promise<void> {
   await dropAnswer($).catch(() => undefined)
-  await forgetGoing($).catch(() => undefined)
+  await forgetWithLine($, line).catch(() => undefined)
+  if (line === null) {
+    await $.state
+      .set({ plugin: 'factory', key: 'words' }, null)
+      .catch(() => undefined)
+  }
   await $.state.set({ plugin: 'factory', key: 'line' }, line)
 }
 
