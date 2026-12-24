@@ -143,7 +143,7 @@ export const NOT_AT_WORK = `The person asked for this in the design studio. The 
 
 /** Of a request that was dropped, once the person goes on with another. */
 export const notBegun = (sent: string): string =>
-  `In the design studio the person asked for this, and it never reached you: "${sent}" Nothing was done for it. Do nothing about it by yourself. If they ask for it now, have it made, and call ${TOOL} with "revise" first if the design is ready.`
+  `In the design studio the person asked for this, and it never reached you: "${sent}" Nothing was done for it, and if you were told that the design is at work for it, that no longer holds. Do nothing about it by yourself. If they ask for it now, have it made, and call ${TOOL} with "revise" first if the design is ready.`
 
 /** How a change asked for in the studio is made; their words go beside it. */
 export const HOW_TO_CHANGE = `${FROM_STUDIO} Give their words to the agent factory:designer as they are, with the screen, state and width. ${JUDGE_AGAIN}`

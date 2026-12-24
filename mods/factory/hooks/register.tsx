@@ -6,6 +6,7 @@ import { refusedCommand } from './guard/shell'
 import { prepare, watchCommand, watchTurn } from './guard/watch'
 import { TOOL_DESCRIPTION, standingText } from './guide/text'
 import { NOT_READ, runFactory } from './line/command'
+import { besidePrompt, noteHeard } from './line/begin'
 import { noteHand } from './line/change-design'
 import { TOOL_INPUT, handOff } from './line/hand-off'
 import { readLine } from './line/keep'
@@ -127,9 +128,23 @@ export function register(on: On) {
     const place = await placeOf($)
     const text = standingText(await readLine($, place), place.home)
 
-    return next(
-      text === undefined ? e : { ...e, context: [...(e.context ?? []), text] },
-    )
+    if (text === undefined) return next(e)
+
+    const beside = await besidePrompt($, e.text).catch(() => undefined)
+    const context = [...(e.context ?? []), text]
+
+    if (beside === undefined) return next({ ...e, context })
+
+    // First: the turn may have begun by the time this is answered.
+    await noteHeard($, true)
+
+    const entered = await next({ ...e, context: [...context, beside] })
+
+    if (entered.drop !== undefined) {
+      await noteHeard($, false).catch(() => undefined)
+    }
+
+    return entered
   }).catch((_$, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {

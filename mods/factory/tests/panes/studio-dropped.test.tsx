@@ -36,6 +36,9 @@ const DONT = 'don\'t call "revise"'
 const turn = ($: Engine, text: string, turnId = 't9') =>
   $.turn.start({ text, turnId })
 
+const submit = ($: Engine, text: string) =>
+  $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+
 /** A change asked for while a turn of something else runs. */
 async function asked($: Engine, on: On, line: Line, world: World = {}) {
   const { drops, ...prompt } = waits()
@@ -124,11 +127,52 @@ describe('a dropped request, and the words the factory gave for it', () => {
     expect(table.told().join('\n')).not.toContain(DONT)
   })
 
-  test('one dropped before it began leaves no word that the design is at work', async ($, on) => {
+  test('one dropped with no turn on: the last word is that it was not begun', async ($, on) => {
     const table = await atStudio(on, designReady(), { drops: true })
     await ask(await mounted($), 'bigger buttons')
     await settled(table)
-    expect(table.told().join('\n')).not.toContain(DONT)
+    await turn($, 'What is a token?')
+    await settled(table)
+    expect(table.told().at(-1)).toContain('never reached you')
+    expect(table.told().at(-1)).toContain('no longer holds')
+  })
+
+  test('Claude has it beside the prompt that is typed, and once', async ($, on) => {
+    const typed: (readonly string[] | undefined)[] = []
+    on('prompt.submit', { origin: { kind: 'composer' } }, (_$, e) => {
+      typed.push(e.context)
+
+      return { text: e.text, context: e.context }
+    })
+    const { table } = await dropped($, on, designReady())
+    const before = table.told().length
+    await submit($, TYPED)
+    await turn($, TYPED)
+    await settled(table)
+    expect(typed[0]?.join('\n')).toContain(CHANGE)
+    expect(typed[0]?.join('\n')).toContain(DONT)
+    expect(table.told()).toHaveLength(before)
+    expect(table.line()?.status.design).toBe('working')
+  })
+
+  test('so it has that another prompt is not the request', async ($, on) => {
+    const typed: (readonly string[] | undefined)[] = []
+    on('prompt.submit', { origin: { kind: 'composer' } }, (_$, e) => {
+      typed.push(e.context)
+
+      return { text: e.text, context: e.context }
+    })
+    const { table } = await dropped($, on, designReady())
+    const before = table.told().length
+    await submit($, 'What is a token?')
+    await turn($, 'What is a token?')
+    await settled(table)
+    expect(typed[0]?.join('\n')).toContain('never reached you')
+    expect(typed[0]?.join('\n')).not.toContain(DONT)
+    expect(table.told()).toHaveLength(before)
+    // It is over: the next prompt says no more of it.
+    await submit($, 'And a type scale?')
+    expect(typed[1]?.join('\n')).not.toContain('never reached you')
   })
 
   test('the notice outlives a handover by the turn that runs', async ($, on) => {
@@ -159,9 +203,8 @@ describe('a dropped request that is asked for again', () => {
     await turn($, table.prompts[0]!)
     await settled(table)
     expect(table.line()?.status.design).toBe('working')
-    expect(table.told()).toHaveLength(1)
-    expect(table.told()[0]).toContain(DONT)
-    expect(table.told()[0]).not.toContain('never reached')
+    expect(table.told().at(-1)).toContain(DONT)
+    expect(table.told().join('\n')).not.toContain('never reached')
   })
 })
 

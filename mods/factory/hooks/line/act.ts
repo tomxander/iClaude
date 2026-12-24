@@ -206,8 +206,8 @@ const BY_BUTTON = "The person's press of a button in the factory's panes"
  * refused, so it is sent again after. Where Claude does not start, they are
  * told, and the pane says so. `isRefused` is what became of the first try.
  *
- * While a turn runs the note waits for the prompt's own turn. That of a wish
- * always does: it says that the design is at work, which is so once it begins.
+ * While a turn runs the note waits for the prompt's own turn. That of a wish is
+ * kept all the same, for the person may ask for it once more in other words.
  */
 async function send(
   $: EngineInterface,
@@ -215,19 +215,26 @@ async function send(
 ): Promise<{ isGoing: Promise<boolean>; isRefused: Promise<boolean> }> {
   const id = await noteAsked($, station, asked)
   const { value: turn } = await $.state.get({ plugin: 'factory', key: 'turn' })
-  const isNoted = await (asked.wish || turn?.isRunning
-    ? hold($, {
-        id,
-        sent: text,
-        note: how,
-        ...(asked.wish && { isWish: true }),
-      }).then(() => true)
-    : $.session
-        .append({
-          message: { type: 'user', content: [{ type: 'text', text: note }] },
-        })
-        .then(({ deny }) => deny === undefined)
-  ).catch(() => false)
+  const isLater = turn?.isRunning === true
+
+  if (asked.wish || isLater) {
+    await hold($, {
+      id,
+      sent: text,
+      note: how,
+      ...(asked.wish && { isWish: true }),
+      ...(!isLater && { isTold: true }),
+    })
+  }
+
+  const isNoted =
+    isLater ||
+    (await $.session
+      .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
+      .then(
+        ({ deny }) => deny === undefined,
+        () => false,
+      ))
   const sent = isNoted ? text : alone
   const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
@@ -684,7 +691,9 @@ async function again(
   const { value } = await $.state.get({ plugin: 'factory', key: 'going' })
 
   // A second press comes when Claude has been asked already.
-  if (value?.is === 'missed' && value.what === 'station') await setGoing($, kept.line, home, 'pressed')
+  if (value?.is === 'missed' && value.what === 'station') {
+    await setGoing($, kept.line, home, 'pressed')
+  }
 
   return { is: 'done', text: 'Claude goes on from here.' }
 }

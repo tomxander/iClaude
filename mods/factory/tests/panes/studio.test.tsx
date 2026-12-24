@@ -532,10 +532,8 @@ describe('the studio: asking for a change', () => {
     expect(await read(ui)).toContain('Claude is changing split')
     expect(await has(ui, 'approve')).toBe(false)
     expect((await field(ui))?.props.value).toBeUndefined()
-    // What Claude is to do with it is not in the person's words, and comes with
-    // the turn they begin.
-    expect(table.told()).toEqual([])
-    await $.turn.start({ text: table.prompts[0]!, turnId: 't1' })
+    // What Claude is to do with it is not in the person's words. With no turn
+    // on it goes first, so that Claude has it as it begins.
     expect(table.told().join('\n')).toContain('factory:designer')
   })
 

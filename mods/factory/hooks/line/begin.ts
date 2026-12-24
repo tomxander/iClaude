@@ -23,47 +23,64 @@ const KEY = { plugin: 'factory', key: 'going' } as const
  */
 const BEGINS_WITHIN_MS = 60_000
 
-/** Tells Claude something that the turn which begins now carries. */
+/**
+ * Tells Claude something as a turn begins. The main conversation's first request
+ * does not wait for that, so it may come with the second: what must be there
+ * from the start goes beside the prompt, by `besidePrompt`, where one is typed.
+ */
 async function tell($: EngineInterface, text: string): Promise<void> {
   await $.session.append({
     message: { type: 'user', content: [{ type: 'text', text }] },
   })
 }
 
-/** Tells what was held, as it is true now, with `more` that it needs. */
-async function tellHeld(
+/** What was held, as it is true now, and what they had asked for by `sent`. */
+async function textOf(
   $: EngineInterface,
   { note, isWish }: Held,
-  more?: string,
-): Promise<void> {
+  sent?: string,
+): Promise<{ where: string; how: string } | undefined> {
   const place = await placeOf($)
   const kept = await readLine($, place)
   const where = standingText(kept, place.home)
 
   // The line ended meanwhile, and its rules with it.
-  if (where === undefined) return
+  if (where === undefined) return undefined
 
+  // Asked for once more, a ready design is taken back as the turn begins.
   const isTrue =
-    !isWish || (kept.kind === 'line' && kept.line.status.design === 'working')
+    !isWish ||
+    (kept.kind === 'line' &&
+      kept.line.station === 'design' &&
+      (sent !== undefined || kept.line.status.design === 'working'))
+  const how = [
+    isTrue ? note : NOT_AT_WORK,
+    sent === undefined ? '' : `What they asked for: ${sent}`,
+  ]
 
-  await tell(
-    $,
-    [where, isTrue ? note : NOT_AT_WORK, ...(more ? [more] : [])]
-      .filter(Boolean)
-      .join('\n\n'),
-  )
+  return { where, how: how.filter(Boolean).join('\n\n') }
+}
+
+async function tellHeld(
+  $: EngineInterface,
+  held: Held,
+  sent?: string,
+): Promise<void> {
+  const text = await textOf($, held, sent)
+
+  if (text) await tell($, [text.where, text.how].filter(Boolean).join('\n\n'))
 }
 
 /**
  * Notes that Claude begins with what it was asked last, and tells it how. A
  * wish may have waited for a turn that handed the design over: then the design
- * is at work again. With `isTyped` the person asked by the words they were
- * given for it, which do not say what it was.
+ * is at work again. With `isAgain` it had not begun, and the person asked once
+ * more, by words that may not say what it was.
  */
 async function begin(
   $: EngineInterface,
   going: Going,
-  isTyped: boolean,
+  isAgain: boolean,
 ): Promise<void> {
   const { wish } = going
 
@@ -73,17 +90,15 @@ async function begin(
     await moveLine($, await placeOf($), withoutLine, line =>
       line.station === 'design' ? reviseStation(line) : { refused: '' },
     ).catch(() => undefined)
-    if (isTyped) await forgetWords($, wish)
+    if (isAgain) await forgetWords($, wish)
   }
 
   const held = await letGo($, going.id)
 
-  if (held) {
-    await tellHeld(
-      $,
-      held,
-      isTyped && wish ? `What they asked for: ${wish.sent}` : undefined,
-    ).catch(() => undefined)
+  if (held && (isAgain ? !going.isHeard : !held.isTold)) {
+    await tellHeld($, held, isAgain ? wish?.sent : undefined).catch(
+      () => undefined,
+    )
   }
 
   await noteBegun($)
@@ -111,10 +126,52 @@ export async function beginTaken(
 
   const held = await letGo($, id)
 
-  if (held) await tellHeld($, held)
+  if (held && !held.isTold) await tellHeld($, held)
 }
 
 const plain = (text: string) => text.trim().toLowerCase()
+
+/** Whether `text` asks once more for what never began. */
+const isAskedAgain = (going: Going, text: string) =>
+  going.is === 'missed' &&
+  (plain(text).startsWith(plain(going.typed)) ||
+    (going.wish !== undefined && text.includes(going.wish.sent)))
+
+/**
+ * What Claude is to have beside a prompt while a request waits that never
+ * began: how it is made, where `text` asks for it, or that it was not begun.
+ */
+export async function besidePrompt(
+  $: EngineInterface,
+  text: string,
+): Promise<string | undefined> {
+  const { value: going } = await $.state.get(KEY)
+
+  if (going?.is !== 'missed') return undefined
+
+  const { wish } = going
+
+  if (!isAskedAgain(going, text)) return wish && notBegun(wish.sent)
+
+  const held = (await allHeld($)).find(({ id }) => id === going.id)
+
+  return held && (await textOf($, held, wish?.sent))?.how
+}
+
+/** Notes whether Claude has that, for the turn's begin not to tell it again. */
+export async function noteHeard(
+  $: EngineInterface,
+  isHeard: boolean,
+): Promise<void> {
+  const { value, version } = await $.state.get(KEY)
+
+  if (value?.is !== 'missed') return
+
+  const { isHeard: _, ...going } = value
+  await $.state.set(KEY, isHeard ? { ...going, isHeard } : going, {
+    ifVersion: version,
+  })
+}
 
 /**
  * Sees whose turn it is that begins with `text`. The words the person was given
@@ -130,19 +187,22 @@ export async function beginTurn(
   if (going) {
     const { wish } = going
     const isMissed = going.is === 'missed'
-    const isTyped = isMissed && plain(text).startsWith(plain(going.typed))
+    const isAgain = isAskedAgain(going, text)
     const isIts =
-      isTyped ||
+      isAgain ||
       (wish !== undefined &&
-        (text.includes(wish.sent) || (!isMissed && going.isTaken === true)))
+        !isMissed &&
+        (text.includes(wish.sent) || going.isTaken === true))
 
     if (isIts) {
-      await begin($, going, isTyped)
+      await begin($, going, isAgain)
     } else if (isMissed) {
       await letGo($, going.id)
       if (wish) {
         await forgetGoing($)
-        await tell($, notBegun(wish.sent)).catch(() => undefined)
+        if (!going.isHeard) {
+          await tell($, notBegun(wish.sent)).catch(() => undefined)
+        }
       } else {
         await noteBegun($)
       }
@@ -157,7 +217,7 @@ export async function beginTurn(
 
     const held = await letGo($, id)
 
-    if (held) await tellHeld($, held).catch(() => undefined)
+    if (held && !held.isTold) await tellHeld($, held).catch(() => undefined)
   }
 }
 

@@ -120,6 +120,7 @@ export type Going = {
   // Of a `wish`, a change of the design the person asked for in the studio: it
   // outlives a handover of the design, which can't be approved without it.
   wish?: Wish
+  isHeard?: true // once `missed`: Claude has it beside the prompt that is typed
   turn: number // the turns begun before it was asked
 }
 /** A change of the design, as the panes and the refusals name it. */
@@ -146,6 +147,7 @@ export type Held = {
   sent: string // the prompt, by which its turn is known
   note: string
   isWish?: true // it is true of a design at work alone
+  isTold?: true // no turn was on, so it went before the prompt
   turn: number // the turns begun before it was asked
 }
 /** One of the three mockups a screen is tried in. */
