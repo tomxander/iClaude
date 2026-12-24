@@ -1,4 +1,4 @@
-import type { EngineInterface, FsEntry, On } from 'claude-code'
+import type { EngineInterface, FsEntry, FsStat, On } from 'claude-code'
 
 type Answer<T> = { value: T } | { deny: string }
 
@@ -7,6 +7,14 @@ const missing = (path: string) => ({
 })
 
 export type Files = Record<string, string | Uint8Array>
+
+/** What a disk has besides its files' content. */
+export type Disk = {
+  /** Path of a symbolic link to where it leads. */
+  links?: Record<string, string>
+  /** When a file was last changed; 0 where not named. */
+  mtimes?: Record<string, number>
+}
 
 type Range = { as?: 'text' | 'bytes'; offset?: number; length?: number }
 
@@ -28,10 +36,20 @@ function base64Of(bytes: Uint8Array) {
  * `$.fs` over the named files (absolute path to text or bytes); a folder is
  * there while a file is under it. Writes and removals change `files` itself.
  */
-function memoryFs(files: Files) {
+function memoryFs(files: Files, { links = {}, mtimes = {} }: Disk = {}) {
+  const real = (path: string): string => {
+    const link = Object.keys(links).find(
+      name => path === name || path.startsWith(`${name}/`),
+    )
+
+    return link === undefined
+      ? path
+      : real(`${links[link]}${path.slice(link.length)}`)
+  }
   const under = (path: string) =>
     Object.keys(files).filter(name => name.startsWith(`${path}/`))
-  const isThere = (path: string) => path in files || under(path).length > 0
+  const isThere = (path: string) =>
+    path === '/' || path in files || under(path).length > 0
 
   return {
     read: (
@@ -69,38 +87,56 @@ function memoryFs(files: Files) {
       const names = new Set(
         under(path).map(name => name.slice(path.length + 1).split('/')[0]!),
       )
+      const linked = Object.keys(links).filter(
+        name => name.slice(0, name.lastIndexOf('/')) === path,
+      )
 
       return {
-        value: [...names].map(name => {
-          const text = files[`${path}/${name}`]
+        value: [
+          ...[...names].map((name): FsEntry => {
+            const text = files[`${path}/${name}`]
 
-          return {
-            name,
-            kind: text === undefined ? 'dir' : 'file',
-            size: text === undefined ? 0 : bytesOf(text).length,
-            mtimeMs: 0,
-            isLink: false,
-          }
-        }),
+            return {
+              name,
+              kind: text === undefined ? 'dir' : 'file',
+              size: text === undefined ? 0 : bytesOf(text).length,
+              mtimeMs: mtimes[`${path}/${name}`] ?? 0,
+              isLink: false,
+            }
+          }),
+          ...linked.map(
+            (name): FsEntry => ({
+              name: name.slice(path.length + 1),
+              kind: 'other',
+              size: 0,
+              mtimeMs: 0,
+              isLink: true,
+            }),
+          ),
+        ],
       }
     },
     exists: (path: string): Answer<boolean> => ({ value: isThere(path) }),
-    stat: (path: string): Answer<{
-      kind: 'file' | 'dir'
-      size: number
-      mtimeMs: number
-      isLink: boolean
-    }> =>
-      isThere(path)
-        ? {
-            value: {
-              kind: path in files ? 'file' : 'dir',
-              size: bytesOf(files[path] ?? '').length,
-              mtimeMs: 0,
-              isLink: false,
-            },
-          }
-        : missing(path),
+    stat: (path: string): Answer<FsStat> => {
+      const at = real(path)
+      const isLink = path in links
+
+      if (!isThere(at)) {
+        return isLink
+          ? { value: { kind: 'other', size: 0, mtimeMs: 0, isLink } }
+          : missing(path)
+      }
+
+      return {
+        value: {
+          kind: at in files ? 'file' : 'dir',
+          size: bytesOf(files[at] ?? '').length,
+          mtimeMs: mtimes[at] ?? 0,
+          isLink,
+          realPath: at,
+        },
+      }
+    },
     remove: (path: string): Answer<undefined> => {
       if (!(path in files)) return missing(path)
 
@@ -112,8 +148,8 @@ function memoryFs(files: Files) {
 }
 
 /** Answers the plugin's `$.fs` calls from memory. */
-export function filesIn(on: On, files: Files) {
-  const fs = memoryFs(files)
+export function filesIn(on: On, files: Files, disk?: Disk) {
+  const fs = memoryFs(files, disk)
 
   on('fs.read', (_$, e) => fs.read(e.path, e))
   on('fs.write', (_$, e) => fs.write(e.path, e.text))
@@ -139,8 +175,9 @@ const call =
 export function engineOver(
   files: Files,
   store: Map<string, unknown> = new Map(),
+  disk?: Disk,
 ): EngineInterface {
-  const fs = memoryFs(files)
+  const fs = memoryFs(files, disk)
 
   return {
     fs: {

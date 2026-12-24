@@ -10,7 +10,8 @@ const STATIONS: readonly Station[] = [
   'ship',
 ]
 
-const TITLES: Record<Station, string> = {
+/** Each station as the person reads it. */
+export const TITLES: Record<Station, string> = {
   brief: 'Brief',
   design: 'Design',
   build: 'Build',

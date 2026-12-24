@@ -284,12 +284,46 @@ export async function readLine(
   }
 }
 
+/** The text of `line.json`, or null where there is none. */
+export function lineText(
+  $: EngineInterface,
+  root: string,
+): Promise<string | null> {
+  return textAt($, lineFile(root))
+}
+
+/** What a move left in `line.json`: its text, or null where it ended the line. */
+type Written = { text: string | null }
+
+const written = new Map<string, Written>()
+
+/**
+ * The last move made here, a new object for each: how a watcher tells the
+ * factory's own change of `line.json` from a command's. Never the line itself,
+ * which `readLine` reads from the disk.
+ */
+export function writtenAt(root: string): Written | undefined {
+  return written.get(root)
+}
+
 export async function writeLine(
   $: EngineInterface,
   root: string,
   line: Line,
 ): Promise<void> {
-  await $.fs.write(lineFile(root), `${JSON.stringify(line, null, 2)}\n`)
+  const text = `${JSON.stringify(line, null, 2)}\n`
+
+  written.set(root, { text })
+  await $.fs.write(lineFile(root), text)
+}
+
+/** Writes `line.json` back as it was, which is no move. */
+export async function putBack(
+  $: EngineInterface,
+  root: string,
+  text: string,
+): Promise<void> {
+  await $.fs.write(lineFile(root), text)
 }
 
 export async function recordApproval(
@@ -326,5 +360,6 @@ export async function endLine(
 ): Promise<void> {
   // The approvals go first: a line left without them unlocks nothing.
   await $.store.delete(approvalsKey(root))
+  written.set(root, { text: null })
   await unlessMissing($, lineFile(root), $.fs.remove(lineFile(root)))
 }

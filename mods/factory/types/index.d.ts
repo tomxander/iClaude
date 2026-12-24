@@ -9,6 +9,12 @@ export type Line = {
   systemVersion: number // starts at 1 when Design is first ready; 0 until then
 }
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
+export type Strays = {
+  // App files the shell changed too soon, each with the fingerprint it had
+  // before: null for a file that was not there.
+  first: Record<string, string | null>
+  isWatchOff: boolean // the project has too many files to watch
+}
 export type StateName = 'default' | 'empty' | 'loading' | 'error'
 export type Finding = {
   area:
@@ -77,7 +83,7 @@ declare module 'claude-code' {
       width: 390 | 1440
       state: StateName
       critique: Critique | null
-      strays: string[]
+      strays: Strays
       capture: Capture | 'none' | 'working'
     }
   }
