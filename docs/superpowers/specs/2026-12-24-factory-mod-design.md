@@ -319,7 +319,14 @@ added to `.claude-plugin/marketplace.json` pointing at `./mods/factory`
 this fork.
 
 Checked on 2.1.358: a mod given with `--plugin-dir` loads in a live session
-with no extra setting.
+with no setting of the person's. It does depend on a switch Anthropic controls
+remotely for mods that don't ship with Claude Code; it was on when checked.
+Two consequences, both to be stated in the README:
+
+- If that switch is turned off, or an organization turns hooks off, the
+  factory does not run at all, its block on code included.
+- A session can start before the switch has been read. The mod then loads at
+  the start of a turn, so the block may be missing for the first moments.
 
 ## Testing
 
