@@ -51,6 +51,15 @@ export type Critique = {
   // the version judged: the one the design has, or gets once it is ready
   systemVersion: number
 }
+/**
+ * What became of a button of the line pane. `working` while it is at it, `by`
+ * naming the load of this code that is. `answer` is for the person, shown
+ * while the line is as `mark` says; `isDone` where the press did its work.
+ */
+export type Pressed = {
+  working?: { action: 'approve' | 'accept'; by: string }
+  answer?: { text: string; mark: string; isDone: boolean }
+}
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
 /** What any painted thing may have beside its own shape. */
@@ -164,6 +173,10 @@ declare module 'claude-code' {
       // `isByApprove` where the person's own approval of the brief did it.
       readied: { at: number; isTurnOver: boolean; isByApprove?: true }
       strays: Strays
+      // What the last check of a design's contrast could not look at, of the
+      // version named; null where it saw all.
+      unchecked: { text: string; systemVersion: number } | null
+      pressed: Pressed
       // The project of the session while its root is `at`, whatever git says;
       // `isLeaving` while Claude moves it to a worktree.
       place: { at: string; place: Place; isLeaving?: true }

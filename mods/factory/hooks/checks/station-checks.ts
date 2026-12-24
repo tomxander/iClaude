@@ -326,5 +326,22 @@ export async function checkStation(
   }))
 }
 
+/**
+ * Keeps what could not be checked of a version for the pane to say, before
+ * the person approves it; nothing where all was checked.
+ */
+export async function noteUnchecked(
+  $: EngineInterface,
+  systemVersion: number,
+  text: string | undefined,
+): Promise<void> {
+  await $.state
+    .set(
+      { plugin: 'factory', key: 'unchecked' },
+      text === undefined ? null : { text, systemVersion },
+    )
+    .catch(() => undefined)
+}
+
 export const numbered = (problems: string[]) =>
   problems.map((problem, at) => `${at + 1}. ${problem}`).join('\n')

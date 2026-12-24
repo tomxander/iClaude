@@ -1,10 +1,14 @@
 import type { EngineInterface } from 'claude-code'
 
 import { readLine } from '../line/keep'
+import { isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
 
 const REFUSAL =
   'Only the person moves the factory line: ask them to type it. If this command only mentions such a command, run that part on its own.'
+
+const NO_KEYS =
+  'Only the person approves, by typing or by a button in the factory pane, so no keys can be sent to a terminal while the line waits for the brief or the design. Run the command itself, or ask the person to type it.'
 
 /** `/factory approve` and the like, however its words are quoted. */
 const MOVE = /\/factory[\s"'\\]+(?:approve|accept|back|end)\b/i
@@ -114,19 +118,38 @@ const runsInside = (text: string) => {
 export const movesTheLine = (command: string, tool = 'Bash'): boolean =>
   MOVE.test(command) && startsSession(joined(command, tool))
 
-/** Why a shell command is refused, which is for this alone. */
+/** What types into a session that is running: tmux's own words and screen's. */
+const TYPES = /\s(?:send(?:-keys?)?|paste-buffer|pasteb|stuff)(?=\s|$)/
+
+/**
+ * Whether a command sends keys to a terminal, where the factory's pane may be
+ * open: a press of its button names no move. No wall either.
+ */
+export const sendsKeys = (command: string, tool = 'Bash'): boolean =>
+  TYPES.test(command) && startsSession(joined(command, tool))
+
+/** Why a shell command is refused, which is for these two alone. */
 export async function refusedCommand(
   $: EngineInterface,
   command: string,
   tool: string,
 ): Promise<string | undefined> {
-  if (!movesTheLine(command, tool)) return undefined
+  const isMove = movesTheLine(command, tool)
+
+  if (!isMove && !sendsKeys(command, tool)) return undefined
+
+  const refusal = isMove ? REFUSAL : NO_KEYS
 
   try {
-    const { kind } = await readLine($, await placeOf($))
+    const kept = await readLine($, await placeOf($))
 
-    return kind === 'none' ? undefined : REFUSAL
+    if (kept.kind === 'none') return undefined
+
+    // Past Design no button moves the line.
+    return isMove || kept.kind === 'damaged' || isApprovable(kept.line.station)
+      ? refusal
+      : undefined
   } catch {
-    return REFUSAL
+    return refusal
   }
 }

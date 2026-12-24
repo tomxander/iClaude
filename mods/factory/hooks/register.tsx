@@ -5,11 +5,13 @@ import { refusedWrite } from './guard/paths'
 import { refusedCommand } from './guard/shell'
 import { prepare, watchCommand, watchTurn } from './guard/watch'
 import { TOOL_DESCRIPTION, standingText } from './guide/text'
-import { runFactory } from './line/command'
+import { NOT_READ, runFactory } from './line/command'
 import { TOOL_INPUT, handOff } from './line/hand-off'
 import { readLine } from './line/keep'
 import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
+import { brokenPane, linePane } from './panes/line-pane'
+import { noteTurnOver } from './panes/press'
 
 const UNCHECKED =
   'The factory could not check this call, so it was not run. Try again, or tell the person.'
@@ -101,8 +103,17 @@ export function register(on: On) {
 
     await watchTurn($).catch(() => undefined)
     // Last: a command that waited for the turn is run after this.
-    if (e.agentId === undefined) await noteTurnEnd($).catch(() => undefined)
+    if (e.agentId === undefined) {
+      await noteTurnEnd($).catch(() => undefined)
+      await noteTurnOver($).catch(() => undefined)
+      // Files changed by hand move no line, and may have an approval lapse.
+      $.ui.invalidate('ui.render')
+    }
 
     return done
   })
+
+  on('ui.render', { component: 'Pane', requestId: 'factory' }, ($, e) =>
+    linePane($, e),
+  ).catch(($, e) => brokenPane($, e, NOT_READ))
 }

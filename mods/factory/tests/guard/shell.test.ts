@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { movesTheLine } from '../../hooks/guard/shell'
-import { atDesign, designReady } from '../fixtures/lines'
+import { atBuild, atDesign, designReady } from '../fixtures/lines'
 import { atTable } from '../fixtures/person'
 
 const REFUSAL =
@@ -106,6 +106,39 @@ describe('a command that would move the line for the person', () => {
     for (const command of MENTIONS) {
       expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
     }
+  })
+
+  test('keys are not sent to a terminal while a button could approve', async ($, on) => {
+    const { ran } = await atTable(on, designReady())
+    const typing = [
+      'tmux send-keys -t main C-x Tab Tab Enter',
+      'sleep 1 && tmux send -t main Enter',
+      'tmux paste-buffer -t main',
+      "screen -S main -X stuff $'\\n'",
+    ]
+
+    for (const command of typing) {
+      expect((await $.tool.call({ tool: 'Bash', command })).deny).toMatch(
+        /Only the person approves.*no keys/,
+      )
+    }
+    expect(ran).toEqual([])
+
+    for (const command of [
+      'tmux ls',
+      'tmux new-session -d "node send.js"',
+      'echo "tmux send-keys"',
+      'git send-email x.patch',
+    ]) {
+      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+    }
+  })
+
+  test('from Build on keys may be sent', async ($, on) => {
+    await atTable(on, atBuild())
+    const command = 'tmux send-keys -t dev "npm test" Enter'
+
+    expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
   })
 
   test('without a line it is nobody’s business', async ($, on) => {

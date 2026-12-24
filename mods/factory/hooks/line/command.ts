@@ -6,16 +6,18 @@ import { freshStrays } from '../guard/watch'
 import { HOW_TO_LOOK } from '../guide/text'
 import { act, straysTold, unfinished, unknownWord, withoutLine } from './act'
 import type { Action } from './act'
+import { togglePane } from '../panes/toggle'
 import { readLine } from './keep'
 import type { Lapse } from './keep'
 import { TITLES, isApprovable } from './moves'
+import type { Approvable } from './moves'
 import { placeOf } from './place'
 import { TOO_SOON, isJustReady } from './readied'
 
 /** What `/factory <args>` asks for; what is no `Action` anyone may ask. */
 export function actionOf(
   args: string,
-): Action | { do: 'status' } | { do: 'unknown'; word: string } {
+): Action | { do: 'show' | 'status' } | { do: 'unknown'; word: string } {
   const idea = args.trim()
   const [first = '', second = '', ...more] = idea.toLowerCase().split(/\s+/)
 
@@ -24,6 +26,7 @@ export function actionOf(
   if (second === '') {
     switch (first) {
       case '':
+        return { do: 'show' }
       case 'status':
         return { do: 'status' }
       case 'approve':
@@ -44,26 +47,39 @@ export const isPerson = ({ kind }: PromptOrigin): boolean =>
   kind === 'composer' || kind === 'bridge' || kind === 'sdk'
 
 /**
- * Whether this is a session that a Claude session started by a command:
- * `claude -p "/factory approve"` in Claude's shell reads as `sdk` too.
+ * Whether a Claude session started this one by a command: what is sent or
+ * pressed there may be Claude's. `claude -p "/factory approve"` in its shell
+ * reads as `sdk`, and what drives a session so can press a button in it.
  */
-async function isClaudes(
-  $: EngineInterface,
-  { kind }: PromptOrigin,
-): Promise<boolean> {
-  return (
-    kind === 'sdk' &&
-    (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) !== undefined
-  )
+export async function isChildSession($: EngineInterface): Promise<boolean> {
+  return (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) !== undefined
 }
 
+/** What anyone else than the person is told who asks for a move. */
+export const onlyThePerson = (args: string): string =>
+  `Only the person moves the factory line, so nothing was done. Type /factory ${args} yourself.`
+
 /** Why the person is asked to approve once more. */
-const LAPSED: Record<Lapse, string> = {
+export const LAPSED: Record<Lapse, string> = {
   changed:
     'It changed after you approved it, so it needs your approval again, unless you undo the change.',
   unrecorded:
     'This machine has no record of your approval, so it needs it once more.',
 }
+
+/** Where the person finds what they approve. */
+export const WHERE_TO_LOOK: Record<Approvable, string> = {
+  brief: 'Read .factory/brief.md, or ask Claude to show it here.',
+  design:
+    'Open the screens from .factory/design/screens/ in a browser, or ask Claude to describe them.',
+}
+
+/** What the person can do once the design is approved. */
+export const PAST_DESIGN =
+  'The brief and design are approved, and app code can be written. To change the design, type /factory back design.'
+
+export const NOT_READ =
+  'The factory could not read where the line is. Try again.'
 
 const OR_CHANGE = 'Then type /factory approve, or tell Claude what to change.'
 
@@ -76,15 +92,38 @@ function whereIs(
   const at = `The factory line "${name}" is at ${TITLES[station]}.`
 
   if (!isApprovable(station)) {
-    return `${at} The brief and design are approved, and app code can be written. To change the design, type /factory back design.`
+    return `${at} ${PAST_DESIGN}`
   }
   if (status[station] !== 'ready') return `${at} ${unfinished(station)}`
 
   const why = lapse ? `${LAPSED[lapse]} ` : ''
 
   return station === 'brief'
-    ? `${at} ${why}Read .factory/brief.md, or ask Claude to show it here. ${OR_CHANGE}`
-    : `${at} ${why}${screens} ${screens === 1 ? 'screen is' : 'screens are'} ready, version ${systemVersion}: open them from .factory/design/screens/ in a browser, or ask Claude to describe them. ${HOW_TO_LOOK} ${OR_CHANGE}`
+    ? `${at} ${why}${WHERE_TO_LOOK.brief} ${OR_CHANGE}`
+    : `${at} ${why}${screens} ${screens === 1 ? 'screen is' : 'screens are'} ready, version ${systemVersion}. ${WHERE_TO_LOOK.design} ${HOW_TO_LOOK} ${OR_CHANGE}`
+}
+
+/**
+ * Shows or hides the pane, for the person alone; the status where there is no
+ * line to show or no place to show it.
+ */
+async function show($: EngineInterface, origin: PromptOrigin): Promise<string> {
+  const place = await placeOf($)
+  const kept = await readLine($, place)
+
+  if (kept.kind === 'none' || !isPerson(origin)) return status($)
+
+  const toggled = await togglePane($)
+
+  if (toggled === 'hidden') return 'Factory pane hidden.'
+  if (toggled === 'unplaced') return status($)
+
+  // After it is open, for it to be seen at once: this lists every file.
+  if (kept.kind === 'line' && isApprovable(kept.line.station)) {
+    await freshStrays($, place).catch(() => undefined)
+  }
+
+  return 'Factory pane shown. /factory hides it.'
 }
 
 async function status($: EngineInterface): Promise<string> {
@@ -111,17 +150,20 @@ export async function runFactory(
 ): Promise<string> {
   const action = actionOf(args)
 
-  if (action.do === 'status' || action.do === 'unknown') {
-    const answer =
-      action.do === 'status' ? status($) : unknownWord($, action.word)
-
-    return answer.catch(
-      () => 'The factory could not read where the line is. Try again.',
-    )
+  switch (action.do) {
+    case 'show':
+      return show($, origin).catch(() => NOT_READ)
+    case 'status':
+      return status($).catch(() => NOT_READ)
+    case 'unknown':
+      return unknownWord($, action.word).catch(() => NOT_READ)
   }
 
-  if (!isPerson(origin) || (await isClaudes($, origin))) {
-    return `Only the person moves the factory line, so nothing was done. Type /factory ${args.trim()} yourself.`
+  if (
+    !isPerson(origin) ||
+    (origin.kind === 'sdk' && (await isChildSession($)))
+  ) {
+    return onlyThePerson(args.trim())
   }
 
   // A keyboard's runs at once; an app's may have waited for the turn to end,

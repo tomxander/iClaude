@@ -1,7 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-export const TOO_SOON =
-  'It became ready just now. Have a look first, then type /factory approve again.'
+const LOOK_FIRST = 'It became ready just now. Have a look first, then'
+
+export const TOO_SOON = `${LOOK_FIRST} type /factory approve again.`
+
+export const PRESSED_TOO_SOON = `${LOOK_FIRST} press Approve again.`
 
 /** How soon after becoming ready an approval must have been sent before it. */
 const TOO_SOON_MS = 3000

@@ -1,7 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Place, Station, Strays } from '../../types'
-import { checkStation, numbered } from '../checks/station-checks'
+import {
+  checkStation,
+  noteUnchecked,
+  numbered,
+} from '../checks/station-checks'
 import { foundIn, readDesign } from '../docs/files'
 import type { Found } from '../docs/files'
 import { freshStrays, listOf, resetBaseline } from '../guard/watch'
@@ -35,7 +39,8 @@ export type Seen = Pick<Line, 'station' | 'systemVersion'>
 export type Action =
   | { do: 'start'; idea: string }
   | { do: 'approve'; seen?: Seen }
-  | { do: 'end' | 'accept' }
+  | { do: 'accept'; seen?: string[] }
+  | { do: 'end' }
   | { do: 'back'; to: string }
 
 /** Tries at a move that others keep getting ahead of. */
@@ -71,9 +76,16 @@ const DAMAGED: Record<Damage, string> = {
 export const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>): string =>
   kept.kind === 'none' ? NO_LINE : DAMAGED[kept.what]
 
+export const notFinished = (station: Station): string =>
+  `The ${station} is not finished yet`
+
+/** What the person can do of a station at work, busy or waiting. */
+export const howToGoOn = (station: Station): string =>
+  `If Claude has asked you something, answer it. If it has stopped, /factory back ${station} sets it going again.`
+
 /** Why the person may not approve yet, whether Claude is busy or waits. */
 export const unfinished = (station: Station): string =>
-  `The ${station} is not finished yet. If Claude has asked you something, answer it. If it has stopped, /factory back ${station} sets it going again.`
+  `${notFinished(station)}. ${howToGoOn(station)}`
 
 /** The strays as the person is told of them, or `''` where there are none. */
 export function straysTold({ paths, isWatchOff }: Strays): string {
@@ -215,7 +227,7 @@ async function start(
       await forgetCritique($).catch(() => undefined)
       await setGoing($, line, place.home, 'start')
 
-      return `The factory line "${line.name}" has started, at Brief. Claude may ask you a few questions, then writes .factory/brief.md for you to approve. App code waits until you have approved the brief and then the design.`
+      return `The factory line "${line.name}" has started, at Brief. Claude may ask you a few questions, then writes .factory/brief.md for you to approve. App code waits until you have approved the brief and then the design. Type /factory to see where it is.`
     }
   }
 
@@ -279,6 +291,8 @@ async function approve(
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
   const { problems, unchecked } = await checkStation($, home, station)
+
+  await noteUnchecked($, before.systemVersion, unchecked)
 
   if (problems.length > 0) {
     return `${title} can’t be approved yet. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`
@@ -383,7 +397,12 @@ async function back(
     : `The line is back at ${title}.`
 }
 
-async function accept($: EngineInterface, place: Place): Promise<string> {
+/** Keeps the files that changed; of a button, only those it was drawn with. */
+async function accept(
+  $: EngineInterface,
+  place: Place,
+  seen?: string[],
+): Promise<string> {
   const kept = await readLine($, place)
 
   if (kept.kind !== 'line') return withoutLine(kept)
@@ -397,6 +416,10 @@ async function accept($: EngineInterface, place: Place): Promise<string> {
     return isWatchOff
       ? 'There is nothing to accept: the project has too many files to check. You can approve without it.'
       : 'No files outside .factory/ have changed, so there is nothing to accept.'
+  }
+
+  if (seen && paths.some(path => !seen.includes(path))) {
+    return straysTold({ paths, isWatchOff })
   }
 
   await resetBaseline($, place)
@@ -455,7 +478,7 @@ export async function act(
       case 'back':
         return await back($, place, action.to)
       case 'accept':
-        return await accept($, place)
+        return await accept($, place, action.seen)
       case 'end':
         return await end($, place)
     }
