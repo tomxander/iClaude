@@ -92,7 +92,8 @@ tab or a separate program.
 3. **Commands only.** Commands and agents, no enforcement. Quickest, but
    Claude can skip or drift: a checklist, not a factory.
 
-Build order within approach 1 **(call)**: line state and commands, then
+Build order within approach 1 **(call)**: first a throwaway trial of the
+vector redraw, the least proven part; then line state and commands, then
 Brief and Design with the block, then the line pane and the studio, then Build, then Review,
 then Ship. The design half is usable before the rest exists.
 
@@ -138,11 +139,17 @@ approve`). A failed review shows the round and the count of findings
 ### The design studio
 
 A second pane, `/studio`, holding the design tools **(call on the exact set;
-the owner asked for the tools to live in Claude Code)**. It opens by itself
-when the Design station has something to look at. Four tabs:
+the owner asked for the tools to live in Claude Code)**. When the Design
+station has something to look at the mod asks for it to open; where Claude Code
+holds that back (a narrow terminal, or a pane the person closed by hand) a
+line in the transcript says to run `/studio`.
+
+Claude Code shows one pane at a time, the others as tabs behind it. So the
+studio's header repeats the line's station, and the line pane links to the
+studio. Four tabs:
 
 ```
-STUDIO  recipe-app        Flows | System | [Screens] | Critique
+STUDIO  recipe-app · Design 2/5      Flows | System | [Screens] | Critique
  < 2/6  Recipe detail >      [Phone] Desktop    state: [Default] Empty Error
  +---------------------------+
  |      (the screen)         |
@@ -163,11 +170,18 @@ STUDIO  recipe-app        Flows | System | [Screens] | Critique
 - **Critique.** A scored review on hierarchy, spacing, type, colour,
   consistency, accessibility and flow, each finding tied to a screen with a
   "Fix" button that sends it to Claude. During Design it reviews the mockups;
-  during Review it shows the critic's findings on the running app.
+  during Review it shows the critic's findings on the running app. On mockups
+  the scores inform the person and never block; approval is theirs. Findings
+  on the running app do block, as under Review **(call)**.
+
+Everything the controls do can also be asked for in chat, because some mobile
+apps don't draw text fields and the mod can't tell when.
 
 Without a line, the studio works on an existing web project: it reads the
-styles the project already has into the System tab and critiques the screens
-of the running app. It enforces nothing there, and it offers changes as
+project's CSS variables and Tailwind theme into the System tab, asks for the
+running app's address and pages, and critiques those screens. Other ways of
+keeping styles (SCSS variables, CSS-in-JS themes) are not read in the first
+version, and the tab says so **(call)**. It enforces nothing there, and it offers changes as
 ordinary edits Claude makes.
 
 After the design is approved, the studio's editing controls are off until
@@ -180,14 +194,22 @@ render:
 | Where | What the pane shows |
 | --- | --- |
 | Desktop app, session on the same machine | the real screenshot |
-| Terminals that draw pictures (kitty, Ghostty, recent WezTerm and iTerm2) | the real screenshot |
+| Terminals that draw pictures (kitty, Ghostty; WezTerm and iTerm2 3.5+ in fullscreen; not WezTerm on Windows, WSL or SSH) | the real screenshot |
 | Desktop app on a cloud session, mobile apps, VS Code | a vector redraw: boxes, colours and text at their rendered positions |
 | Other terminals | a text outline of the screen and the file's path |
 
 Claude Code draws screenshots only in the first two; it shows alternative text
 elsewhere. The vector redraw is simplified (no photos, web fonts may fall back)
 and says so beneath it. Live HTML cannot be embedded in a pane, so screens are
-pictures, not clickable prototypes.
+pictures, not clickable prototypes. Pictures are scaled, and long screens split
+into sections, to stay within Claude Code's limits (2 MiB of screenshots per
+pane, 131,072 characters per vector drawing).
+
+**The browser.** The mod uses a Chrome or Chromium already on the machine. If
+there is none it asks before downloading one, and never does so unasked
+**(call)**. Without one, the Screens tab shows a text outline read from the
+mockup's HTML, Brief, Design and Build still work, and Review stops with a
+message, since it can't judge what it can't see.
 
 ### The stations
 
@@ -330,5 +352,3 @@ called done, and showing the owner the result.
 - The wording of refusals, standing instructions and agent prompts.
 - How mockup and app screenshots are compared (side-by-side judgement by the
   critic is enough; pixel diffing is optional).
-- How the headless browser is obtained on a machine that lacks one; a clear
-  message and a stopped Review station is acceptable.
