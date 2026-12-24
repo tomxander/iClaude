@@ -267,10 +267,17 @@ to run it, and the work is committed. The pane shows the line complete.
   outside `.factory/` is refused with a message naming the station and how to
   move on. Read-only work is never blocked. Shell commands
   cannot be judged reliably by reading them, so they run, and the mod looks at
-  the result instead **(call)**: after each one it compares the project's files
-  with how they were. App files that appeared or changed outside `.factory/`
-  are listed to Claude to undo, shown in the pane, and `/factory approve` is
-  refused until they are gone or the person accepts them.
+  the result instead **(call)**: after each one, and at the end of each turn,
+  it compares the project's files with how they were when the station began.
+  App files that appeared or changed outside `.factory/` are listed to Claude
+  to undo, shown in the pane, and `/factory approve` is refused until they are
+  gone or the person accepts them. Files written by other connected tools are
+  caught the same way. Above 5,000 files the comparison is off, and approving
+  says so.
+- **The block follows Claude.** It holds in the project's git worktrees, in a
+  subagent's own copy, and after Claude moves itself into one. A session the
+  person starts in a different folder from the one holding the line is not
+  covered.
 - **Design files are frozen after approval.** From Build onward, writes under
   `.factory/design/` are refused; changing the design means
   `/factory back design`.
@@ -279,7 +286,7 @@ to run it, and the work is committed. The pane shows the line complete.
   allows, and where the brief and design files are.
 - **Approval is the person's.** As under Commands. An approval is recorded in
   the mod's own storage, outside the project, with a fingerprint of the files
-  approved. If `line.json` claims an approval the record doesn't hold, or the
+  approved. If the line claims an approval the record doesn't hold, or the
   approved files have changed since, the station goes back to waiting for the
   person. A new machine or a fresh cloud session has no record, so it asks for
   one re-approval.
@@ -288,8 +295,8 @@ to run it, and the work is committed. The pane shows the line complete.
   only tokens, text contrast, required files present, every key screen
   captured at both widths. What needs taste (match to the mockup, "not library
   defaults", hierarchy) is judged by the critic agent **(call)**.
-- **No line, no rules.** With no `.factory/line.json` in the project, none of
-  the above runs.
+- **No line, no rules.** In a project with no line, none of the above runs. A
+  line ends only with `/factory end`: deleting `.factory/` does not end it.
 
 ## Where things are kept
 
@@ -307,9 +314,12 @@ session and can be committed with the app:
   review/round-N.md and screenshots
 ```
 
-`line.json` holds where the line is; approvals count only when the mod's own
-record agrees (see Rules). The pane and the rules read both, and only the mod's own commands and station hand-offs write it. A write to it
-by Claude's editing tools is refused.
+The mod's own storage holds where the line is. `line.json` is a readable copy,
+rewritten at each move, so deleting or editing it, or switching branches,
+changes nothing. It is read only where the storage has no line yet, such as a
+fresh clone: the mod takes it over once, and from then on its own record
+counts. A teammate's later progress is not picked up until `/factory end`. A
+write to `line.json` by Claude's editing tools is refused.
 
 ## Installing
 
@@ -338,7 +348,8 @@ Per `mods/README.md`: one test file per unit under `hooks/`, using the kit's
   allowed from Build, design files frozen after approval, `line.json` never
   writable by tools;
 - approval taken from the terminal and the app, refused from every other
-  origin; a forged `line.json` approval not honoured;
+  origin; a forged `line.json` approval not honoured, and a deleted one unlocks
+  nothing;
 - app files written through the shell noticed, and approval held;
 - the pane's drawing for each station state;
 - each studio tab's drawing on terminal, desktop, mobile and VS Code, with
