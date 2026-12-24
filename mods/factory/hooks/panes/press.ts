@@ -136,8 +136,11 @@ function dropAfter($: EngineInterface, ms: number, version: number): void {
  * waits for the answer to a press. The pane says how it goes and what it came
  * to, whether it is shown meanwhile or not.
  */
-const isSlow = (action: Pressable): boolean =>
-  action.do === 'approve' || action.do === 'token' || action.do === 'use'
+const isSlow = (action: Pressable, station: Station): boolean =>
+  // The brief is only read, so its Approve is over before the press is.
+  (action.do === 'approve' && station !== 'brief') ||
+  action.do === 'token' ||
+  action.do === 'use'
 
 /**
  * Carries out a press of the person's, one at a time, and leaves what it came
@@ -155,7 +158,7 @@ export async function press(
     action.do === 'token' ? showValue($, action.name) : undefined,
   )
 
-  if (isSlow(action)) void done.catch(() => undefined)
+  if (isSlow(action, station)) void done.catch(() => undefined)
   else await done
 
   return true

@@ -429,6 +429,15 @@ describe('the line pane: approving', () => {
     expect(await factory($, 'status')).toContain('a.ts')
   })
 
+  test('the brief is approved before the press is over, for the prompt to be the person’s', async ($, on) => {
+    const table = await atTable(on, briefReady())
+    const ui = await mounted($)
+
+    await ui.tap({ key: 'approve' })
+    expect(table.line()?.station).toBe('design')
+    expect(table.prompts).toHaveLength(1)
+  })
+
   test('what the press did is said until the turn it set going ends', async ($, on) => {
     await atTable(on, briefReady())
     const ui = await mounted($)

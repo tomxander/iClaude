@@ -154,6 +154,49 @@ describe('a critique that runs has a note of its own', () => {
     expect(await has(ui, 'critique')).toBe(true)
   })
 
+  test('handed in a turn later, after an edit: it is of the design that was judged', async ($, on) => {
+    const { table, ui, agents } = await running($, on)
+    await agents.ends($, await agents.starts($))
+    await endTurn($)
+    expect(await read(ui)).not.toContain(JUDGING)
+    await edited(ui, table, '#222')
+    await startTurn($)
+    expect(await read(ui)).not.toContain(JUDGING)
+    await judged($)
+    await endTurn($)
+    expect(await read(ui)).toContain(CHANGED)
+  })
+
+  test('the same of a critic beside the chat, with another turn between', async ($, on) => {
+    const { table, ui, agents } = await running($, on)
+    const critic = await agents.starts($, true)
+    await endTurn($)
+    await agents.ends($, critic)
+    await startTurn($)
+    await endTurn($)
+    await edited(ui, table, '#222')
+    await startTurn($)
+    await judged($)
+    await endTurn($)
+    expect(await read(ui)).toContain(CHANGED)
+    // It is taken once: the next is of the design as it is.
+    await judged($)
+    expect(await read(ui)).not.toContain(CHANGED)
+  })
+
+  test('one asked for after a lost one is of the design as it is then', async ($, on) => {
+    const { table, ui, agents } = await running($, on)
+    await agents.ends($, await agents.starts($))
+    await endTurn($)
+    await edited(ui, table, '#222')
+    await ui.press({ key: 'critique' })
+    await settled(table)
+    await turnOf($, table.prompts.at(-1)!)
+    await judged($)
+    await endTurn($)
+    expect(await read(ui)).not.toContain(CHANGED)
+  })
+
   test('an unrelated turn, after or before, is no critique', async ($, on) => {
     const { table, ui } = await running($, on)
     await judged($)

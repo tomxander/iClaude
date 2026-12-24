@@ -12,6 +12,18 @@ const isEdit = (value: unknown) =>
   isRecord(value) &&
   [value.name, value.from, value.to].every(each => typeof each === 'string')
 
+const isText = (value: unknown) =>
+  value === undefined || typeof value === 'string'
+
+const isTried = (value: unknown): value is Tried =>
+  isRecord(value) &&
+  typeof value.version === 'number' &&
+  typeof value.told === 'string' &&
+  [value.print, value.warning, value.was, value.unmade].every(isText) &&
+  Array.isArray(value.edits) &&
+  value.edits.every(isEdit) &&
+  (value.earlier === undefined || isTried(value.earlier))
+
 /** The last change of the person's own that is not checked or not fit yet. */
 export async function triedOf(
   $: EngineInterface,
@@ -19,14 +31,7 @@ export async function triedOf(
 ): Promise<Tried | undefined> {
   const value = await $.store.get(triedKey(home)).catch(() => undefined)
 
-  return isRecord(value) &&
-    typeof value.version === 'number' &&
-    typeof value.told === 'string' &&
-    (value.print === undefined || typeof value.print === 'string') &&
-    Array.isArray(value.edits) &&
-    value.edits.every(isEdit)
-    ? (value as Tried)
-    : undefined
+  return isTried(value) ? value : undefined
 }
 
 /** Keeps it where another session finds it, should this one end meanwhile. */
@@ -43,6 +48,23 @@ export async function forgetTried(
   home: string,
 ): Promise<void> {
   await $.store.delete(triedKey(home))
+}
+
+/**
+ * What a note comes to over the files as they are now: one of a change that was
+ * cut short tells what was meant, which may not have come to be.
+ */
+export function heldBy(tried: Tried, print: string | undefined): Tried {
+  const { was, unmade, earlier, ...made } = tried
+
+  if (made.print !== undefined) return tried
+  if (print === undefined || print !== was) {
+    return { ...made, ...(print !== undefined && { print }) }
+  }
+
+  const { warning: _, ...rest } = made
+
+  return earlier ?? { ...rest, print, told: unmade ?? '' }
 }
 
 /** Whether Claude was asked for something that the design is at work for. */

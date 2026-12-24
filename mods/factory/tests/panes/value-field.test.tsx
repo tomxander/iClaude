@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { fingerprint } from '../../hooks/line/keep'
 import { GOOD } from '../fixtures/design'
+import { engineOver } from '../fixtures/files'
 import { atDesign, designReady } from '../fixtures/lines'
 import { endTurn, has, read, startSession, startTurn, until } from '../fixtures/pane'
 import type { Mounted } from '../fixtures/pane'
@@ -168,6 +170,131 @@ describe('a press that has the design checked', () => {
     expect(token(table, '--color-ink')).toBe('#111')
     expect(table.line()?.status.design).toBe('ready')
     expect(table.kept.has('tried:/work')).toBe(false)
+  })
+})
+
+/** Files whose tokens can't be written for as long as `isShut` says so. */
+function failing(on: Parameters<typeof atStudio>[0], isShut: () => boolean) {
+  on('fs.rename', { to: TOKENS }, (_$, e, next) =>
+    isShut() ? { deny: 'the disk is full' } : next(e),
+  )
+}
+
+const TRIED = 'tried:/work'
+
+describe('what is kept of a change, for another session to go on with', () => {
+  test('a second one that fails leaves the note of the first as it was', async ($, on) => {
+    let isShut = false
+    failing(on, () => isShut)
+    const { table } = await measured(on)
+    const ui = await atSystem($)
+    await edit(ui, table, '#bbbbbb')
+    const before = structuredClone(table.kept.get(TRIED))
+    expect(before).toMatchObject({ told: '--color-ink is #bbbbbb now.' })
+    isShut = true
+    await edit(ui, table, '#cccccc')
+    expect(await read(ui)).toContain('--color-ink is as it was')
+    expect(table.kept.get(TRIED)).toEqual(before!)
+  })
+
+  test('so the design is Claude’s once it has changed the files after that', async ($, on) => {
+    let isShut = false
+    failing(on, () => isShut)
+    const { table } = await measured(on)
+    const ui = await atSystem($)
+    await edit(ui, table, '#bbbbbb')
+    isShut = true
+    await edit(ui, table, '#cccccc')
+    isShut = false
+    table.files[TOKENS] = CSS.replace('#111', '#101010')
+    await startTurn($)
+    expect(await has(ui, 'putback')).toBe(false)
+    expect(await has(ui, 'value---color-ink')).toBe(false)
+    await endTurn($)
+    await startSession($)
+    await settled(table)
+    expect(await read(ui)).not.toContain('#cccccc')
+  })
+
+  test('a first one that fails leaves none', async ($, on) => {
+    failing(on, () => true)
+    const { table } = await measured(on)
+    const ui = await atSystem($)
+    await edit(ui, table, '#222')
+    expect(table.kept.has(TRIED)).toBe(false)
+    expect(table.line()?.status.design).toBe('ready')
+  })
+
+  /** The note that a session before this one left, over the files as they are. */
+  async function leftBy(on: Parameters<typeof atStudio>[0], note: object, css: string) {
+    const { table } = await measured(
+      on, { files: { [TOKENS]: css }, store: { [TRIED]: {} } }, atDesign(),
+    )
+    table.kept.set(TRIED, { version: table.versionOf('line:/work'), edits: [], ...note })
+
+    return table
+  }
+  const printNow = (table: Table) =>
+    fingerprint(engineOver(table.files as never), '/work', 'design')
+
+  test('while the file is written it says what is so if that comes to nothing', async ($, on) => {
+    let left: unknown
+    let table: Table | undefined
+    on('fs.rename', { to: TOKENS }, (_$, e, next) => {
+      left ??= structuredClone(table?.kept.get(TRIED))
+
+      return next(e)
+    })
+    table = (await measured(on)).table
+    const was = await printNow(table)
+    const ui = await atSystem($)
+    await edit(ui, table, '#222')
+    expect(left).toMatchObject({
+      told: '--color-ink is #222 now.', unmade: '--color-ink is as it was.', was,
+    })
+  })
+
+  test('cut short before the file was written: the value is not said to be set', async ($, on) => {
+    const table = await leftBy(on, {
+      told: '--color-ink is #222 now.', unmade: '--color-ink is as it was.',
+      edits: [{ name: '--color-ink', from: '#111', to: '#222' }],
+    }, CSS)
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), was: await printNow(table) })
+    await startSession($)
+    await settled(table)
+    const said = await read(await atSystem($))
+    expect(said).toContain('--color-ink is as it was. The design is checked')
+    expect(said).not.toContain('#222')
+    expect(table.line()?.status.design).toBe('ready')
+  })
+
+  test('a colour that is hard to read is called so by whoever checks it at last', async ($, on) => {
+    const warning = 'Text in it is hard to read on the background (2.84:1, it needs 4.5:1).'
+    const table = await leftBy(on, { told: '--color-ink is #999 now.', warning }, CSS.replace('#111', '#999'))
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), print: await printNow(table) })
+    await startSession($)
+    await settled(table)
+    const said = await read(await atSystem($))
+    expect(said).toContain(`--color-ink is #999 now. ${warning}`)
+    expect(said).not.toContain('is checked and waits')
+  })
+
+  test('and where another session has checked it first', async ($, on) => {
+    const { table, browser } = await measured(on)
+    const ui = await atSystem($)
+    await drawn(table)
+    browser.shut()
+    await ui.tap({ key: 'value---color-ink' })
+    await ui.type({ key: 'token', text: '#999' } as never)
+    await until(table.clock, () => (table.kept.get(TRIED) as { print?: string } | undefined)?.print !== undefined)
+    expect(table.kept.get(TRIED)).toMatchObject({ warning: expect.stringContaining('hard to read') })
+    const line = table.line()!
+    table.writeKept('line:/work', JSON.stringify({ ...line, status: { ...line.status, design: 'ready' }, systemVersion: line.systemVersion + 1 }))
+    browser.open()
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain('--color-ink is #999 now. Text in it is hard to read')
+    expect(said).not.toContain('is checked and waits')
   })
 })
 

@@ -239,6 +239,9 @@ async function send(
   const sent = isNoted ? text : alone
   const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
+  // It counts as theirs only from a press that is not over yet. The design's
+  // Approve waits for a browser, longer than a press may take, so Claude Code
+  // may take that prompt as nobody's: nothing at Build may rely on it.
   const first = $.prompt.submit({ text: sent, consent }).then(isSent)
   const isGoing = first.catch(
       () =>

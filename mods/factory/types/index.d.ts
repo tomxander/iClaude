@@ -61,7 +61,8 @@ export type Critique = {
  */
 export type Judging = Pick<Critique, 'print' | 'systemVersion'> & {
   id: string // of what was asked, as in `Going`; the critic's where Claude ran it
-  is: 'asked' | 'begun' | 'void'
+  // `over`: nothing runs, and what comes of it late is still of this design.
+  is: 'asked' | 'begun' | 'void' | 'over'
   isTaken?: true // while `asked`: the prompt was not refused
   // The turns begun before it was asked, then the turn whose end settles it.
   turn: number
@@ -203,7 +204,13 @@ export type Tried = {
   version: number
   print?: string
   told: string // what was changed, as it was said
+  warning?: string // what is to be said of it in place of that it is checked
   edits: TokenEdit[] // to be taken back
+  // While it is made, for a session that finds it so: the files' print before
+  // it, what is so if they have that still, and the note this one took over.
+  was?: string
+  unmade?: string
+  earlier?: Tried
 }
 /** What the design studio shows; what is not there any more reads as the first. */
 export type View = {

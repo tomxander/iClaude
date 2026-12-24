@@ -123,13 +123,31 @@ async function change(
   }
 }
 
+const isRunning = (now: Judging | null | undefined): now is Judging =>
+  now != null && now.is !== 'void' && now.is !== 'over'
+
+/**
+ * The same, once nothing runs any more: its print is for what comes late. Of
+ * one that never began nothing comes.
+ */
+const over = ({ id, is, turn, print, systemVersion }: Judging): Judging | null =>
+  is === 'asked'
+    ? null
+    : {
+        id,
+        is: 'over',
+        turn,
+        systemVersion,
+        ...(print !== undefined && { print }),
+      }
+
 /** The critique that is asked for or runs; undefined where none does. */
 export async function judgingNow(
   $: EngineInterface,
 ): Promise<Judging | undefined> {
   const { value } = await $.state.get(JUDGING)
 
-  return value && value.is !== 'void' ? value : undefined
+  return isRunning(value) ? value : undefined
 }
 
 async function turnNow($: EngineInterface) {
@@ -237,7 +255,7 @@ export async function withCritic(
 
     await change($, now => ({
       ...of,
-      id: now && now.is !== 'void' ? now.id : agentId,
+      id: isRunning(now) ? now.id : agentId,
       is: 'begun',
       turn: count,
       agent: agentId,
@@ -271,8 +289,8 @@ export async function noteJudgeTurnOver($: EngineInterface): Promise<void> {
   const { count } = await turnNow($)
 
   await change($, now =>
-    now && now.is !== 'asked' && !now.agent && count >= now.turn
-      ? null
+    isRunning(now) && now.is !== 'asked' && !now.agent && count >= now.turn
+      ? over(now)
       : undefined,
   )
   await lookForCritique($)
@@ -300,7 +318,7 @@ async function isCriticRunning(
 async function lookForCritique($: EngineInterface): Promise<void> {
   const { value } = await $.state.get(JUDGING)
 
-  if (!value) return
+  if (!isRunning(value)) return
 
   $.clock.after(COMES_WITHIN_MS, () => {
     void settle($, value.id).catch(() => undefined)
@@ -309,28 +327,29 @@ async function lookForCritique($: EngineInterface): Promise<void> {
 
 async function settle($: EngineInterface, id: string): Promise<void> {
   const { value } = await $.state.get(JUDGING)
-  const { isRunning } = await turnNow($)
+  const { isRunning: isTurn } = await turnNow($)
 
-  if (value?.id !== id || isRunning) return
+  if (!isRunning(value) || value.id !== id || isTurn) return
   // Not answered yet: its own answer tells what became of it.
   if (value.is === 'asked' && !value.isTaken) return
   if (await isCriticRunning($, value.agent)) return
 
-  await change($, now => (now?.id === id ? null : undefined))
+  await change($, now => (now?.id === id ? over(now) : undefined))
 }
 
 /** As a session begins: only a critic that runs is left of an earlier one. */
 export async function noteJudgeStart($: EngineInterface): Promise<void> {
   const { value } = await $.state.get(JUDGING)
 
-  if (value && !(await isCriticRunning($, value.agent))) {
-    await change($, now => (now?.id === value.id ? null : undefined))
+  if (isRunning(value) && !(await isCriticRunning($, value.agent))) {
+    await change($, now => (now?.id === value.id ? over(now) : undefined))
   }
 }
 
 /**
  * What a critique handed in now is of; undefined where it is of a line that is
- * over. One that nothing is known of is of the design as it is.
+ * over. One that comes late is of the design that was judged all the same, and
+ * one that nothing is known of is of the design as it is.
  */
 export async function takeJudged(
   $: EngineInterface,

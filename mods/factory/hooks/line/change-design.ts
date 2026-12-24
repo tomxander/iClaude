@@ -18,7 +18,7 @@ import { critiqueOf, putCritique } from './critique'
 import { isAside, isClaudeAtWork, isWaiting } from './going'
 import { fingerprint, readLine } from './keep'
 import type { Kept } from './keep'
-import { forgetTried, noteTried, ownTry } from './tried'
+import { forgetTried, heldBy, noteTried, ownTry, triedOf } from './tried'
 import { TITLES, readyStation, reviseStation } from './moves'
 import type { Approvable } from './moves'
 import { placeOf } from './place'
@@ -266,8 +266,13 @@ export async function changeDesign(
     version = revised.kept.version
   }
 
+  const isNoted = !isNone && !isAnothers
+  const earlier = isNoted ? await triedOf($, home) : undefined
+  const was = isNoted
+    ? await fingerprint($, home, 'design').catch(() => undefined)
+    : undefined
   const note = async (print?: string) => {
-    if (isNone || isAnothers) return
+    if (!isNoted) return
 
     await noteTried($, home, {
       version,
@@ -278,7 +283,14 @@ export async function changeDesign(
         // At first it is not made yet, and holds only where it was after all.
         ...(edit && print === undefined ? [edit] : []),
       ],
-      ...(print !== undefined && { print }),
+      ...(warning !== undefined && { warning }),
+      ...(print !== undefined
+        ? { print }
+        : {
+            unmade: `${before}.`,
+            ...(was !== undefined && { was }),
+            ...(earlier?.version === version && { earlier }),
+          }),
     }).catch(() => undefined)
   }
 
@@ -288,7 +300,12 @@ export async function changeDesign(
   try {
     await make()
   } catch (error) {
-    if (wasReady) await forgetTried($, home).catch(() => undefined)
+    // What was noted of a change before this one is as true as it was.
+    if (isNoted) {
+      await (earlier ? noteTried($, home, earlier) : forgetTried($, home)).catch(
+        () => undefined,
+      )
+    }
     // Nothing changed, so it is ready as before, at the version it had.
     if (wasReady && !isNone) {
       await moveLine($, place, withoutLine, each =>
@@ -314,7 +331,8 @@ export async function changeDesign(
     if (isAnothers) {
       return {
         is: 'done',
-        text: `${told} It is not handed over, for another session may be on it.`,
+        ...(warning !== undefined && { isWarning: true }),
+        text: `${withWarning(told, warning)} It is not handed over, for another session may be on it.`,
       }
     }
 
@@ -328,6 +346,9 @@ export async function changeDesign(
     return failed(`${told} ${NOT_CHECKED}`)
   }
 }
+
+const withWarning = (told: string, warning: string | undefined) =>
+  warning === undefined ? told : `${told} ${warning}`
 
 /** Checks the design after a change that `told` says, and answers with both. */
 async function handOver(
@@ -356,14 +377,18 @@ async function handOver(
     case 'refused': {
       const kept = await readLine($, place)
 
+      const isWarning = warning !== undefined && { isWarning: true as const }
+      const text = withWarning(told, warning)
+
       // Another session may have checked the same change first.
       if (kept.kind !== 'line' || kept.line.status.design !== 'ready') {
-        return { is: 'done', text: `${told} ${handed.text}` }
+        return { is: 'done', ...isWarning, text: `${text} ${handed.text}` }
       }
 
       return {
         is: 'done',
-        text: `${told} ${CHECKED}`,
+        ...isWarning,
+        text: isWarning ? text : `${told} ${CHECKED}`,
       }
     }
     case 'ready': {
@@ -410,21 +435,40 @@ export async function finishTried(
   place: Place,
 ): Promise<Outcome> {
   const kept = await readLine($, place)
-  const tried =
+  const found =
     kept.kind === 'line' ? await ownTry($, place.home, kept) : undefined
 
-  if (kept.kind !== 'line' || !tried) return { is: 'done', text: '' }
+  if (kept.kind !== 'line' || !found) return { is: 'done', text: '' }
+
+  const tried = heldBy(
+    found,
+    await fingerprint($, place.home, 'design').catch(() => undefined),
+  )
+
+  // From here on it is known, so a change by another's hand is seen as one.
+  if (tried !== found) {
+    await noteTried($, place.home, tried).catch(() => undefined)
+  }
 
   const key = { plugin: 'factory', key: 'edits' } as const
   const { value: edits = [] } = await $.state.get(key)
 
   if (edits.length === 0) await $.state.set(key, tried.edits)
-  finished.add(`${tried.version} ${tried.print}`)
+  // Both as it was found and as it is noted now.
+  for (const { version, print } of [found, tried]) {
+    finished.add(`${version} ${print}`)
+  }
 
   const { station, systemVersion } = kept.line
 
   try {
-    return await handOver($, place, { station, systemVersion }, tried.told)
+    return await handOver(
+      $,
+      place,
+      { station, systemVersion },
+      tried.told,
+      tried.warning,
+    )
   } catch {
     return failed(`${tried.told} ${NOT_CHECKED}`)
   }
