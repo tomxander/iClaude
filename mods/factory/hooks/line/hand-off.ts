@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Critique, Finding, Place } from '../../types'
-import { numbered, stationProblems } from '../checks/station-checks'
+import { checkStation, numbered } from '../checks/station-checks'
 import { screenNames } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
 import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
@@ -112,10 +112,10 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
     return `${title} is already ready and waits for the person. To change it, call this tool with "revise" first, then "ready" again.`
   }
 
-  const problems = await stationProblems($, place.home, station)
+  const { problems, unchecked } = await checkStation($, place.home, station)
 
   if (problems.length > 0) {
-    return `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(problems)}`
+    return `${title} is not ready. Fix all of these, in this order, then call this tool with "ready" again:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`
   }
 
   const moved = await moveLine($, place, withoutLine, line =>
@@ -134,7 +134,7 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
   const what =
     station === 'brief'
       ? `Brief is ready, in ${place.home}/.factory/brief.md. You can show it here if they ask.`
-      : `Design is ready, version ${moved.line.systemVersion}. Its screens open in a browser from ${place.home}/.factory/design/screens/. Tell the person: ${HOW_TO_LOOK}`
+      : `Design is ready, version ${moved.line.systemVersion}. Its screens open in a browser from ${place.home}/.factory/design/screens/. Tell the person: ${HOW_TO_LOOK}${unchecked ? ` ${unchecked} Tell the person that too.` : ''}`
 
   return `${what} ${STOP}`
 }

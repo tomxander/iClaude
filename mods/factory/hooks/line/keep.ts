@@ -304,18 +304,37 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   ).join('')
 }
 
-/** SHA-256 over each file's path and the SHA-256 of its bytes. */
+/** The design's files, as paths from `.factory/`; none where it is missing. */
+export function designPaths(
+  $: EngineInterface,
+  home: string,
+): Promise<string[]> {
+  return filesUnder($, `${home}/.factory`, 'design')
+}
+
+/** What the person approves of a station, as `printOf` its files. */
 export async function fingerprint(
   $: EngineInterface,
   home: string,
   station: Approvable,
 ): Promise<string> {
+  return printOf(
+    $,
+    home,
+    station === 'brief' ? ['brief.md'] : await designPaths($, home),
+  )
+}
+
+/** SHA-256 over each file's path from `.factory/` and the SHA-256 of its bytes. */
+export async function printOf(
+  $: EngineInterface,
+  home: string,
+  paths: string[],
+): Promise<string> {
   const base = `${home}/.factory`
-  const paths =
-    station === 'brief' ? ['brief.md'] : await filesUnder($, base, 'design')
   const files: [string, string][] = []
 
-  for (const path of paths.sort()) {
+  for (const path of [...paths].sort()) {
     const bytes = await bytesAt($, `${base}/${path}`)
 
     if (bytes !== null) files.push([path, await sha256(bytes)])

@@ -51,8 +51,18 @@ export type Critique = {
   // the version judged: the one the design has, or gets once it is ready
   systemVersion: number
 }
+/** Radii from the top left on, clockwise. */
+export type Corners = [number, number, number, number]
+/** What any painted thing may have beside its own shape. */
+export type Placed = {
+  // the part of the page it shows in, where an ancestor cuts it off
+  clip?: { x: number; y: number; w: number; h: number; corners: Corners }
+  // a CSS matrix (a to f) it is drawn through, `clip` too: x, y, w and h are
+  // those before it. A mere shift is in x and y already.
+  turn?: [number, number, number, number, number, number]
+}
 export type Paint =
-  | {
+  | (Placed & {
       k: 'box'
       x: number
       y: number
@@ -60,11 +70,18 @@ export type Paint =
       h: number
       r: number
       fill?: string
-      gradient?: { angle: number; stops: string[] }
-      border: [number, string][]
+      gradient?: {
+        angle: number
+        stops: string[] // bare colours
+        at?: number[] // where each stop is, 0 to 1 along the line; else evenly
+        radial?: { x: number; y: number; rx: number; ry: number } // no `angle`
+      }
+      border: [number, string][] // top, right, bottom, left; or none
+      corners?: Corners // where they are not all `r`
+      dash?: 'dashed' | 'dotted' // the border's style where not solid
       isImage?: true
-    }
-  | {
+    })
+  | (Placed & {
       k: 'text'
       x: number
       y: number
@@ -74,8 +91,12 @@ export type Paint =
       size: number
       weight: number
       family: string
-    }
-  | {
+      spacing?: number // letter spacing in px
+      isItalic?: true
+      decoration?: string // of `text-decoration`: underline, line-through
+      whole?: string // the start of the text this is one line of
+    })
+  | (Placed & {
       k: 'svg'
       x: number
       y: number
@@ -84,7 +105,7 @@ export type Paint =
       viewBox: string
       attrs: Record<string, string>
       inner: string
-    }
+    })
 export type Capture = {
   w: number
   h: number
@@ -119,6 +140,11 @@ declare module 'claude-code' {
         isOffTold: boolean
       }
       capture: Capture | 'none' | 'working'
+      // The browser found, as a path; unset until one is.
+      browser: string
+      // The contrast problems of each screen looked at, by the print of what
+      // the screen is made of. Only screens whose every picture was read.
+      looks: Record<string, string[]>
     }
   }
 }

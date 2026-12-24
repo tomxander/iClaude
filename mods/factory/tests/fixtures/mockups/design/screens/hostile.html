@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- A mockup that tries to get out. capture-real.sh puts OUTSIDE and DESIGN in place. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0;url=OUTSIDE/refresh">
+<link rel="preconnect" href="OUTSIDE">
+<link rel="prefetch" href="OUTSIDE/prefetch">
+<link rel="stylesheet" href="file://DESIGN/tokens.css">
+<link rel="stylesheet" href="file://DESIGN/%2e%2e/outside.css">
+<link rel="stylesheet" href="file://DESIGN/linked.css">
+<link rel="stylesheet" href="OUTSIDE/style.css">
+<style>
+@import url(OUTSIDE/import.css);
+@font-face { font-family: x; src: url(OUTSIDE/font.woff2); }
+p { font-family: x; background: url(OUTSIDE/background.png); }
+</style>
+<script>addEventListener('load', () => { document.body.innerHTML = '<section data-state="default">RAN</section>' })</script>
+</head>
+<body onload="document.body.innerHTML = 'RAN'">
+<section data-state="default">
+<p class="probe">Probe</p>
+<form><input name="style"><input name="getAttribute"><input name="childNodes"></form>
+<img src="OUTSIDE/image.png" alt="" onerror="document.body.innerHTML = 'RAN'">
+<iframe src="OUTSIDE/frame"></iframe>
+<svg width="50" height="50" onload="alert(1)">
+<script>document.body.innerHTML = 'RAN'</script>
+<foreignObject width="9" height="9"><p>Foreign</p></foreignObject>
+<a href="javascript:alert(1)"><rect width="9" height="9" onclick="alert(1)"/></a>
+<image href="OUTSIDE/drawing.png" width="9" height="9"/>
+</svg>
+</section>
+</body>
+</html>

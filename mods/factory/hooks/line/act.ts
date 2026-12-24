@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Place, Station, Strays } from '../../types'
-import { numbered, stationProblems } from '../checks/station-checks'
+import { checkStation, numbered } from '../checks/station-checks'
 import { foundIn, readDesign } from '../docs/files'
 import type { Found } from '../docs/files'
 import { freshStrays, listOf, resetBaseline } from '../guard/watch'
@@ -278,10 +278,10 @@ async function approve(
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
-  const problems = await stationProblems($, home, station)
+  const { problems, unchecked } = await checkStation($, home, station)
 
   if (problems.length > 0) {
-    return `${title} can’t be approved yet. Ask Claude to fix this:\n${numbered(problems)}`
+    return `${title} can’t be approved yet. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`
   }
 
   const strays = await freshStrays($, place)
@@ -291,7 +291,7 @@ async function approve(
   const isWhole =
     station === 'brief' &&
     wasHandedOver(kept, print) &&
-    (await stationProblems($, home, 'design')).length === 0
+    (await checkStation($, home, 'design')).problems.length === 0
   let isDone = false
   const moved = await moveLine($, place, withoutLine, async (line, now) => {
     if (isUnseen(line, before) || line.status[station] !== 'ready') {
@@ -319,19 +319,21 @@ async function approve(
 
   if ('refused' in moved) return moved.refused
 
-  const unchecked = strays.isWatchOff ? ` ${straysTold(strays)}` : ''
+  const notes = [strays.isWatchOff ? straysTold(strays) : '', unchecked ?? '']
+    .map(note => note && ` ${note}`)
+    .join('')
 
   if (isDone) {
-    return `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${unchecked}`
+    return `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${notes}`
   }
 
   const found = await setGoing($, moved.line, home, 'approve')
 
   if (station === 'design') {
-    return `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${unchecked}`
+    return `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${notes}`
   }
 
-  return `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${unchecked}`
+  return `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${notes}`
 }
 
 async function back(

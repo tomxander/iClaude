@@ -143,4 +143,34 @@ describe('contrast', () => {
     expect(found([art, box({ fill: '#fff' }), text('#fff')]).length).toBe(1)
     expect(found([{ ...art, x: 300 }, text('#fff')]).length).toBe(1)
   })
+
+  test('a state is named, and the lines of one text are one problem', () => {
+    const lines = ['Warm the oil', 'over a low heat'].map(s => ({
+      ...text('rgb(170, 170, 170)', { s }),
+      whole: 'Warm the oil over a low heat',
+    })) as Paint[]
+
+    expect(contrastProblems('home', capture(lines), ', state "empty"')).toEqual([
+      'screens/home.html, state "empty": the text "Warm the oil over a low heat" has contrast 2.32:1 and needs 4.5:1.',
+    ])
+  })
+
+  test('a box cut off by a parent is under a text only where it shows', () => {
+    const corners: [number, number, number, number] = [0, 0, 0, 0]
+    const dark = box({ fill: '#000', clip: { x: 0, y: 0, w: 390, h: 20, corners } })
+
+    expect(found([dark, text('#000')])).toEqual([])
+    expect(found([{ ...dark, clip: { ...dark.clip!, h: 100 } }, text('#000')])).toHaveLength(1)
+  })
+
+  test('a turned box and its text are met where they are drawn', () => {
+    // A quarter turn about (200, 200): the box goes from the left to the top.
+    const turn: [number, number, number, number, number, number] = [0, 1, -1, 0, 400, 0]
+    const stamp = box({ x: 0, y: 190, w: 100, h: 20, fill: '#000', turn })
+
+    expect(found([stamp, { ...text('#000'), x: 10, y: 205, w: 60, turn } as Paint])).toHaveLength(1)
+    // Now on the page at (200, 40).
+    expect(found([stamp, { ...text('#000'), x: 170, y: 45, w: 60 } as Paint])).toHaveLength(1)
+    expect(found([stamp, { ...text('#000'), x: 10, y: 205, w: 60 } as Paint])).toEqual([])
+  })
 })

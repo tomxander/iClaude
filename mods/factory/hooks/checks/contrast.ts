@@ -4,6 +4,7 @@ type Rgb = [number, number, number]
 type Colour = { rgb: Rgb; alpha: number }
 type Box = Extract<Paint, { k: 'box' }>
 type Text = Extract<Paint, { k: 'text' }>
+type Turn = NonNullable<Paint['turn']>
 
 const WHITE: Rgb = [255, 255, 255]
 const SHOWN = 40
@@ -110,12 +111,37 @@ const isOpaque = (box: Box) =>
   (box.gradient !== undefined &&
     box.gradient.stops.every(stop => colourOf(stop).alpha === 1))
 
+type Point = { x: number; y: number }
+
+const isWithin = (
+  { x, y }: Point,
+  area: { x: number; y: number; w: number; h: number },
+) =>
+  x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h
+
+/** Where on the page a point of a turned thing is. */
+const turned = ({ x, y }: Point, [a, b, c, d, e, f]: Turn): Point => ({
+  x: a * x + c * y + e,
+  y: b * x + d * y + f,
+})
+
+/** The point of a turned thing that is at this place on the page. */
+const turnedBack = ({ x, y }: Point, [a, b, c, d, e, f]: Turn): Point => {
+  const scale = a * d - b * c
+
+  return {
+    x: (d * (x - e) - c * (y - f)) / scale,
+    y: (a * (y - f) - b * (x - e)) / scale,
+  }
+}
+
 /** A text's `y` is its baseline: this is about the middle of its letters. */
 const isUnder = (box: Exclude<Paint, Text>, text: Text) => {
-  const x = text.x + text.w / 2
-  const y = text.y - text.size * 0.3
+  const middle = { x: text.x + text.w / 2, y: text.y - text.size * 0.3 }
+  const onPage = text.turn ? turned(middle, text.turn) : middle
+  const point = box.turn ? turnedBack(onPage, box.turn) : onPage
 
-  return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h
+  return isWithin(point, box) && (!box.clip || isWithin(point, box.clip))
 }
 
 /**
@@ -157,14 +183,21 @@ function backdrops(capture: Capture, at: number, text: Text) {
   return colours
 }
 
-/** Each text of a screen that fails AA on what is beneath it. */
-export function contrastProblems(screen: string, capture: Capture): string[] {
+/**
+ * Each text of a screen that fails AA on what is beneath it, once however many
+ * lines it takes. `where` says more of which picture of the screen it is.
+ */
+export function contrastProblems(
+  screen: string,
+  capture: Capture,
+  where = '',
+): string[] {
   const problems = new Set<string>()
 
   capture.paint.forEach((text, at) => {
     if (text.k !== 'text' || text.s.trim() === '') return
 
-    const named = `screens/${screen}.html: the text "${Array.from(text.s).slice(0, SHOWN).join('')}"`
+    const named = `screens/${screen}.html${where}: the text "${Array.from(text.whole ?? text.s).slice(0, SHOWN).join('')}"`
 
     try {
       const colour = colourOf(text.color)

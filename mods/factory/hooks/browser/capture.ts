@@ -1,0 +1,175 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { Capture, Paint, StateName } from '../../types'
+import { NAME_FORM, SCREEN_NAME } from '../docs/brief'
+import { isRecord } from '../line/keep'
+import { statOf } from '../line/place'
+
+const KEPT = { plugin: 'factory', key: 'browser' } as const
+
+/** Names a browser goes by on the path, in the order to try them. */
+const NAMES = ['google-chrome', 'chromium', 'chromium-browser']
+
+const MAC = [
+  'Google Chrome.app/Contents/MacOS/Google Chrome',
+  'Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+]
+
+const WINDOWS = [
+  'Google\\Chrome\\Application\\chrome.exe',
+  'Microsoft\\Edge\\Application\\msedge.exe',
+]
+
+/** Longer than the script allows itself, for it to end its Chrome itself. */
+const TIMEOUT_MS = 40_000
+
+export const NO_BROWSER = 'no Chrome, Chromium or Edge was found on this machine'
+
+async function isFile($: EngineInterface, path: string): Promise<boolean> {
+  const found = await statOf($, path).catch(() => null)
+
+  return found?.kind === 'file'
+}
+
+/** Every place a browser may be, in the order to look. */
+async function placesFor($: EngineInterface): Promise<string[]> {
+  const asked = await $.env.get('CHROME_PATH')
+  const home = await $.env.get('HOME')
+  const local = await $.env.get('LOCALAPPDATA')
+  // Windows has none of these names on its path.
+  const folders = ((await $.env.get('PATH')) ?? '')
+    .split(':')
+    .filter(folder => folder.startsWith('/'))
+  const drives = ['C:\\Program Files', 'C:\\Program Files (x86)', local]
+
+  return [
+    ...(asked ? [asked] : []),
+    ...NAMES.flatMap(name => folders.map(folder => `${folder}/${name}`)),
+    ...MAC.flatMap(app => [
+      `/Applications/${app}`,
+      ...(home ? [`${home}/Applications/${app}`] : []),
+    ]),
+    ...WINDOWS.flatMap(app =>
+      drives.filter(Boolean).map(drive => `${drive}\\${app}`),
+    ),
+    '/opt/pw-browsers/chromium',
+  ]
+}
+
+/**
+ * The browser to take pictures with, or undefined where there is none. One
+ * found is kept for the session while it is there; one not found is looked for
+ * again, since the person may put one there.
+ */
+export async function findBrowser(
+  $: EngineInterface,
+): Promise<string | undefined> {
+  const { value: kept } = await $.state.get(KEPT)
+
+  if (kept && (await isFile($, kept))) return kept
+
+  for (const path of await placesFor($)) {
+    if (await isFile($, path)) {
+      await $.state.set(KEPT, path)
+
+      return path
+    }
+  }
+
+  return undefined
+}
+
+const isPaint = (value: unknown): value is Paint =>
+  isRecord(value) &&
+  ['x', 'y', 'w'].every(key => typeof value[key] === 'number') &&
+  ((value.k === 'box' && Array.isArray(value.border)) ||
+    (value.k === 'text' &&
+      typeof value.s === 'string' &&
+      typeof value.color === 'string') ||
+    (value.k === 'svg' && typeof value.inner === 'string'))
+
+function captureFrom(text: string): Capture | undefined {
+  let value: unknown
+
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+
+  return isRecord(value) &&
+    typeof value.w === 'number' &&
+    typeof value.h === 'number' &&
+    typeof value.bg === 'string' &&
+    Array.isArray(value.paint) &&
+    value.paint.every(isPaint)
+    ? (value as Capture)
+    : undefined
+}
+
+/**
+ * Reads one state of a mockup as a browser draws it, at a width. Never throws:
+ * `failed` says why there is no picture, in words that end a sentence.
+ */
+export async function capture(
+  $: EngineInterface,
+  {
+    root,
+    screen,
+    width,
+    state,
+    png,
+  }: {
+    root: string
+    screen: string
+    width: 390 | 1440
+    state: StateName
+    png: boolean
+  },
+): Promise<Capture | { failed: string }> {
+  if (!SCREEN_NAME.test(screen)) {
+    return { failed: `"${screen}" is no screen name; use ${NAME_FORM}` }
+  }
+
+  try {
+    const browser = await findBrowser($)
+
+    if (browser === undefined) return { failed: NO_BROWSER }
+
+    const ran = await $.process.run(
+      [
+        'node',
+        `${$.plugin.root}/scripts/capture.mjs`,
+        browser,
+        `${root}/.factory/design/screens/${screen}.html`,
+        String(width),
+        state,
+        png ? 'png' : 'nopng',
+      ],
+      { timeoutMs: TIMEOUT_MS },
+    )
+
+    if (ran.exitCode !== 0) {
+      const last = ran.stderr.trim().split(/\r?\n/).pop()?.trim()
+
+      return { failed: last || 'the browser script gave no reason' }
+    }
+    if (ran.isStdoutTruncated) {
+      return { failed: 'there is too much on the screen to read' }
+    }
+
+    return (
+      captureFrom(ran.stdout) ?? {
+        failed: 'what the browser script answered could not be read',
+      }
+    )
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error)
+
+    return {
+      failed: /ENOENT|not found|cannot start/i.test(why)
+        ? 'Node 22 or newer is needed to take pictures and could not be started'
+        : why,
+    }
+  }
+}

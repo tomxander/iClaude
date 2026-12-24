@@ -1,3 +1,4 @@
+import type { StateName } from '../../types'
 import { NAME_FORM, SCREEN_NAME, parseBrief } from '../docs/brief'
 import { STATES, parseFlows } from '../docs/flows'
 import { parseTokens } from '../docs/tokens'
@@ -129,6 +130,13 @@ const statesIn = (markup: string) =>
       ),
     ].map(found => found[1]!),
   )
+
+/** The states a mockup has a section for, in the order they are shown. */
+export function statesOf(html: string): StateName[] {
+  const found = statesIn(markupOf(html))
+
+  return STATES.filter(state => found.has(state))
+}
 
 /** The variables a mockup reads that neither it nor `declared` declares. */
 function undeclaredIn(markup: string, declared: Set<string>) {
