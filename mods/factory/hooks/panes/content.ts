@@ -51,6 +51,9 @@ export type Content = {
   hint?: string // the command, for where no button can be pressed
 }
 
+/** Claude builds in its turns, and nothing sets it going by itself. */
+const TO_BUILD = `To have Claude build the app, type: ${GO_ON}`
+
 const NOT_STARTED = 'Claude did not start'
 
 /** Names and reasons shown before the rest are only counted. */
@@ -126,6 +129,8 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
   }
 
   if (!isApprovable(station)) {
+    const isNext = station === 'build' && !isRunning && going?.is !== 'asked'
+
     return {
       ...plain,
       heading:
@@ -135,8 +140,14 @@ export function contentOf(shown: Shown, isShort: boolean): Content {
             ? 'The design is approved. The app is next.'
             : isRunning
               ? 'Claude is building the app'
-              : 'The design is approved. The app is being built.',
-      body: [...said, [{ text: TO_REOPEN }]],
+              : 'The design is approved. Building comes next.',
+      body: [
+        ...said,
+        ...(isNext
+          ? [[{ text: isShort ? `Type: ${GO_ON}` : TO_BUILD }]]
+          : []),
+        [{ text: TO_REOPEN }],
+      ],
     }
   }
 

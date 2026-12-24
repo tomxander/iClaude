@@ -7,6 +7,9 @@ import { BRIEF, GOOD } from '../fixtures/design'
 import { atBrief, atBuild, atDesign, briefReady, designReady } from '../fixtures/lines'
 import { atTable, factory, station, withPrint } from '../fixtures/person'
 
+/** What the person can type for Claude to go on. */
+const GO_ON = 'go on with the factory line'
+
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
 type Seat = {
@@ -171,12 +174,14 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
-    test('Build says the app is being built, and promises no Review or Ship', async ($, on) => {
+    test('Build says what comes next, and promises no Review or Ship', async ($, on) => {
       await atTable(on, atBuild())
       const ui = await mounted($, surface)
       const text = await read(ui)
 
-      expect(text).toContain('The design is approved. The app is being built.')
+      expect(text).toContain('The design is approved. Building comes next.')
+      expect(text).toContain(`To have Claude build the app, type: ${GO_ON}`)
+      expect(text).not.toContain('being built')
       expect(text).toContain('/factory back design')
       expect(text).toMatch(/✓\s+Design\s+approved/)
       expect(text).toContain('3 screens · system v1')
@@ -784,7 +789,6 @@ describe('the line pane: having Claude do it', () => {
 })
 
 describe('the line pane: Claude did not start', () => {
-  const GO_ON = 'go on with the factory line'
 
   for (const [name, line, next] of [
     ['design', briefReady(), 'Go on with the design.'],
@@ -861,7 +865,7 @@ describe('the line pane: Claude did not start', () => {
     expect(await read(ui)).toContain('Claude is building the app')
     await endTurn($)
     await clock.advance(1000)
-    expect(await read(ui)).toContain('The app is being built.')
+    expect(await read(ui)).toContain('Building comes next.')
   })
 
   test('it is over once a turn starts, and with the line', async ($, on) => {
@@ -985,7 +989,16 @@ describe('the line pane: at Build', () => {
     expect(await read(ui)).toContain('Claude is building the app')
     await endTurn($)
     expect(await read(ui)).not.toContain('Claude is building the app')
-    expect(await read(ui)).toContain('The design is approved. The app is being built.')
+    expect(await read(ui)).toContain('The design is approved. Building comes next.')
+  })
+
+  test('while Claude is at it, it is not told how to set it going', async ($, on) => {
+    await atTable(on, atBuild())
+    const ui = await mounted($)
+
+    await startTurn($)
+    expect(await read(ui)).not.toContain(GO_ON)
+    expect(await read(ui)).toContain('/factory back design')
   })
 })
 
@@ -1068,12 +1081,19 @@ describe('the line pane: in little room above the prompt', () => {
     })
   }
 
-  test('at Build in 6 narrow rows all that is said is seen', async ($, on) => {
+  test('at Build in 6 narrow rows how to go on is above the fold', async ($, on) => {
     await atTable(on, atBuild())
-    const text = await read(await inline($, 38, 6))
+    const ui = await inline($, 38, 6)
+
+    expect(await above(ui)).toContain(`Type: ${GO_ON}`)
+    expect(await read(ui)).toContain('/factory back design')
+  })
+
+  test('at Build a count that has no room is no reason to scroll', async ($, on) => {
+    await atTable(on, atBuild())
+    const text = await read(await inline($, 38, 7))
 
     expect(text).toContain('/factory back design')
-    // A count that has no room is no reason to scroll.
     expect(text).not.toContain('↓')
     expect(text).not.toContain('3 screens')
   })
