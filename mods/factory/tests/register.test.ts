@@ -927,7 +927,7 @@ describe('register: a worktree', () => {
     expect((await write($, `${COPY}/.factory/brief.md`)).result).toBe('ran')
     for (const path of ['/work', '/sibling']) {
       expect(said(await write($, `${path}/.factory/brief.md`)), path).toBe(
-        `The factory's files are in ${COPY}/.factory/. Write ${COPY}/.factory/brief.md instead.`,
+        `The factory's files are in ${COPY}/.factory/. Write ${COPY}/.factory/brief.md instead. An agent that may not write there hands the text back to the session that started it.`,
       )
     }
     for (const path of ['/else/a.ts', '/tmp/a.ts', '~/.claude/a.md']) {
@@ -1156,5 +1156,176 @@ describe('register: the project’s other worktrees', () => {
 
     expect((await write($, '/else/a.ts')).result).toBe('ran')
     expect(asked.includes('/else')).toBe(false)
+  })
+})
+
+describe('register: copies seen from the main checkout', () => {
+  const AT_BRIEF =
+    'The factory line is at Brief. App code starts once the person approves the brief and then the design, each with /factory approve. Until then, write only under .factory/.'
+  const AT_DESIGN =
+    'The factory line is at Design. App code starts once the person approves the design with /factory approve. Until then, write only under .factory/.'
+  const LINE_FILE =
+    ".factory/line.json is the factory's own file. Only the factory moves the line."
+  const BRIEF_FROZEN =
+    'The brief is approved and frozen. The person can reopen it with /factory back brief.'
+  const DESIGN_FROZEN =
+    'The design is approved and frozen. The person can reopen it with /factory back design.'
+
+  for (const folder of ['', '/pkg']) {
+    const home = `/work${folder}`
+    const NESTED = `${home}/.claude/worktrees/agent-1`
+    const INNER = `${home}/.factory/wt`
+    const VENDOR = `${home}/vendor/lib`
+    const where = folder === '' ? 'the repository root' : 'a subfolder'
+    const redirect = (path: string) =>
+      `The factory's files are in ${home}/.factory/. Write ${home}/${path} instead. An agent that may not write there hands the text back to the session that started it.`
+
+    const at = async (on: On, line: Line) => {
+      const { files, store } = await projectAt(line)
+      const rehomed = (key: string) => key.replace('/work', home)
+      const moved = <T>(from: Record<string, T>) =>
+        Object.fromEntries(
+          Object.entries(from).map(([key, value]) => [rehomed(key), value]),
+        )
+
+      return session(on, {
+        files: {
+          ...moved(files),
+          '/work/.git/HEAD': '',
+          [`${home}/src/deep/a`]: '',
+          ...Object.fromEntries(
+            [NESTED, INNER, '/beside'].flatMap(top => [
+              [`${top}/.git`, ''],
+              [`${top}${folder}/a`, ''],
+            ]),
+          ),
+          [`${VENDOR}/.git/HEAD`]: '',
+        },
+        store: moved(store),
+        git: {
+          '/work': '/work',
+          [NESTED]: '/work',
+          [INNER]: '/work',
+          '/beside': '/work',
+          [VENDOR]: VENDOR,
+        },
+        root: home,
+      })
+    }
+    const told = async ($: Engine, path: string) =>
+      said(await write($, path, { agentId: 'a1' }))
+
+    test(`at Brief, the line at ${where}`, async ($, on) => {
+      await at(on, atBrief())
+
+      for (const top of [NESTED, INNER, '/beside']) {
+        const project = `${top}${folder}`
+        const expected = {
+          '.factory/notes.md': redirect('.factory/notes.md'),
+          '.factory/brief.md': redirect('.factory/brief.md'),
+          '.factory/line.json': LINE_FILE,
+          'src/a.ts': AT_BRIEF,
+        }
+        for (const [path, text] of Object.entries(expected)) {
+          expect(await told($, `${project}/${path}`), `${top} ${path}`).toBe(text)
+        }
+      }
+    })
+
+    test(`at Design, the line at ${where}`, async ($, on) => {
+      await at(on, atDesign())
+
+      for (const top of [NESTED, INNER, '/beside']) {
+        const project = `${top}${folder}`
+        const expected = {
+          '.factory/design/x.md': redirect('.factory/design/x.md'),
+          '.factory/brief.md': BRIEF_FROZEN,
+          '.factory/line.json': LINE_FILE,
+          'src/a.ts': AT_DESIGN,
+        }
+        for (const [path, text] of Object.entries(expected)) {
+          expect(await told($, `${project}/${path}`), `${top} ${path}`).toBe(text)
+        }
+      }
+    })
+
+    test(`at Build, the line at ${where}`, async ($, on) => {
+      await at(on, atBuild())
+
+      for (const top of [NESTED, '/beside']) {
+        const project = `${top}${folder}`
+        const expected = {
+          '.factory/design/x.md': DESIGN_FROZEN,
+          '.factory/brief.md': BRIEF_FROZEN,
+          '.factory/line.json': LINE_FILE,
+        }
+        for (const [path, text] of Object.entries(expected)) {
+          expect(await told($, `${project}/${path}`), `${top} ${path}`).toBe(text)
+        }
+        for (const path of ['src/a.ts', '.factory/notes.md']) {
+          const { result } = await write($, `${project}/${path}`)
+          expect(result, `${top} ${path}`).toBe('ran')
+        }
+      }
+    })
+
+    test(`another repository inside stays the project’s, the line at ${where}`, async ($, on) => {
+      await at(on, atBrief())
+
+      for (const path of ['src/a.ts', '.factory/notes.md', '.factory/line.json']) {
+        expect(await told($, `${VENDOR}/${path}`), path).toBe(AT_BRIEF)
+      }
+    })
+
+    test(`a worktree the session is in, the line at ${where}`, async ($, on) => {
+      const { moveTo } = await at(on, atDesign())
+      moveTo(`${NESTED}${folder}`)
+
+      expect(said(await write($, '.factory/design/x.md'))).toBe(
+        `The factory's files are in ${home}/.factory/. Write ${home}/.factory/design/x.md instead. If this session may not write there, leave the worktree first with ExitWorktree.`,
+      )
+      expect(said(await write($, '.factory/brief.md'))).toBe(BRIEF_FROZEN)
+      expect(said(await write($, 'src/a.ts'))).toBe(AT_DESIGN)
+      expect((await write($, `${home}/.factory/design/x.md`)).result).toBe('ran')
+    })
+  }
+
+  test('what is outside the project in a nested copy is free', async ($, on) => {
+    const NESTED = '/work/pkg/.claude/worktrees/agent-1'
+    const { files, store } = await projectAt(atBrief())
+    await session(on, {
+      files: {
+        '/work/pkg/.factory/line.json': files[LINE]!,
+        '/work/.git/HEAD': '',
+        [`${NESTED}/other/a`]: '',
+      },
+      store: { 'line:/work/pkg': store['line:/work'] },
+      git: { '/work': '/work', [NESTED]: '/work' },
+      root: '/work/pkg',
+      disk: { links: { '/work/pkg/.factory/out': `${NESTED}/other` } },
+    })
+
+    expect((await write($, `${NESTED}/other/b.ts`)).result).toBe('ran')
+    // Not by a link under .factory/, which may lead nowhere else.
+    expect(said(await write($, '.factory/out/b.ts'))).toBe(AT_BRIEF)
+    expect(said(await write($, `${NESTED}/pkg/b.ts`))).toBe(AT_BRIEF)
+  })
+
+  test('git is asked only where a copy would be judged otherwise', async ($, on) => {
+    const deep = { '/work/.git/HEAD': '', '/work/src/deep/a': '' }
+    const brief = await session(on, { line: atBrief(), files: deep })
+
+    await write($, 'src/deep/b.ts')
+    await write($, '.factory/notes.md')
+    expect(brief.asked.includes('/work/src/deep')).toBe(false)
+    expect(brief.asked.includes('/work/.factory')).toBe(false)
+  })
+
+  test('nor is it for app code at Build', async ($, on) => {
+    const deep = { '/work/src/deep/a': '' }
+    const { asked } = await session(on, { line: atBuild(), files: deep })
+
+    expect((await write($, 'src/deep/b.ts')).result).toBe('ran')
+    expect(asked.includes('/work/src/deep')).toBe(false)
   })
 })

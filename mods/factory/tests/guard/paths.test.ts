@@ -153,6 +153,7 @@ describe('paths', () => {
     expect(at('.factory/design/flows.md', DESIGN)).toBe(
       "The factory's files are in /work/.factory/. Write /work/.factory/design/flows.md instead. If this session may not write there, leave the worktree first with ExitWorktree.",
     )
+    expect(at('.factory/brief.md', DESIGN)).toMatch(/brief is approved and frozen/)
     expect(at('.factory/line.json', DESIGN)).toMatch(/Only the factory/)
     expect(at('src/a.ts', BUILD)).toBe(undefined)
     expect(at('.factory/design/flows.md', BUILD)).toBe(DESIGN_FROZEN)

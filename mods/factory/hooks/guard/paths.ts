@@ -84,15 +84,17 @@ function refusalInCopy(
   home: string,
   isAway: boolean,
 ): string | undefined {
-  const isFactory = /^\.factory\/(?!line\.json$)/i.test(inside)
+  // What the line's home refuses too is not to be sent there.
+  const refusal = refusalAt(inside, kept)
 
-  if (!isFactory || blockOf(kept) === undefined) return refusalAt(inside, kept)
+  if (refusal !== undefined) return refusal
+  if (!isKeptUnder(inside) || blockOf(kept) === undefined) return undefined
 
   const instead = `The factory's files are in ${home}/.factory/. Write ${home}/${inside} instead.`
 
   return isAway
     ? `${instead} If this session may not write there, leave the worktree first with ExitWorktree.`
-    : instead
+    : `${instead} An agent that may not write there hands the text back to the session that started it.`
 }
 
 /**
@@ -177,27 +179,49 @@ async function landingOf(
 }
 
 /**
- * Why the line refuses a write in another copy of its repository, a worktree
- * a subagent was given say: it is judged as the same path of the project.
+ * Where a write lands in another copy of the line's repository, a worktree a
+ * subagent was given say: the same path of the project, null outside it.
+ * Undefined where it lands in no other copy.
  */
-async function refusalElsewhere(
+async function insideOther(
   $: EngineInterface,
   { path, folder }: Landing,
-  { home, isWorktree }: Place,
-  kept: Kept,
-): Promise<string | undefined> {
+  { home, root, isWorktree }: Place,
+): Promise<string | null | undefined> {
   const theirs = await copyAt($, folder)
   const ours = theirs && (await copyAt($, home))
 
-  if (!ours || !(await isSameRepository($, ours, theirs))) return undefined
+  if (!ours || theirs.top === ours.top) return undefined
+
+  // The session's own worktree is judged by its root.
+  const isOwn =
+    isWorktree &&
+    within(path, root) !== null &&
+    within(root, theirs.top) !== null
+
+  if (isOwn || !(await isSameRepository($, ours, theirs))) return undefined
 
   const project = within(home, ours.top)
-  const inside =
-    project === null ? null : within(path, `${theirs.top}/${project}`)
 
-  return inside === null
-    ? undefined
-    : refusalInCopy(inside, kept, home, isWorktree)
+  return project === null ? null : within(path, `${theirs.top}/${project}`)
+}
+
+/**
+ * Whether a write at `inside` the project is judged otherwise where a copy is
+ * nested there: by a `.factory/` further down, or, with the line in a
+ * subfolder, as app code that is no part of the project.
+ */
+async function isCopyToTell(
+  $: EngineInterface,
+  inside: string,
+  home: string,
+  block: string | undefined,
+): Promise<boolean> {
+  if (/\/\.factory\//i.test(inside)) return true
+  if (block === undefined) return false
+  if (isKeptUnder(inside)) return inside.split('/').length > 2
+
+  return !(await $.fs.exists(`${home}/.git`))
 }
 
 /** Why an editing tool may not write `path` now, or undefined where it may. */
@@ -223,18 +247,35 @@ export async function refusedWrite(
   const cwd = await $.session.cwd()
   const home = isWorktree ? place.home : root
   const refusal = refusalFor(named, cwd, root, kept, home)
-
-  if (refusal !== undefined) return refusal
-
   // The first reading is the one this disk opens.
   const target = resolved(readingsOf(named, root)[0]!, cwd)
   const landing = await landingOf($, target)
 
   if (landing === undefined) {
-    return `The factory can't tell where ${named} leads, so it was not written.`
+    return (
+      refusal ??
+      `The factory can't tell where ${named} leads, so it was not written.`
+    )
   }
 
   const realRoot = isWorktree ? root : place.home
+  const inHome = within(landing.path, place.home)
+  const inside = within(landing.path, realRoot) ?? inHome
+  const isNamedKept = isKeptUnder(within(target, home))
+  const other =
+    inside !== null && (await isCopyToTell($, inside, place.home, block))
+      ? await insideOther($, landing, place)
+      : undefined
+  const judged = (path: string | null | undefined) =>
+    typeof path === 'string'
+      ? refusalInCopy(path, kept, place.home, isWorktree)
+      : undefined
+
+  // A copy nested in the project is no part of it, but a name under the
+  // project's own .factory/ is held by the project's rules as well.
+  if (other !== undefined && !isNamedKept) return judged(other)
+  if (refusal !== undefined) return refusal
+
   const refusedThere = refusalFor(
     landing.path,
     realRoot,
@@ -244,13 +285,7 @@ export async function refusedWrite(
   )
 
   if (refusedThere !== undefined) return refusedThere
+  if (isNamedKept && !isKeptUnder(inHome)) return block
 
-  const inHome = within(landing.path, place.home)
-
-  if (isKeptUnder(within(target, home)) && !isKeptUnder(inHome)) return block
-  if (inHome !== null || within(landing.path, realRoot) !== null) {
-    return undefined
-  }
-
-  return refusalElsewhere($, landing, place, kept)
+  return judged(inside === null ? await insideOther($, landing, place) : other)
 }
