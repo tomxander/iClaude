@@ -346,6 +346,19 @@ describe('the shape of line.json', () => {
     expect(lineFrom(textOf({}))).toEqual(atBrief())
   })
 
+  test('the print of the approved brief is kept, and may be missing', () => {
+    const briefPrint = 'a1'.repeat(32)
+
+    expect(lineFrom(textOf({ briefPrint }))).toEqual({
+      ...atBrief(),
+      briefPrint,
+    })
+    // Only a claim to compare with, so a broken one is as good as none.
+    for (const broken of [null, 7, '', 'abc', {}]) {
+      expect(lineFrom(textOf({ briefPrint: broken }))).toEqual(atBrief())
+    }
+  })
+
   test('a wrong shape is refused', () => {
     const { ship: _ship, ...short } = atBrief().status
     const wrong = [

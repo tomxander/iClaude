@@ -249,6 +249,17 @@ describe('the gate on "design ready"', () => {
     )
   })
 
+  test('a token that reads one declared nowhere', () => {
+    const tokens = TOKENS.replace(
+      '--color-muted: #555;',
+      '--color-muted: var(--color-papr); --color-soft: var(--color-ink);',
+    )
+
+    expect(problems({ tokens })).toEqual([
+      'tokens.css: --color-muted uses var(--color-papr), which is not declared.',
+    ])
+  })
+
   test('a token that is declared nowhere', () => {
     const home = `${mockup(['default'])}${styled(
       ':root{--gap:var(--space-1)} /* var(--color-old) */ .a--b:hover{gap:var(--gap);color:var( --color-acent, var(--color-ink))}',

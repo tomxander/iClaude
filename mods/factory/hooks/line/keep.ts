@@ -22,7 +22,12 @@ export type Lapse = 'changed' | 'unrecorded'
 export type Kept = { version: number } & (
   | { kind: 'none' }
   | { kind: 'damaged'; what: Damage }
-  | { kind: 'line'; line: Line; lapse?: Lapse }
+  | {
+      kind: 'line'
+      line: Line
+      lapse?: Lapse
+      claimed?: Line // with `lapse`: the line as written, approvals and all
+    }
 )
 
 const STATUSES: readonly Status[] = [
@@ -102,6 +107,10 @@ async function keepRecord<T>(
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A SHA-256 as `fingerprint` writes one. */
+const isPrint = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value !== ''
 
@@ -122,7 +131,8 @@ export function lineFrom(text: string): Line | null {
 
   if (!isRecord(value)) return null
 
-  const { version, name, idea, station, status, systemVersion } = value
+  const { version, name, idea, station, status, systemVersion, briefPrint } =
+    value
   const current = STATIONS.indexOf(station as Station)
 
   if (
@@ -164,6 +174,7 @@ export function lineFrom(text: string): Line | null {
       STATIONS.map(each => [each, status[each]]),
     ) as Line['status'],
     systemVersion: systemVersion as number,
+    ...(isPrint(briefPrint) && { briefPrint }),
   }
 }
 
@@ -352,7 +363,7 @@ async function checked(
       kind: 'line',
       line: honoured(line, recorded, current),
       version,
-      ...(broken && { lapse }),
+      ...(broken && { lapse, claimed: line }),
     }
   } catch {
     return { kind: 'damaged', what: 'approved', version }

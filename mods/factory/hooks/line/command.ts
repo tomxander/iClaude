@@ -10,10 +10,7 @@ import { readLine } from './keep'
 import type { Lapse } from './keep'
 import { TITLES, isApprovable } from './moves'
 import { placeOf } from './place'
-import { isJustReady } from './readied'
-
-const TOO_SOON =
-  'It became ready just now. Have a look first, then type /factory approve again.'
+import { TOO_SOON, isJustReady } from './readied'
 
 /** What `/factory <args>` asks for; what is no `Action` anyone may ask. */
 export function actionOf(

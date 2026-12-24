@@ -133,7 +133,7 @@ You have no browser, so go through every file as the check would, by reading and
 
 1. Each screen in the brief and in `flows.md` has its file, and each state a flow names has its `section`.
 2. In `screens/`, search for `#[0-9a-fA-F]{3}`, `(rgb|hsl|oklch)a?\(` and `[0-9](px|rem|em)`. What is left is one of the values allowed above. Look for named colours too.
-3. Every `var(--...)` in `screens/` is declared.
+3. Every `var(--...)` is declared, in `tokens.css` too.
 4. Work out the layout at 390 and at 1440 from the CSS, and the contrast of each pair of colours in use.
 5. Read the screens in the order of the main flow, as that person, in that moment. Is it plain at every step what to do? Do names and numbers carry over? Is the memorable element there, and is the rest quiet?
 

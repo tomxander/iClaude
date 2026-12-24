@@ -7,6 +7,10 @@ export type Line = {
   station: Station
   status: Record<Station, Status>
   systemVersion: number // starts at 1 when Design is first ready; 0 until then
+  // SHA-256 of brief.md as the person approved it, to tell on a machine with
+  // no record whether it is still the one the design was made from. A claim to
+  // compare with, never an approval.
+  briefPrint?: string
 }
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
 export type Strays = {
@@ -99,7 +103,8 @@ declare module 'claude-code' {
       state: StateName
       critique: Critique | null
       // When a station last became ready, or when the turn it did so in ended.
-      readied: { at: number; isTurnOver: boolean }
+      // `isByApprove` where the person's own approval of the brief did it.
+      readied: { at: number; isTurnOver: boolean; isByApprove?: true }
       strays: Strays
       // The project of the session while its root is `at`, whatever git says;
       // `isLeaving` while Claude moves it to a worktree.

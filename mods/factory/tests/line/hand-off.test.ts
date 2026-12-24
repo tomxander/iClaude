@@ -296,3 +296,30 @@ describe('the station tool: critique', () => {
     expect(critique()).toBeUndefined()
   })
 })
+
+describe('the station tool: a critique of a mockup deleted since', () => {
+  test('ready drops what it says of that mockup, and no more', async ($, on) => {
+    const { files, critique } = await atTable(on, atDesign())
+    const gone = '/work/.factory/design/screens/old-app.html'
+    const rest = [FINDING, { area: 'flow', text: 'One step too many.' }]
+    files[gone] = files['/work/.factory/design/screens/home.html']!
+
+    await station($, {
+      action: 'critique',
+      critique: {
+        scores: SCORES,
+        findings: [{ ...FINDING, screen: 'old-app' }, ...rest],
+      },
+    })
+    expect(await station($, { action: 'ready' })).toMatch(/old-app\.html is in/)
+    expect(critique()?.findings).toHaveLength(3)
+
+    delete files[gone]
+    await station($, { action: 'ready' })
+    expect(critique()).toEqual({
+      scores: SCORES,
+      findings: rest,
+      systemVersion: 1,
+    })
+  })
+})

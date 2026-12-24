@@ -4,6 +4,8 @@ import type { On, PromptOrigin } from 'claude-code'
 
 import type { Critique, Line } from '../../types'
 import { BRIEF, GOOD } from './design'
+import { fingerprint } from '../../hooks/line/keep'
+import { engineOver } from './files'
 import type { Files } from './files'
 import { projectAt } from './lines'
 import { session } from './session'
@@ -90,6 +92,16 @@ export async function atTable(
     },
   }
 }
+
+/** The line with the print of the good brief it was approved with. */
+export const withPrint = async (line: Line): Promise<Line> => ({
+  ...line,
+  briefPrint: await fingerprint(
+    engineOver({ '/work/.factory/brief.md': BRIEF }),
+    '/work',
+    'brief',
+  ),
+})
 
 /** What `/factory <args>` answers. */
 export async function factory(

@@ -1,5 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
+export const TOO_SOON =
+  'It became ready just now. Have a look first, then type /factory approve again.'
+
 /** How soon after becoming ready an approval must have been sent before it. */
 const TOO_SOON_MS = 3000
 
@@ -8,6 +11,16 @@ const KEY = { plugin: 'factory', key: 'readied' } as const
 /** Notes that a station has just become ready for the person. */
 export async function noteReady($: EngineInterface): Promise<void> {
   await $.state.set(KEY, { at: await $.clock.now(), isTurnOver: false })
+}
+
+/**
+ * Notes that approving the brief made the design ready: a second approve sent
+ * with the first comes at once, from a keyboard too, and waits for no turn.
+ */
+export async function noteReadyByApprove($: EngineInterface): Promise<void> {
+  const at = await $.clock.now()
+
+  await $.state.set(KEY, { at, isTurnOver: true, isByApprove: true })
 }
 
 /** Counts from the end of the turn, when what waited for it is run. */
@@ -19,9 +32,17 @@ export async function noteTurnEnd($: EngineInterface): Promise<void> {
   }
 }
 
-/** Whether a station became ready too short a while ago to be looked at. */
-export async function isJustReady($: EngineInterface): Promise<boolean> {
+/**
+ * Whether a station became ready too short a while ago to be looked at;
+ * with `isByApprove`, only where approving the brief made it so.
+ */
+export async function isJustReady(
+  $: EngineInterface,
+  isByApprove = false,
+): Promise<boolean> {
   const { value } = await $.state.get(KEY)
 
-  return value !== undefined && (await $.clock.now()) - value.at < TOO_SOON_MS
+  if (!value || (isByApprove && !value.isByApprove)) return false
+
+  return (await $.clock.now()) - value.at < TOO_SOON_MS
 }

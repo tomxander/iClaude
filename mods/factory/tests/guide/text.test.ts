@@ -74,8 +74,14 @@ describe('what sets Claude going', () => {
 
   test('design files that are there are told of, whoever made them', () => {
     expect(stationPrompt(atDesign(), '/work')).not.toMatch(/there already/)
-    expect(stationPrompt(atDesign(), '/work', true)).toMatch(
+    expect(stationPrompt(atDesign(), '/work', 'foreign')).toMatch(
       /there already.*another brief.*replace them all/s,
+    )
+    expect(stationPrompt(atDesign(), '/work', 'begun')).toMatch(
+      /there already.*unfinished.*go on from them.*replace them all.*another app/s,
+    )
+    expect(stationPrompt(atDesign(), '/work', 'made')).toMatch(
+      /there already.*ask the person what should change.*keep the rest/is,
     )
   })
 
@@ -85,7 +91,8 @@ describe('what sets Claude going', () => {
     expect(text).toMatch(
       /factory:design-critic.*designer.*critic once more.*no further round.*"ready".*last critique/s,
     )
-    expect(text).toMatch(/delete.*mockups.*yourself/s)
+    // Before the critic, who reads every mockup there is.
+    expect(text).toMatch(/designer.*delete.*neither brief\.md nor flows\.md.*start the agent factory:design-critic/s)
     expect(text).toMatch(/shows the screen first/)
     expect(at(designReady())).toMatch(/factory:design-critic.*"critique"/)
   })

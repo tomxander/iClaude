@@ -34,7 +34,7 @@ export function register(on: On) {
     'tool.call',
     { tool: ['Bash', 'PowerShell', 'Monitor'] },
     async ($, e, next) => {
-      const refusal = await refusedCommand($, String(e.command))
+      const refusal = await refusedCommand($, String(e.command), e.tool)
 
       return refusal === undefined
         ? watchCommand($, () => next(e), () => next.signal.aborted)

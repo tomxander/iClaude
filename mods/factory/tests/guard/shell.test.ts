@@ -4,7 +4,8 @@ import { movesTheLine } from '../../hooks/guard/shell'
 import { atDesign, designReady } from '../fixtures/lines'
 import { atTable } from '../fixtures/person'
 
-const REFUSAL = 'Only the person moves the factory line. Ask them to type it.'
+const REFUSAL =
+  'Only the person moves the factory line: ask them to type it. If this command only mentions such a command, run that part on its own.'
 
 const MOVES = [
   'claude -p "/factory approve"',
@@ -21,6 +22,30 @@ const MOVES = [
   'npx @anthropic-ai/claude-code -p "/factory approve"',
   'if true; then claude -p "/factory approve"; fi',
   'P="/factory approve"\nclaude -p "$P"',
+  'cd /work && \\\nclaude -p "/factory approve"',
+  'env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE \\\n  claude -p "/factory approve"',
+  'timeout 60 \\\r\nclaude -p "/factory approve"',
+  'sleep 2 && \\\ntmux send-keys -t one "/factory approve" Enter',
+  "cat <<'E' > a.txt && \\\nclaude -p '/factory approve'\ntext\nE",
+  'out=`date`\nclaude -p "/factory approve"',
+  'npx -y @anthropic-ai/claude-code@latest -p "/factory approve"',
+  'npx @anthropic-ai/claude-code@2.1.358 -p "/factory approve"',
+  'npm exec claude -- -p "/factory approve"',
+  'pnpm dlx @anthropic-ai/claude-code -p "/factory approve"',
+  'yarn dlx @anthropic-ai/claude-code -p "/factory approve"',
+  'bun x claude -p "/factory approve"',
+  'env -C /work claude -p "/factory approve"',
+  'sudo -u me claude -p "/factory approve"',
+  'sudo -n claude -p "/factory approve"',
+  'stdbuf -oL claude -p "/factory approve"',
+  '</dev/null claude -p "/factory approve"',
+  '2>&1 >out.txt claude -p "/factory approve"',
+]
+
+const POWERSHELL = [
+  'cd C:\\work; `\nclaude -p "/factory approve"',
+  'cd C:\\\nclaude -p "/factory approve"',
+  'Start-Process claude -ArgumentList "/factory approve"',
 ]
 
 const MENTIONS = [
@@ -36,6 +61,9 @@ const MENTIONS = [
   'claude -p "/factory status"',
   'claude -p "/factory a tip calculator"',
   'tmux ls',
+  'npm install claude-code # then /factory approve',
+  'echo "/factory approve" > claude',
+  'echo "/factory approve" \\\n  claude',
   'grep -rl "/factory approve" . | xargs grep claude',
   'if grep -q claude a.md; then echo "/factory approve"; fi',
 ]
@@ -50,6 +78,12 @@ describe('a command that would move the line for the person', () => {
   for (const command of MENTIONS) {
     test(`is not a mention: ${command}`, () => {
       expect(movesTheLine(command)).toBe(false)
+    })
+  }
+
+  for (const command of POWERSHELL) {
+    test(`is known in PowerShell: ${command}`, () => {
+      expect(movesTheLine(command, 'PowerShell')).toBe(true)
     })
   }
 

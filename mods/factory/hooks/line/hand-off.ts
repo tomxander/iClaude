@@ -79,6 +79,23 @@ const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>) =>
 const STOP =
   "Stop here: don't go on to the next station. Tell the person in a few lines what there is to look at, and ask them to type /factory approve or say what to change."
 
+/** Drops what the critique says of mockups deleted since. */
+async function pruneCritique($: EngineInterface, home: string): Promise<void> {
+  const key = { plugin: 'factory', key: 'critique' } as const
+  const { value } = await $.state.get(key)
+
+  if (!value) return
+
+  const screens = await screenNames($, home)
+  const findings = value.findings.filter(
+    ({ screen }) => screen === undefined || screens.includes(screen),
+  )
+
+  if (findings.length < value.findings.length) {
+    await $.state.set(key, { ...value, findings })
+  }
+}
+
 async function ready($: EngineInterface, place: Place): Promise<string> {
   const kept = await readLine($, place)
 
@@ -110,6 +127,9 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
   if ('refused' in moved) return moved.refused
 
   await noteReady($).catch(() => undefined)
+  if (station === 'design') {
+    await pruneCritique($, place.home).catch(() => undefined)
+  }
 
   const what =
     station === 'brief'

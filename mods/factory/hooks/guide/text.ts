@@ -1,4 +1,5 @@
 import type { Line } from '../../types'
+import type { Found } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
 import type { Kept, Lapse } from '../line/keep'
 import { TITLES, isApprovable } from '../line/moves'
@@ -52,20 +53,27 @@ ${BRIEF_FORM}
 3. Call ${TOOL} with action "ready". If it lists problems, fix them all and call it again.
 4. Then stop. Sum the brief up in a few lines, name what you assumed, and ask the person to read it and either type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 
-const designPrompt = (home: string, isBegun: boolean) => {
-  const before = isBegun
-    ? `
+/** What to do with design files there already; the person is told the same. */
+const FOUND: Record<Found, string> = {
+  foreign:
+    'They are from another brief: have the designer replace them all.',
+  begun:
+    'They are unfinished: have the designer go on from them, or replace them all if they are for another app.',
+  made: 'Ask the person what should change, unless they have said, and have the designer change that and keep the rest.',
+}
 
-Design files are there already. If they are from another brief, have the designer replace them all. If they are unfinished, have it go on from them. Otherwise ask the person what should change, unless they have said, and have the designer change that and keep the rest.`
+const designPrompt = (home: string, found?: Found) => {
+  const before = found
+    ? `\n\nDesign files are there already. ${FOUND[found]}`
     : ''
 
   return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code.${before}
 
 1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it.
-2. When it is done, start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
+2. When it is done, delete any mockup in design/screens/ that neither brief.md nor flows.md names; the designer can't delete files. Then start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
 3. Send the designer the findings you agree with, and what the critic said to keep.
 4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.
-5. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again. The designer can't delete files, so delete mockups the list calls for yourself.
+5. Call ${TOOL} with action "ready". If it lists problems, send the designer all of them together, then call it again. Delete the mockups it says to delete yourself.
 6. Then stop. Tell the person in a few lines what the design is going for, what the last critique says is still wrong, and that the screens open in a browser from ${home}/.factory/design/screens/. ${HOW_TO_LOOK} Ask them to type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 }
 
@@ -85,20 +93,20 @@ export const stationLine = ({ station }: Line): string =>
   `Go on with the ${isApprovable(station) ? station : 'app'}.`
 
 /**
- * What sets Claude going at the line's station; `isBegun` where design files
- * are there. It stands alone: the standing instructions do not always reach a
- * prompt the factory itself sends.
+ * What sets Claude going at the line's station; `found` is what is
+ * there of a design. It stands alone: the standing instructions do not always
+ * reach a prompt the factory itself sends.
  */
 export function stationPrompt(
   line: Line,
   home: string,
-  isBegun = false,
+  found?: Found,
 ): string {
   switch (line.station) {
     case 'brief':
       return briefPrompt(line, home)
     case 'design':
-      return designPrompt(home, isBegun)
+      return designPrompt(home, found)
     default:
       return buildPrompt(line, home)
   }

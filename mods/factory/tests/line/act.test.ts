@@ -8,9 +8,16 @@ import {
   briefReady,
   designReady,
 } from '../fixtures/lines'
-import { isUnseen } from '../../hooks/line/act'
+import { act, isUnseen } from '../../hooks/line/act'
 import { BRIEF, GOOD } from '../fixtures/design'
-import { LINE_FILE, atTable, factory, station } from '../fixtures/person'
+import { engineOver } from '../fixtures/files'
+import {
+  LINE_FILE,
+  atTable,
+  factory,
+  station,
+  withPrint,
+} from '../fixtures/person'
 
 const PERSON: PromptOrigin[] = [
   { kind: 'composer' },
@@ -610,7 +617,10 @@ describe('an approval that lapsed', () => {
   })
 
   test('a machine with no record needs two approvals and no work', async ($, on) => {
-    const { line, prompts, told, kept, clock } = await atTable(on, atBuild())
+    const { line, prompts, told, kept, clock } = await atTable(
+      on,
+      await withPrint(atBuild()),
+    )
     kept.clear()
 
     expect(await factory($)).toMatch(/at Brief.*no record of your approval/)
@@ -627,12 +637,16 @@ describe('an approval that lapsed', () => {
     })
     await clock.advance(1)
     expect([prompts, told()]).toEqual([[], []])
+    await clock.advance(3000)
     expect(await factory($, 'approve')).toMatch(/Design is approved/)
     expect(line()?.station).toBe('build')
   })
 
   test('with a design that fails its checks there is work', async ($, on) => {
-    const { line, files, told, kept } = await atTable(on, atBuild())
+    const { line, files, told, kept } = await atTable(
+      on,
+      await withPrint(atBuild()),
+    )
     kept.clear()
     delete files['/work/.factory/design/screens/home.html']
 
@@ -651,6 +665,136 @@ describe('an approval that lapsed', () => {
     expect(await factory($, 'approve')).toMatch(
       /Brief is approved.*asks what should change in the design you have/,
     )
+  })
+})
+
+describe('a design that is there, on a machine with no record', () => {
+  for (const kind of ['composer', 'bridge', 'sdk'] as const) {
+    test(`${kind}: a second approve at once is refused`, async ($, on) => {
+      const { line, kept, clock } = await atTable(
+        on,
+        await withPrint(atBuild()),
+      )
+      kept.clear()
+
+      await factory($, 'approve', { kind })
+      expect(await factory($, 'approve', { kind })).toBe(
+        'It became ready just now. Have a look first, then type /factory approve again.',
+      )
+      expect(line()?.station).toBe('design')
+      await clock.advance(3100)
+      expect(await factory($, 'approve', { kind })).toMatch(/Design is approved/)
+    })
+  }
+
+  test('two sent together approve the brief alone', async ($, on) => {
+    const { line, kept } = await atTable(on, await withPrint(atBuild()))
+    kept.clear()
+
+    await Promise.all([factory($, 'approve'), factory($, 'approve')])
+    expect(line()?.station).toBe('design')
+  })
+
+  test('what a pane showed is enough by itself', async ($, on) => {
+    const { kept, files } = await atTable(on, await withPrint(atBuild()))
+    kept.clear()
+    const over = engineOver(files, kept)
+    const engine = {
+      ...over,
+      session: { ...over.session, append: async () => ({}) },
+      prompt: { submit: async () => ({}) },
+      clock: { now: async () => 0 },
+    } as unknown as typeof over
+
+    await act(engine, { do: 'approve' })
+    expect(await act(engine, { do: 'approve' })).toMatch(/ready just now/)
+    expect(
+      await act(engine, {
+        do: 'approve',
+        seen: { station: 'design', systemVersion: 1 },
+      }),
+    ).toMatch(/Design is approved/)
+  })
+
+  test('one that was ready there is ready here', async ($, on) => {
+    const { line, kept } = await atTable(on, await withPrint(designReady()))
+    kept.clear()
+
+    expect(await factory($, 'approve')).toMatch(/already here/)
+    expect(line()?.status.design).toBe('ready')
+  })
+
+  test('one still at work there goes on being worked on', async ($, on) => {
+    const { line, kept, told } = await atTable(on, await withPrint(atDesign()))
+    kept.clear()
+
+    expect(await factory($, 'approve')).toMatch(/Claude finishes them/)
+    expect(line()).toMatchObject({
+      status: { design: 'working' },
+      systemVersion: 0,
+    })
+    expect(told()).toHaveLength(1)
+  })
+
+  test('nor is one of a brief changed since', async ($, on) => {
+    const { line, kept, files } = await atTable(on, await withPrint(atBuild()))
+    kept.clear()
+    files['/work/.factory/brief.md'] = `${BRIEF}\nBy voice only.`
+
+    expect(await factory($, 'approve')).toMatch(/asks what should change/)
+    expect(line()?.status.design).toBe('working')
+  })
+
+  test('nor one of a line from before the brief left its print', async ($, on) => {
+    const { line, kept } = await atTable(on, atBuild())
+    kept.clear()
+
+    await factory($, 'approve')
+    expect(line()?.status.design).toBe('working')
+  })
+
+  test('approving the brief leaves its print in line.json', async ($, on) => {
+    const { files } = await atTable(on, briefReady())
+
+    await factory($, 'approve')
+    expect(JSON.parse(files[LINE_FILE] as string).briefPrint).toBe(
+      (await withPrint(atDesign())).briefPrint,
+    )
+  })
+})
+
+describe('what the person is told of design files already there', () => {
+  test('those of another app are replaced', async ($, on) => {
+    const { files, told } = await atTable(on, briefReady(), { files: GOOD })
+    files['/work/.factory/brief.md'] = BRIEF.replace('`home`', '`clock`')
+      .replace('`split`', '`players`')
+      .replace('`history`', '`settings`')
+
+    expect(await factory($, 'approve')).toMatch(
+      /are for another brief, so Claude replaces them/,
+    )
+    expect(told()[0]).toMatch(/from another brief.*replace them all/)
+  })
+
+  test('those of a design begun are finished', async ($, on) => {
+    const { files, told } = await atTable(on, briefReady())
+    files['/work/.factory/design/flows.md'] = '## Split\n1. [home] Type it\n'
+
+    expect(await factory($, 'approve')).toMatch(
+      /Claude finishes them, or replaces them if they are for another app/,
+    )
+    expect(told()[0]).toMatch(/unfinished.*go on from them/)
+  })
+
+  test('a design that was ready before is asked about', async ($, on) => {
+    const { told } = await atTable(on, designReady())
+
+    await factory($, 'back brief')
+    await station($, { action: 'ready' })
+    expect(await factory($, 'approve')).toMatch(
+      /asks what should change in the design you have/,
+    )
+    expect(told().at(-1)).toMatch(/[Aa]sk the person what should change/)
   })
 })
 

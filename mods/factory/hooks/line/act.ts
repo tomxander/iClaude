@@ -2,7 +2,8 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Line, Place, Station, Strays } from '../../types'
 import { numbered, stationProblems } from '../checks/station-checks'
-import { isBegun, readDesign } from '../docs/files'
+import { foundIn, readDesign } from '../docs/files'
+import type { Found } from '../docs/files'
 import { freshStrays, listOf, resetBaseline } from '../guard/watch'
 import { stationLine, stationPrompt } from '../guide/text'
 import {
@@ -25,6 +26,7 @@ import {
 } from './moves'
 import type { Moved } from './moves'
 import { placeOf } from './place'
+import { TOO_SOON, isJustReady, noteReadyByApprove } from './readied'
 
 /** What was shown to the person who approves, where a pane shows it. */
 export type Seen = Pick<Line, 'station' | 'systemVersion'>
@@ -94,14 +96,14 @@ export async function moveLine(
   $: EngineInterface,
   place: Place,
   without: (kept: Exclude<Kept, { kind: 'line' }>) => string,
-  change: (line: Line) => Moved | Promise<Moved>,
+  change: (line: Line, kept: Kept & { kind: 'line' }) => Moved | Promise<Moved>,
 ): Promise<Moved> {
   for (let tries = 0; tries < MOST_TRIES; tries++) {
     const kept = await readLine($, place)
 
     if (kept.kind !== 'line') return { refused: without(kept) }
 
-    const moved = await change(kept.line)
+    const moved = await change(kept.line, kept)
 
     if ('refused' in moved) return moved
     if (await writeLine($, place.home, moved.line, kept.version)) return moved
@@ -122,18 +124,22 @@ async function forgetCritique($: EngineInterface): Promise<void> {
  * person does not see typed, and the person sees one short prompt; where the
  * note is not taken, the prompt carries it all. The prompt is not waited for:
  * in the Claude app one sent while a command is answered is refused, so it is
- * sent again after.
+ * sent again after. Answers what was there of a design, as Claude was told.
  */
 async function setGoing(
   $: EngineInterface,
   line: Line,
   home: string,
   act: string,
-): Promise<void> {
-  const isThere =
-    line.station === 'design' &&
-    (await readDesign($, home).then(isBegun, () => false))
-  const note = stationPrompt(line, home, isThere)
+): Promise<Found | undefined> {
+  const found =
+    line.station === 'design'
+      ? await readDesign($, home).then(
+          files => foundIn(files, line),
+          () => undefined,
+        )
+      : undefined
+  const note = stationPrompt(line, home, found)
   const isNoted = await $.session
     .append({ message: { type: 'user', content: [{ type: 'text', text: note }] } })
     .then(
@@ -166,6 +172,8 @@ async function setGoing(
       await $.session.append({ message: { type: 'system', content } })
     })
     .catch(() => undefined)
+
+  return found
 }
 
 /** What to type, where the person's idea begins as a command does. */
@@ -222,6 +230,30 @@ export const isUnseen = (line: Line, seen: Seen | undefined): boolean =>
 const movedOn = ({ station }: Line) =>
   `The line moved meanwhile and is at ${TITLES[station]}. Look at it as it is now, then approve it.`
 
+/**
+ * Whether the design was handed over on another machine and stands on the
+ * brief as it is now: then it needs the person's approval and no more work.
+ */
+const wasHandedOver = (
+  { lapse, claimed }: Kept & { kind: 'line' },
+  briefPrint: string,
+) =>
+  lapse === 'unrecorded' &&
+  (claimed?.status.design === 'ready' ||
+    claimed?.status.design === 'approved') &&
+  claimed.briefPrint === briefPrint
+
+/** What follows the brief's approval, by what is there of a design. */
+const DESIGN_BEGINS: Record<Found | 'nothing', string> = {
+  nothing:
+    'Claude makes the flows, the design system and a mockup of every screen, then asks you to look.',
+  foreign:
+    'The design files there are for another brief, so Claude replaces them, then asks you to look.',
+  begun:
+    'There are design files already: Claude finishes them, or replaces them if they are for another app, then asks you to look.',
+  made: 'Claude asks what should change in the design you have.',
+}
+
 async function approve(
   $: EngineInterface,
   place: Place,
@@ -232,7 +264,7 @@ async function approve(
 
   if (kept.kind !== 'line') return withoutLine(kept)
 
-  const { line: before, lapse } = kept
+  const { line: before } = kept
   const { station } = before
   const title = TITLES[station]
 
@@ -241,6 +273,8 @@ async function approve(
     return `The line is at ${title}, where there is nothing to approve.`
   }
   if (before.status[station] !== 'ready') return unfinished(station)
+  // Asked after the line is read: it is noted before the line is written.
+  if (seen === undefined && (await isJustReady($, true))) return TOO_SOON
 
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
@@ -254,14 +288,12 @@ async function approve(
 
   if (!strays.isWatchOff && strays.paths.length > 0) return straysTold(strays)
 
-  const isThere =
-    station === 'brief' && isBegun(await readDesign($, home))
-  // Approved on another machine, brief and design alike: nothing to redo.
-  const isDone =
-    isThere &&
-    lapse === 'unrecorded' &&
+  const isWhole =
+    station === 'brief' &&
+    wasHandedOver(kept, print) &&
     (await stationProblems($, home, 'design')).length === 0
-  const moved = await moveLine($, place, withoutLine, async line => {
+  let isDone = false
+  const moved = await moveLine($, place, withoutLine, async (line, now) => {
     if (isUnseen(line, before) || line.status[station] !== 'ready') {
       return { refused: movedOn(line) }
     }
@@ -270,12 +302,19 @@ async function approve(
 
     if ('refused' in next) return next
 
+    isDone = isWhole && wasHandedOver(now, print)
+    if (isDone) await noteReadyByApprove($)
+
     // A design is approved for the brief it was made from.
     if (station === 'brief') await dropApprovals($, home, 'design')
     // First, for the line never to claim an approval that is not on record.
     await recordApproval($, home, station, print)
 
-    return isDone ? { line: asItWas(next.line) } : next
+    if (station !== 'brief') return next
+
+    const approved = { ...next.line, briefPrint: print }
+
+    return { line: isDone ? asItWas(approved) : approved }
   })
 
   if ('refused' in moved) return moved.refused
@@ -286,15 +325,13 @@ async function approve(
     return `Brief is approved. The design is already here and complete, so it only needs your approval: type /factory approve once more.${unchecked}`
   }
 
-  await setGoing($, moved.line, home, 'approve')
+  const found = await setGoing($, moved.line, home, 'approve')
 
   if (station === 'design') {
     return `Design is approved. The line is at Build, and Claude starts building now. The design files are frozen; /factory back design reopens them.${unchecked}`
   }
 
-  return isThere
-    ? `Brief is approved. The line is at Design: Claude asks what should change in the design you have.${unchecked}`
-    : `Brief is approved. The line is at Design: Claude makes the flows, the design system and a mockup of every screen, then asks you to look.${unchecked}`
+  return `Brief is approved. The line is at Design. ${DESIGN_BEGINS[found ?? 'nothing']}${unchecked}`
 }
 
 async function back(

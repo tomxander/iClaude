@@ -136,12 +136,13 @@ function undeclaredIn(markup: string, declared: Set<string>) {
   const own = new Set(
     [...css.matchAll(/(?<![\w-])(--[\w-]+)\s*[:{]/g)].map(found => found[1]!),
   )
-  const read = [...css.matchAll(/\bvar\(\s*(--[^\s,)]+)/gi)].map(
-    found => found[1]!,
-  )
 
-  return read.filter(name => !declared.has(name) && !own.has(name))
+  return readIn(css).filter(name => !declared.has(name) && !own.has(name))
 }
+
+/** What a stylesheet or a mockup reads with `var()`. */
+const readIn = (css: string) =>
+  [...css.matchAll(/\bvar\(\s*(--[^\s,)]+)/gi)].map(found => found[1]!)
 
 type Mockup = { markup: string; states: Set<string> }
 
@@ -218,7 +219,18 @@ export function designProblems(files: {
     }),
   )
   const listed = new Set(brief.screens.map(screen => screen.name))
+  const declared = new Set(tokens.tokens.map(token => token.name))
   const problems = [...brief.problems, ...flows.problems, ...tokens.problems]
+
+  for (const { name, value } of tokens.tokens) {
+    for (const read of readIn(value)) {
+      if (!declared.has(read)) {
+        problems.push(
+          `tokens.css: ${name} uses var(${read}), which is not declared.`,
+        )
+      }
+    }
+  }
 
   for (const [group, fewest] of FEWEST_TOKENS) {
     const count = tokens.tokens.filter(token => token.group === group).length
@@ -261,7 +273,6 @@ export function designProblems(files: {
     }
   }
 
-  const declared = new Set(tokens.tokens.map(token => token.name))
   const named = new Set([...listed, ...steps.map(step => step.screen)])
   // In a list that is out of form, a name may stand unread.
   const isListWhole = brief.problems.length + flows.problems.length === 0

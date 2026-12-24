@@ -1,5 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { Line } from '../../types'
+
+import { parseBrief } from './brief'
+import { parseFlows } from './flows'
 import { statOf } from '../line/place'
 
 /** What the person approves, as text; `''` for a file that is not there. */
@@ -39,6 +43,34 @@ export async function screenNames(
     .filter(({ name, kind }) => kind !== 'dir' && /^[^.].*\.html$/.test(name))
     .map(({ name }) => name.slice(0, -'.html'.length))
     .sort()
+}
+
+/**
+ * What design files are there when Design begins: of another brief, begun and
+ * never handed over, or a design that was ready before.
+ */
+export type Found = 'foreign' | 'begun' | 'made'
+
+/** What is there of a design, or undefined where nothing is. */
+export function foundIn(
+  files: DesignFiles,
+  { systemVersion }: Line,
+): Found | undefined {
+  if (!isBegun(files)) return undefined
+
+  const listed = parseBrief(files.brief).screens.map(screen => screen.name)
+  const drawn = [
+    ...Object.keys(files.screens),
+    ...parseFlows(files.flows).flows.flatMap(({ steps }) =>
+      steps.map(step => step.screen),
+    ),
+  ]
+
+  if (drawn.length > 0 && !drawn.some(name => listed.includes(name))) {
+    return 'foreign'
+  }
+
+  return systemVersion > 0 ? 'made' : 'begun'
 }
 
 /** Whether anything of a design is there, finished or not. */
