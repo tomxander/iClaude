@@ -15,7 +15,7 @@ import {
   stationPrompt,
   undoLine,
 } from '../guide/text'
-import { forgetGoing, noteAsked, noteMissed } from './going'
+import { forgetGoing, noteAsked, noteMissed, noteTaken } from './going'
 import {
   dropApprovals,
   endLine,
@@ -210,7 +210,7 @@ async function send(
 
   void isGoing
     .then(async isStarted => {
-      if (isStarted) return
+      if (isStarted) return noteTaken($, id)
 
       const content = [{ type: 'text' as const, text: notStarted(asked.typed) }]
 

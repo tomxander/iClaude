@@ -848,9 +848,58 @@ describe('the line pane: Claude did not start', () => {
     await startTurn($)
     await factory($, 'approve')
     await endTurn($)
+    // The person's own hooks may hold a prompt for as long as they run.
+    await clock.advance(30_000)
     expect(await read(ui)).not.toContain('did not start')
-    await clock.advance(1000)
+    await clock.advance(30_000)
     expect(await read(ui)).toMatch(/!\s+Claude did not start/)
+  })
+
+  test('one a slow hook holds after a press is waited for, and sent once', async ($, on) => {
+    let letGo = () => {}
+    const held = new Promise<boolean>(resolve => {
+      letGo = () => resolve(false)
+    })
+    const { clock, prompts } = await atTable(on, designReady(), { drops: () => held })
+    const ui = await mounted($)
+
+    await startTurn($)
+    await ui.press({ key: 'approve' })
+    await endTurn($)
+    await clock.advance(10 * 60_000)
+    expect(await read(ui)).not.toContain('did not start')
+    expect(await has(ui, 'again')).toBe(false)
+
+    letGo()
+    await clock.settle()
+    expect(prompts).toHaveLength(1)
+  })
+
+  test('the button sends nothing while the first is still on its way', async ($, on) => {
+    let answer = (_isDropped: boolean) => {}
+    let asked = 0
+    const { clock, prompts } = await atTable(on, designReady(), {
+      drops: () => {
+        asked++
+
+        return new Promise<boolean>(resolve => {
+          answer = resolve
+        })
+      },
+    })
+    const ui = await mounted($)
+
+    await ui.press({ key: 'approve' })
+    answer(true)
+    await until(clock, () => has(ui, 'again'))
+    const again = ui.press({ key: 'again' })
+    await again
+    // Drawn before the press was taken.
+    await ui.press({ key: 'again' }).catch(() => undefined)
+    expect(asked).toBe(2)
+    answer(false)
+    await clock.settle()
+    expect(prompts).toHaveLength(1)
   })
 
   test('one that runs right after the turn is not', async ($, on) => {

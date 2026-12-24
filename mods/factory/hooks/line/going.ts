@@ -4,8 +4,11 @@ import type { Going, Station } from '../../types'
 
 const KEY = { plugin: 'factory', key: 'going' } as const
 
-/** How long after a turn what waited for its end may take to begin. */
-const BEGINS_WITHIN_MS = 1000
+/**
+ * How long after a turn a prompt that waited for its end may take to begin:
+ * the person's own hooks see it first, and may run for half a minute.
+ */
+const BEGINS_WITHIN_MS = 60_000
 
 /** Notes that Claude is being asked something; answers what names the asking. */
 export async function noteAsked(
@@ -32,6 +35,15 @@ export async function noteMissed($: EngineInterface, id: string): Promise<void> 
   }
 }
 
+/** Notes that the prompt was taken: it runs, or it is in the queue. */
+export async function noteTaken($: EngineInterface, id: string): Promise<void> {
+  const { value, version } = await $.state.get(KEY)
+
+  if (value?.id === id && value.is === 'asked') {
+    await $.state.set(KEY, { ...value, isTaken: true }, { ifVersion: version })
+  }
+}
+
 /** Notes that Claude is at work: what was missed is behind it. */
 export async function noteBegun($: EngineInterface): Promise<void> {
   const { value } = await $.state.get(KEY)
@@ -40,9 +52,10 @@ export async function noteBegun($: EngineInterface): Promise<void> {
 }
 
 /**
- * Looks, a moment after a turn, whether what waited for its end began. The
+ * Looks, a good while after a turn, whether what waited for its end began. The
  * prompt of a typed command counts as taken once it is in the queue, and
- * Escape empties that without a word.
+ * Escape empties that without a word. One not answered yet is on its way
+ * still, however long that takes: its own answer tells what became of it.
  */
 export async function lookForBegun($: EngineInterface): Promise<void> {
   const { value } = await $.state.get(KEY)
@@ -53,7 +66,7 @@ export async function lookForBegun($: EngineInterface): Promise<void> {
     void $.state
       .get(KEY)
       .then(({ value: now }) =>
-        now?.id === value.id && now.is === 'asked'
+        now?.id === value.id && now.is === 'asked' && now.isTaken
           ? noteMissed($, value.id)
           : undefined,
       )

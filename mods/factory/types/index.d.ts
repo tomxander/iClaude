@@ -87,6 +87,7 @@ export type Going = {
   station: Station
   typed: string
   is: 'asked' | 'begun' | 'missed'
+  isTaken?: true // while `asked`: the prompt was not refused
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
