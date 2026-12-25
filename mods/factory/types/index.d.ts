@@ -380,6 +380,10 @@ declare module 'claude-code' {
         off: string[]
         isOffTold: boolean
       }
+      // The files the person approved, by path from `.factory/` with the
+      // SHA-256 of each, as they were when every approval last held here.
+      // `told` is the change of them that Claude has been told of.
+      frozen: { files: Record<string, string>; told?: string } | null
       // What the contrast check found on each screen looked at, by the print of what
       // the screen is made of. Only screens whose every picture was read.
       looks: Record<string, { problems: string[]; unmeasured: string[] }>

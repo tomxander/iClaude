@@ -506,6 +506,149 @@ describe('register: the shell', () => {
   })
 })
 
+describe('register: an approved file that a command changes', () => {
+  const BRIEF = '/work/.factory/brief.md'
+  const FLOWS = '/work/.factory/design/flows.md'
+  const format = (command: string, files: Files) => {
+    const [verb, path = ''] = command.split(' ')
+    if (verb === 'format') files[path] = `${files[path]}\n`
+    if (verb === 'restore') files[path] = '# Brief\n'
+    touch(command, files)
+  }
+  const changed = (file: string, station: string) =>
+    `An approved file changed: ${file}. The person's approval of the ${station} no longer holds, and app code is blocked until it does. If a command of yours did it (a formatter or a line-ending fix, say), put the file back exactly as it was, and the approval holds again; don't call the station tool with "revise". If you can't, or it was not you, tell the person, who has to approve the ${station} again. Keep formatters, linters and every other tool off .factory/.`
+  const HOLDS =
+    'The approved files under .factory/ are as the person approved them again, so the approval holds and app code may be written.'
+
+  test('Claude is told at that command which file, and to put it back', async ($, on) => {
+    await session(on, { line: atBuild(), shell: format })
+
+    expect((await write($, '/work/src/a.ts')).result).toBe('ran')
+    expect((await bash($, `format ${BRIEF}`)).context).toEqual([
+      changed('.factory/brief.md', 'brief'),
+    ])
+    // Once: the next command has no more to say of it.
+    expect((await bash($, 'ls')).context).toBe(undefined)
+  })
+
+  test('the write that is refused next says why, and how to mend it', async ($, on) => {
+    await session(on, { line: atBuild(), shell: format })
+    await bash($, `format ${FLOWS}`)
+
+    const refusal = said(await write($, '/work/src/b.ts'))
+
+    expect(refusal).toMatch(/^The factory line is at Design\./)
+    expect(refusal).toContain(
+      'The person had approved the design, but .factory/design/flows.md changed after that.',
+    )
+    expect(refusal).toContain('put it back exactly as it was')
+    expect(refusal).toContain(`don't call the station tool with "revise"`)
+  })
+
+  test('putting it back brings the approval back, and Claude is told', async ($, on) => {
+    const { files } = await session(on, { line: atBuild(), shell: format })
+
+    await bash($, `format ${BRIEF}`)
+    expect(said(await write($, '/work/src/b.ts'))).toMatch(/at Brief/)
+    expect((await bash($, `restore ${BRIEF}`)).context).toEqual([HOLDS])
+    expect(files[BRIEF]).toBe('# Brief\n')
+    expect((await write($, '/work/src/b.ts')).result).toBe('ran')
+    // And app files made while it was blocked are no strays later.
+    await bash($, `format ${BRIEF}`)
+    expect((await bash($, 'add /work/src/c.ts')).context).toEqual([
+      strayNote('src/c.ts', 'Brief'),
+    ])
+  })
+
+  test('put back by Write, the next command says that it holds', async ($, on) => {
+    const { files } = await session(on, { line: atBuild(), shell: format })
+
+    await bash($, `format ${BRIEF}`)
+    // The mock's Write changes no file, so the file is put back by hand.
+    expect((await write($, BRIEF)).result).toBe('ran')
+    files[BRIEF] = '# Brief\n'
+    expect((await bash($, 'ls')).context).toEqual([HOLDS])
+  })
+
+  test('a file added to or taken from the approved design is named too', async ($, on) => {
+    await session(on, { line: atBuild(), shell: format })
+
+    expect((await bash($, 'add /work/.factory/design/screens/new.html')).context).toEqual([
+      changed('.factory/design/screens/new.html', 'design'),
+    ])
+  })
+
+  test('at Design the approved brief is watched the same', async ($, on) => {
+    await session(on, { line: atDesign(), shell: format })
+
+    expect((await bash($, `format ${BRIEF}`)).context).toEqual([
+      changed('.factory/brief.md', 'brief'),
+    ])
+  })
+
+  test('what no result showed is told as the turn ends, once', async ($, on) => {
+    const { files } = await session(on, { line: atBuild(), shell: format })
+    const { appended } = mock.session(on)
+
+    await startTurn($)
+    files[FLOWS] += '\n'
+    await endTurn($)
+    await endTurn($)
+
+    expect(textsOf(appended())).toEqual([
+      changed('.factory/design/flows.md', 'design'),
+    ])
+  })
+
+  test('a command cut short has it told as the turn ends', async ($, on) => {
+    await session(on, {
+      line: atBuild(),
+      shell: (command, all) => {
+        format(command, all)
+        throw new Error('aborted')
+      },
+    })
+    const { appended } = mock.session(on)
+
+    await bash($, `format ${BRIEF}`).catch(() => undefined)
+    await endTurn($)
+
+    expect(textsOf(appended())).toEqual([changed('.factory/brief.md', 'brief')])
+  })
+
+  test('a change from before this session is not put down to a command', async ($, on) => {
+    const { files } = await projectAt(atBuild())
+    const { appended } = mock.session(on)
+
+    files[BRIEF] += '\n'
+    await session(on, { line: atBuild(), files, shell: format })
+    await startTurn($)
+
+    expect((await bash($, 'ls')).context).toBe(undefined)
+    await endTurn($)
+    expect(textsOf(appended())).toEqual([])
+  })
+
+  test('an approval the person gives anew is no news', async ($, on) => {
+    const { files, kept } = await session(on, { line: atBuild(), shell: format })
+
+    await bash($, `format ${BRIEF}`)
+    // As /factory approve leaves it: the record is of the files as they are.
+    const again = await projectAt(atBuild(), {
+      [BRIEF]: files[BRIEF]!,
+      [FLOWS]: files[FLOWS]!,
+    })
+    for (const [key, value] of Object.entries(again.store)) {
+      if (key.startsWith('approvals:')) kept.set(key, value)
+    }
+
+    expect((await bash($, 'ls')).context).toBe(undefined)
+    expect((await bash($, `format ${BRIEF}`)).context).toEqual([
+      changed('.factory/brief.md', 'brief'),
+    ])
+  })
+})
+
 describe('register: a worktree', () => {
   const git = { '/work/.git/HEAD': '', [`${COPY}/.git`]: '' }
 

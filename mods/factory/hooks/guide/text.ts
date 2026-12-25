@@ -93,7 +93,12 @@ Build the app from the files in ${home}/.factory/, as you would normally build o
 - design/screens/ holds a mockup of each screen, with its empty, loading and error states. Match layout, type, spacing and words, at phone and desktop width.
 - design/system.md says why it looks as it does and how each component behaves. design/flows.md is how the screens connect.
 
-Use Next.js, TypeScript and Tailwind wired to the tokens, unless the brief names something else. Build one screen at a time, with all its states, and run it as you go. The brief and design are frozen: if one is wrong, tell the person, who can reopen it with /factory back design or /factory back brief.`
+Use Next.js, TypeScript and Tailwind wired to the tokens, unless the brief names something else. Build one screen at a time, with all its states, and run it as you go. The brief and design are frozen: if one is wrong, tell the person, who can reopen it with /factory back design or /factory back brief. ${handsOff(home)}`
+
+/** A formatter run over the project rewrites the approved files too. */
+function handsOff(home: string) {
+  return `Never format, move or rewrite anything under ${home}/.factory/: keep formatters, linters and codemods off it (in .prettierignore and the like), for a changed file there undoes the person’s approval.`
+}
 
 /** The prompt the person sees; `stationPrompt` goes to Claude beside it. */
 export const stationLine = ({ station }: Line): string =>
@@ -188,7 +193,7 @@ const ONLY_IN_STUDIO =
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
   changed:
-    'The person approved it before, but its files changed since, so it needs their approval again. Tell them so.',
+    'The person approved it before, but its files changed since, so it needs their approval again. If a command or tool of yours changed them, put them back exactly as they were, and the approval holds again: don’t call "revise" for that. Otherwise tell them so.',
   unrecorded:
     'The person may have approved it before, but this machine has no record of that, so it needs their approval once more. Tell them so.',
 }
@@ -197,7 +202,7 @@ const WAITING = `It is ready and waits for the person. Don't go on with it. If t
 
 const ONLY_JUDGED = `If they ask only for a critique, run factory:design-critic and pass its JSON with action "critique", with no "revise": it changes nothing.`
 
-function stationText(line: Line): string {
+function stationText(line: Line, home: string): string {
   const isReady = line.status[line.station] === 'ready'
 
   switch (line.station) {
@@ -210,7 +215,7 @@ function stationText(line: Line): string {
         ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
         : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
     default:
-      return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
+      return `App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design. ${handsOff(home)}`
   }
 }
 
@@ -230,7 +235,7 @@ export function standingText(kept: Kept, home: string): string | undefined {
         ]
       : []),
     ...(lapse ? [LAPSED[lapse]] : []),
-    stationText(line),
+    stationText(line, home),
     ...(isBlocked ? [ONLY_THE_PERSON] : []),
   ].join('\n')
 }

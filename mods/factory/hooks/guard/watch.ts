@@ -10,6 +10,8 @@ import {
 import { TITLES, isApprovable } from '../line/moves'
 import { keepPlace, placeOf, prunePlaces, statOf } from '../line/place'
 import type { Place } from '../line/place'
+import { watchFrozen } from './frozen'
+import type { Lapsed } from './frozen'
 
 /** Each file's path from the folder, and its `${size}:${mtimeMs}`. */
 type Snapshot = Record<string, string>
@@ -334,6 +336,8 @@ export async function prepare($: EngineInterface): Promise<void> {
   if ((await readLine($, place)).kind === 'none') return
 
   await keepPlace($, place).catch(() => undefined)
+  // Only kept here: what changed is told once Claude can have done it.
+  await watchFrozen($, place).catch(() => undefined)
 
   if ((await blockedAt($, place)) !== undefined) {
     await ensureBaselines($, place)
@@ -422,27 +426,46 @@ function holdNotes($: EngineInterface, notes: string[]) {
   return changeWatch($, held => ({ ...held, notes: [...held.notes, ...notes] }))
 }
 
+/** What became of the approved files, or nothing where that can't be told. */
+async function frozenAt($: EngineInterface): Promise<Lapsed | undefined> {
+  try {
+    return await watchFrozen($, await placeOf($))
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Runs a command and, at Brief and Design, tells Claude of the app files it
- * changed. The watch failing never keeps a command from running.
+ * Runs a command and tells Claude what it did that the line holds back: at
+ * Brief and Design the app files it changed, and at any station an approved
+ * file it changed. The watch failing never keeps a command from running.
  */
 export async function watchCommand(
   $: EngineInterface,
   run: () => Promise<Ran>,
   isCutShort: () => boolean,
 ): Promise<Ran> {
+  // Kept as they are now, so that what the command changes differs from it.
+  // What another tool did to them before is told with this result.
+  const early = await frozenAt($)
+
+  await early?.tell().catch(() => undefined)
+
   const before = await lookBefore($).catch(() => null)
-
-  if (!before) return run()
-
-  const notesNow = () =>
-    notesOn($, before.place, before.seen).catch((): string[] => [])
+  const keepEarly = async () => {
+    if (early && !early.isBack) await holdNotes($, [early.note])
+  }
+  const notesNow = async () =>
+    before
+      ? notesOn($, before.place, before.seen).catch((): string[] => [])
+      : []
   let ran: Ran
 
   try {
     ran = await run()
   } catch (error) {
-    // One cut short may have written first.
+    // One cut short may have written first; the turn's end tells of the rest.
+    await keepEarly().catch(() => undefined)
     await holdNotes($, await notesNow()).catch(() => undefined)
     throw error
   }
@@ -451,16 +474,25 @@ export async function watchCommand(
 
   // Claude does not read what is added to such a result.
   if (ran.deny !== undefined || isCutShort()) {
+    await keepEarly().catch(() => undefined)
     await holdNotes($, notes).catch(() => undefined)
 
     return ran
   }
 
-  const { notes: held } = await changeWatch($, watch => ({
-    ...watch,
-    notes: [],
-  })).catch(() => ({ notes: [] as string[] }))
-  const all = [...held, ...notes]
+  const lapsed = await frozenAt($)
+
+  await lapsed?.tell().catch(() => undefined)
+
+  // Notes of app files are of a line that holds them back, and wait for one.
+  const { notes: held } = before
+    ? await changeWatch($, watch => ({ ...watch, notes: [] })).catch(() => ({
+        notes: [] as string[],
+      }))
+    : { notes: [] as string[] }
+  const all = [early, lapsed].flatMap(each => (each ? [each.note] : []))
+
+  all.push(...held, ...notes)
 
   return all.length === 0
     ? ran
@@ -473,7 +505,11 @@ export async function watchCommand(
  */
 export async function watchTurn($: EngineInterface): Promise<void> {
   const place = await placeOf($)
-  const notes = await notesOn($, place, [])
+  const lapsed = await watchFrozen($, place).catch(() => undefined)
+  const notes = [
+    ...(lapsed ? [lapsed.note] : []),
+    ...(await notesOn($, place, [])),
+  ]
 
   if (notes.length === 0) return
 
@@ -483,5 +519,6 @@ export async function watchTurn($: EngineInterface): Promise<void> {
     () => false,
   )
 
-  if (!isSaid) await holdNotes($, notes)
+  if (isSaid) await lapsed?.tell().catch(() => undefined)
+  else await holdNotes($, lapsed ? notes.slice(1) : notes)
 }

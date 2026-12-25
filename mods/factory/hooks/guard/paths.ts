@@ -13,6 +13,7 @@ import {
   within,
 } from '../line/place'
 import type { Place } from '../line/place'
+import { whyLapsed } from './frozen'
 import { ensureBaselines } from './watch'
 
 /** What Claude is told of a line that cannot be read. */
@@ -225,7 +226,11 @@ async function isCopyToTell(
   return !(await $.fs.exists(`${home}/.git`))
 }
 
-/** Why an editing tool may not write `path` now, or undefined where it may. */
+/**
+ * Why an editing tool may not write `path` now, or undefined where it may.
+ * Where app code waits again because an approved file changed, that is said
+ * too, with how the approval comes back.
+ */
 export async function refusedWrite(
   $: EngineInterface,
   path: unknown,
@@ -234,6 +239,31 @@ export async function refusedWrite(
   const kept = await readLine($, place)
 
   if (kept.kind === 'none') return undefined
+
+  const refusal = await refusalOf($, path, place, kept)
+
+  if (
+    refusal === undefined ||
+    kept.kind !== 'line' ||
+    kept.lapse !== 'changed' ||
+    refusal !== blockOf(kept)
+  ) {
+    return refusal
+  }
+
+  // The refusal stands whatever becomes of its reason.
+  return whyLapsed($, place, kept).then(
+    why => `${refusal} ${why}`,
+    () => refusal,
+  )
+}
+
+async function refusalOf(
+  $: EngineInterface,
+  path: unknown,
+  place: Place,
+  kept: Kept,
+): Promise<string | undefined> {
   if (typeof path !== 'string') throw new Error('the call names no file')
 
   const { root, isWorktree } = place

@@ -70,6 +70,25 @@ describe('the standing instructions', () => {
     }
   })
 
+  test('at Build: tools are to be kept off the approved files', () => {
+    const off =
+      'Never format, move or rewrite anything under /work/.factory/: keep formatters, linters and codemods off it (in .prettierignore and the like), for a changed file there undoes the person’s approval.'
+
+    expect(at(atBuild())).toContain(off)
+    expect(stationPrompt(atBuild(), '/work')).toContain(off)
+  })
+
+  test('an approval that lapsed by a change: Claude is to put the file back', () => {
+    const lapsed = standingText(
+      { kind: 'line', line: designReady(), version: 1, lapse: 'changed', claimed: atBuild() },
+      '/work',
+    )
+
+    expect(lapsed).toContain(
+      'If a command or tool of yours changed them, put them back exactly as they were, and the approval holds again: don’t call "revise" for that.',
+    )
+  })
+
   test('at Build: code may be written, from the design', () => {
     expect(at(atBuild())).toMatch(/App code may be written.*tokens\.css/)
     expect(at(atBuild())).not.toMatch(/write only under/)
