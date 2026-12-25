@@ -8,7 +8,7 @@ import { atDesign, designReady } from '../fixtures/lines'
 import { endTurn, has, read, startSession, startTurn, until } from '../fixtures/pane'
 import type { Mounted } from '../fixtures/pane'
 import { factory, station } from '../fixtures/person'
-import { aWhile } from '../fixtures/still'
+import { aWhile, pressDone } from '../fixtures/still'
 import {
   TOKENS,
   atStudio,
@@ -93,6 +93,7 @@ describe('a press that has the design checked', () => {
     expect(table.line()?.status.design).toBe('working')
     expect(await read(ui)).toContain('Checking the design with the new value')
     browser.open()
+    await pressDone()
     await settled(table)
     expect(table.line()?.status.design).toBe('ready')
     expect(await read(ui)).toContain('#222 now. The design is checked')
@@ -109,6 +110,7 @@ describe('a press that has the design checked', () => {
     expect(table.line()?.station).toBe('design')
     expect(await read(ui)).toContain('Checking the design. This can take a while')
     browser.open()
+    await pressDone()
     await settled(table)
     expect(table.line()?.station).toBe('build')
   })
@@ -127,6 +129,7 @@ describe('a press that has the design checked', () => {
     expect(await read(ui)).toContain('still checking. Press Enter again')
     expect(token(table, '--color-line')).toBe('#ccc')
     browser.open()
+    await pressDone()
     await settled(table)
     // What is said of it is so now, whatever was so as it was sent.
     expect(await read(ui)).not.toContain('still checking')
@@ -151,6 +154,7 @@ describe('a press that has the design checked', () => {
       await sends(ui, '#ddd')
       expect(await read(ui)).toContain('still checking. Press Enter again')
       browser.open()
+      await pressDone()
       await settled(table)
       const said = await read(ui)
       expect(said).not.toContain('still checking')
@@ -207,6 +211,7 @@ describe('a press that has the design checked', () => {
     await sends(ui, '#bbbbbb')
     await ui.unmount()
     browser.open()
+    await pressDone()
     await settled(table)
     const again = await mounted($, 'terminal', wide)
     expect(await read(again)).toContain('--color-ink is #bbbbbb now.')
@@ -336,6 +341,32 @@ describe('what is kept of a change, for another session to go on with', () => {
     expect(table.line()?.status.design).toBe('ready')
   })
 
+  for (const isOwn of [true, false]) {
+    test(`cut short after an earlier one: that is told ${isOwn ? 'where the files are as it left them' : 'no more once they are not'}`, async ($, on) => {
+      let left: { told: string; earlier?: { told: string } } | undefined
+      let table: Table | undefined
+      // What is noted while the file is written is what a session finds that
+      // follows one which ended there.
+      on('fs.rename', { to: TOKENS }, (_$, e, next) => {
+        left = structuredClone(table?.kept.get(TRIED)) as typeof left
+
+        return next(e)
+      })
+      table = (await measured(on)).table
+      const ui = await atSystem($)
+      await edit(ui, table, '#bbbbbb')
+      if (!isOwn) {
+        await startTurn($)
+        await $.tool.call({ tool: 'Write', file_path: TOKENS, content: '' })
+        table.files[TOKENS] = CSS.replace('#111', '#101010')
+        await endTurn($)
+      }
+      await edit(ui, table, '#ddd', '--color-line')
+      expect(left?.told).toBe('--color-line is #ddd now.')
+      expect(left?.earlier?.told).toBe(isOwn ? '--color-ink is #bbbbbb now.' : undefined)
+    })
+  }
+
   test('a colour that is hard to read is called so by whoever checks it at last', async ($, on) => {
     const warning = 'Text in it is hard to read on the background (2.84:1, it needs 4.5:1).'
     const table = await leftBy(on, { told: '--color-ink is #999 now.', warning }, CSS.replace('#111', '#999'))
@@ -359,6 +390,7 @@ describe('what is kept of a change, for another session to go on with', () => {
     const line = table.line()!
     table.writeKept('line:/work', JSON.stringify({ ...line, status: { ...line.status, design: 'ready' }, systemVersion: line.systemVersion + 1 }))
     browser.open()
+    await pressDone()
     await settled(table)
     const said = await read(ui)
     expect(said).toContain('--color-ink is #999 now. Text in it is hard to read')
@@ -575,6 +607,7 @@ describe('the System tab around a change', () => {
       expect(await read(ui)).toContain(top)
       expect(await has(ui, 'value---color-line')).toBe(true)
       browser.open()
+      await pressDone()
       await settled(table)
       expect(await read(ui)).toContain(top)
     })
@@ -586,8 +619,7 @@ describe('the System tab around a change', () => {
       const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows })
       await edit(ui, table, '#bbbbbb')
       expect(await has(ui, 'part-colour')).toBe(true)
-      // The answer is about ink, so it need not be named.
-      expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(/^Put back( ink.*)?$/)
+      expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(/^Put back ink/)
       expect(await has(ui, 'fix')).toBe(true)
       expect(await has(ui, 'line')).toBe(true)
     })
@@ -621,6 +653,17 @@ describe('the System tab around a change', () => {
     expect(await has(ui, 'cancel')).toBe(true)
   })
 
+  test('refused, and changed by another meanwhile: both are said in few rows', async ($, on) => {
+    const { table } = await measured(on)
+    const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: 8 })
+    await ui.press({ key: 'value---color-ink' })
+    await enter(ui, 'token', 'bluish')
+    table.files[TOKENS] = CSS.replace('#111', '#333')
+    await endTurn($)
+    expect(await read(ui)).toContain('is not a colour')
+    expect(await read(ui)).toContain('It changed meanwhile and is #333 now')
+  })
+
   test('Put back names its token, unless the answer beside it is about that', async ($, on) => {
     const { table } = await measured(on)
     const label = async (ui: Mounted) => (await ui.find({ key: 'putback' }))?.props.label
@@ -640,6 +683,32 @@ describe('the System tab around a change', () => {
       await narrow.unmount()
     }
   })
+
+  for (const bodyRows of [8, 12, 20]) {
+    for (const name of ['line', 'on-accent']) {
+      test(`after a failing ${name} in ${bodyRows} rows Put back names it, on every tab`, async ($, on) => {
+        const { table } = await measured(on, {
+          files: { [TOKENS]: CSS.replace('--color-line: #ccc;', '--color-line: #ccc; --color-on-accent: #fff;') },
+        })
+        const seat = { placement: 'inline' as const, bodyColumns: 56, bodyRows }
+        const ui = await atSystem($, 'terminal', seat)
+        await edit(ui, table, '#bbbbbb', `--color-${name}`)
+        for (const tab of ['system', 'critique']) {
+          await ui.press({ key: `tab-${tab}` })
+          expect(await read(ui)).toContain('can’t be approved yet')
+          expect((await ui.find({ key: 'putback' }))?.props.label).toMatch(new RegExp(`^Put back ${name}`))
+          expect(await has(ui, 'fix')).toBe(true)
+        }
+        await ui.press({ key: 'tab-system' })
+        expect(await has(ui, 'value---color-bg')).toBe(true)
+        if (bodyRows < 16 && name === 'line') {
+          // Both in the 42 columns beside the way to the line.
+          const labels = await Promise.all(['fix', 'putback'].map(async key => String((await ui.find({ key }))?.props.label)))
+          expect(labels.reduce((sum, label) => sum + label.length + 4, 2) <= 42).toBe(true)
+        }
+      })
+    }
+  }
 
   test('on the Critique tab too, beside Run it again', async ($, on) => {
     const { table } = await measured(on)
@@ -661,7 +730,7 @@ describe('the System tab around a change', () => {
     expect(await read(ui)).not.toContain('waits for your approval')
     await ui.press({ key: 'value---color-ink' })
     await enter(ui, 'token', 'bluish')
-    expect(await read(ui)).toContain('is not a colour')
+    expect(await read(ui)).toContain('Not a colour')
     expect(await read(ui)).not.toContain('and checked.')
   })
 

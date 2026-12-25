@@ -664,20 +664,27 @@ export function systemTab(
         ? `It changed meanwhile and is ${oneLine(value, 60)} now`
         : `It is ${oneLine(value, 60)}`
       const reason = whyIn(editing, seat)
+      // Few rows scroll no further than to the field, which has the keys, and
+      // Cancel is to be in sight below it: so the reason stands beside that,
+      // without the value, unless there is more to be said there.
+      const isAside = isShort && !(isMoved && isTyped)
       const whyDrawn = (
-        <Text wrap={isShort ? 'end' : 'wrap'}>{reason ?? ''}</Text>
+        <Text wrap={isShort ? 'end' : 'wrap'}>
+          {(isAside ? reason?.replace(/^“.*” is not /s, 'Not ') : reason) ?? ''}
+        </Text>
       )
       const why =
         reason !== undefined &&
         // That it can be set now is nothing to be warned of.
         (editing.isHeld && !seat.isChecking ? whyDrawn : marked(kit, whyDrawn))
 
-      rows += 2 + (reason ? (isShort ? 1 : rowsOf(reason, columns - 2)) : 0)
+      rows +=
+        2 +
+        (!reason || isAside ? 0 : isShort ? 1 : rowsOf(reason, columns - 2))
 
       return (
         <Box flexDirection="column">
-          {/* Few rows scroll no further than to the field, which has the keys. */}
-          {isShort && why}
+          {isShort && !isAside && why}
           <Input
             key={fieldKey(view)}
             label={token.name}
@@ -699,7 +706,9 @@ export function systemTab(
               label="Cancel"
               onPress={() => leave($, token)}
             />
-            {isMoved && isTyped ? (
+            {isAside && why ? (
+              why
+            ) : isMoved && isTyped ? (
               marked(kit, <Text wrap="end">{it}</Text>)
             ) : (
               <Text dimColor wrap="end">{it}</Text>

@@ -143,21 +143,21 @@ describe('the System tab', () => {
     expect(asked).toHaveLength(3)
   })
 
-  test('in few rows why it is refused stands over the field, in one row', async ($, on) => {
-    // The two rows that scroll there end with what has the keys.
+  test('in few rows why it is refused stands under the field, in the row of Cancel', async ($, on) => {
+    // No more scrolls there than the field, which has the keys, and this row.
     await atStudio(on)
     const ui = await atSystem($, undefined, 'terminal', { bodyColumns: 56, bodyRows: 6 })
     await ui.press({ key: 'value---color-ink' })
     await enter(ui, 'token', 'bluish')
-    const drawing = JSON.stringify(await ui.drawn())
-    const why = drawing.indexOf('is not a colour')
-    expect(why > 0).toBe(true)
-    const [field] = await inputs(ui)
-    expect(why < drawing.indexOf(`"${String(field?.key)}"`)).toBe(true)
     const [text] = (await ui.findAll({ type: 'Text' })).filter(each =>
-      each.text?.includes('is not a colour'),
+      each.text?.startsWith('Not a colour. Type one like #2a1f1a'),
     )
     expect(text?.props.wrap).toBe('end')
+    const [field] = await inputs(ui)
+    const drawing = JSON.stringify(await ui.drawn())
+    const order = [`"${String(field?.key)}"`, '"cancel"', 'Not a colour'].map(each => drawing.indexOf(each))
+    expect(order.every(each => each >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((one, other) => one - other))
   })
 
   test('the value it has already changes nothing', async ($, on) => {

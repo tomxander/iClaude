@@ -20,7 +20,7 @@ const NONE_PAST = 'There is no critique here to look at.'
 const JUDGING = 'Claude is judging the design. It takes a few minutes.'
 const NEXT = 'Claude judges the design once it is done with what it is at.'
 const SINCE = 'The design has changed since this critique.'
-const BEFORE = 'Before the last change'
+const OUTDATED = 'Outdated'
 const HOUR = 3_600_000
 
 /** How old it is, once that says something: `3 hours old`. */
@@ -114,17 +114,15 @@ function summedUp({ scores, findings }: Critique, aged = ''): string {
   const areas = named.map(area => `${TITLES[area]} ${scores[area]}/${MOST}`).join(', ')
   const more = low.length > named.length ? ` and ${low.length - named.length} more` : ''
 
-  const weakest = `${low.length > 0 ? 'Weakest' : 'Lowest'}: ${areas}${more}`
+  // With its age the word is left out, for 60 columns to hold the scores too.
+  const lead = aged === '' ? `${low.length > 0 ? 'Weakest' : 'Lowest'}: ` : `${aged} · `
 
-  // Cut at its end, it still says of what design it is, and how much there is.
-  return aged === ''
-    ? `${weakest} · ${counted(findings)}`
-    : `${aged} · ${counted(findings)} · ${weakest}`
+  return `${lead}${areas}${more} · ${counted(findings)}`
 }
 
 /** The same in a few words, for a row with more in it. */
 const agedShort = (critique: Critique, isStale: boolean, now: number) =>
-  isStale ? BEFORE : ageOf(critique, now)
+  isStale ? OUTDATED : ageOf(critique, now)
 
 /** That it is of an earlier design, or old; `''` where it is neither. */
 function agedText(critique: Critique, isStale: boolean, now: number): string {

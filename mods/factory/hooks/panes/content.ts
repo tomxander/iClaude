@@ -367,7 +367,12 @@ function contentFor(
           ...notes,
         ],
         buttons: [
-          { press: 'fix', label: 'Have Claude fix this', isMain: true },
+          {
+            press: 'fix',
+            // Shorter, for Put back to have its name beside it in one row.
+            label: isFewRows ? 'Have Claude fix it' : 'Have Claude fix this',
+            isMain: true,
+          },
           ...(isReady(shown) ? [approve] : []),
           ...open,
         ],

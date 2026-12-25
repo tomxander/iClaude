@@ -109,10 +109,10 @@ describe('the Critique tab', () => {
     const ui = await mounted($, 'terminal', seat)
     await ui.press({ key: 'tab-critique' })
     const texts = (await ui.findAll({ type: 'Text' })).map(({ text }) => text)
-    const first = texts.findIndex(text => text?.startsWith('Before the last change · 3 findings'))
+    const first = texts.findIndex(text => text?.startsWith('Outdated · '))
     expect(first >= 0).toBe(true)
     const drawing = JSON.stringify(await ui.drawn())
-    const order = ['Before the last change', 'fix-0', 'The design has changed since'].map(each => drawing.indexOf(each))
+    const order = ['Outdated', 'fix-0', 'The design has changed since'].map(each => drawing.indexOf(each))
     expect(order).toEqual([...order].sort((one, other) => one - other))
     await table.clock.advance(3 * 3_600_000)
     await ui.press({ key: 'tab-flows' })
@@ -120,13 +120,32 @@ describe('the Critique tab', () => {
     expect(await read(ui)).toContain('It is 3 hours old.')
   })
 
+  for (const isStale of [true, false]) {
+    test(`its age and the weakest scores fit in 56 columns, ${isStale ? 'of an earlier design' : 'old'}`, async ($, on) => {
+      const table = await atStudio(on)
+      await station($, {
+        action: 'critique',
+        critique: { scores: { ...scores(4), accessibility: 1, consistency: 2 }, findings: FINDINGS },
+      })
+      if (isStale) table.files[TOKENS] = String(table.files[TOKENS]).replace('#111', '#222')
+      else await table.clock.advance(23 * 3_600_000 + 5)
+      await endTurn($)
+      const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows: 6 })
+      await ui.press({ key: 'tab-critique' })
+      const row = (await ui.findAll({ type: 'Text' })).map(({ text }) => text).find(text => text?.includes('1/5'))
+      expect(row?.slice(0, 56)).toContain(
+        `${isStale ? 'Outdated' : '23 hours old'} · Accessibility 1/5, Consistency 2/5`,
+      )
+    })
+  }
+
   test('old but of this design: its age is in that row too', async ($, on) => {
     const table = await atStudio(on)
     await judged($)
     await table.clock.advance(3 * 3_600_000 + 5)
     const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 80, bodyRows: 6 })
     await ui.press({ key: 'tab-critique' })
-    expect(await read(ui)).toContain('3 hours old · 3 findings')
+    expect(await read(ui)).toMatch(/3 hours old · Lowest|3 hours old · \w+ \d\/5/)
   })
 
   test('in few rows an unfit design has no Run it again beside what mends it', async ($, on) => {

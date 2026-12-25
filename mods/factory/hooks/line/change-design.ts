@@ -271,6 +271,11 @@ export async function changeDesign(
   const was = isNoted
     ? await fingerprint($, home, 'design').catch(() => undefined)
     : undefined
+  // It tells of the files as this change finds them, or of none that are there.
+  const held =
+    earlier?.version === version && was !== undefined
+      ? heldBy(earlier, was)
+      : undefined
   const note = async (print?: string) => {
     if (!isNoted) return
 
@@ -289,7 +294,7 @@ export async function changeDesign(
         : {
             unmade: `${before}.`,
             ...(was !== undefined && { was }),
-            ...(earlier?.version === version && { earlier }),
+            ...(held && held.print === was && { earlier: held }),
           }),
     }).catch(() => undefined)
   }

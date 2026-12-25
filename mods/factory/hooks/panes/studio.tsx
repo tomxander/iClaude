@@ -700,9 +700,11 @@ export async function studio(
       columns - TO_LINE.length - BUTTON_GAP,
       BUTTON_GAP,
     )
-  // One beside an answer about another token would seem to be of that one.
+  // One beside an answer about another token would seem to be of that one, and
+  // what comes before the reasons is not in sight in every terminal.
   const isBackTold =
     back !== undefined &&
+    (answered?.first === undefined || !isTerminal) &&
     !(isShort && isTyping) &&
     (answered?.first ?? answered?.text)?.startsWith(`${back.name} is `) === true
   // Beside the button of the line, and not under it, with all that fits there.
