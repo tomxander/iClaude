@@ -64,7 +64,7 @@ const FOUND: Record<Found, string> = {
     'They are from another brief: have the designer replace them all.',
   begun:
     'They are unfinished: have the designer go on from them, or replace them all if they are for another app.',
-  made: 'Ask the person what should change, unless they have said, and have the designer change that and keep the rest.',
+  made: 'Ask the person what should change, unless they have said, and have the designer change that and keep the rest. If they want nothing changed, call the tool with "ready" at once, and don’t tell them to approve before it has answered.',
 }
 
 const designPrompt = (home: string, found?: Found) => {
@@ -198,7 +198,7 @@ const LAPSED: Record<Lapse, string> = {
     'The person may have approved it before, but this machine has no record of that, so it needs their approval once more. Tell them so.',
 }
 
-const WAITING = `It is ready and waits for the person. Don't go on with it. If they ask for a change, call ${TOOL} with action "revise" first, make the change, then call it with "ready" again.`
+const WAITING = `It is ready and waits for the person. Don't go on with it. If they ask for a change, call ${TOOL} with action "revise" first, make the change, then call it with "ready" again. If they say that it could not be approved and you were not told why, call it with "revise" and then with "ready": that answers with every problem to fix.`
 
 const ONLY_JUDGED = `If they ask only for a critique, run factory:design-critic and pass its JSON with action "critique", with no "revise": it changes nothing.`
 

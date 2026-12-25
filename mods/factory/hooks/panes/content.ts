@@ -7,14 +7,17 @@ import type {
   Station,
   Strays,
 } from '../../types'
+import { plainly } from '../checks/plainly'
 import { IGNORED } from '../checks/token-ask'
 import { HOW_TO_LOOK } from '../guide/text'
 import {
   GO_ON,
+  KEEP_IT,
   LEAVE_IT,
   cantYet,
   countOf,
   howToGoOn,
+  isMade,
   notFinished,
   straysTold,
 } from '../line/act'
@@ -95,6 +98,16 @@ const MAYBE_ANOTHERS = 'Another session may be on it.'
 const ANSWER_IT = 'If Claude asks you something, answer it.'
 
 /**
+ * Of Claude at work on what the person asked for: it may ask what they meant,
+ * and Claude Code may ask whether a file may be written, and either waits for
+ * them. So that is said before that they can wait.
+ */
+const WAITS = `${ANSWER_IT} It tells you when to look again.`
+
+/** Parts of a change of the person's own that the factory checks by itself. */
+const OWN_CHECKS: readonly PressAction[] = ['token', 'use']
+
+/**
  * What the person waits for while Claude is at work, and how far it is. Until
  * a design was ready once, all of it is still to come, also where it was
  * stopped on the way. After that Claude changes the one there is, and may
@@ -171,32 +184,6 @@ const some = (items: Item[], what: string): Item[] =>
         { text: `and ${items.length - MOST_SHOWN} more ${what}`, isDim: true },
       ]
     : items
-
-const FAINT =
-  /^(screens\/([\w-]+)\.html, state .*?) the text "(.*)" has contrast ([\d.]+:1) and needs ([\d.]+:1)\.$/s
-
-/** With no more of them than this, each is named. */
-const FEW = 2
-
-/**
- * What a change of the person's own led to. One colour can leave every text of
- * the design too faint, which is one thing to them; Claude is told of each.
- */
-function summedUp(problems: string[]): string[] {
-  const faint = problems
-    .map(problem => FAINT.exec(problem))
-    .filter(each => each !== null)
-  const [first] = faint
-
-  if (!first || faint.length <= FEW) return problems
-
-  const screens = new Set(faint.map(([, , screen]) => screen)).size
-
-  return [
-    `${faint.length} texts on ${screens} ${screens === 1 ? 'screen' : 'screens'} are too faint now, like “${first[3]}” on ${first[2]}: ${first[4]}, where ${first[5]} is needed.`,
-    ...problems.filter(problem => !FAINT.test(problem)),
-  ]
-}
 
 const strayItems = (paths: string[]): Item[] => [
   { text: `${countOf(paths)} changed outside .factory/:` },
@@ -280,8 +267,9 @@ function contentFor(
   }
 
   const isStudio = studio !== undefined
+  // The design can be looked through for as long as there is one.
   const open =
-    !isStudio && station === 'design' && shown.screens > 0
+    !isStudio && station !== 'brief' && shown.screens > 0
       ? [{ press: 'studio' as const, label: 'Open studio' }]
       : []
   const missedItem: Item[] =
@@ -303,8 +291,13 @@ function contentFor(
   if (!isApprovable(station)) {
     const isNext = station === 'build' && !isRunning && going?.is !== 'asked'
 
+    // Claude Code asks about the files of an app as it does about any.
+    const isAtIt = station === 'build' && (isRunning || going?.is === 'asked')
+
     return {
       ...plain,
+      // In little room, how to go on is what there has to be room for.
+      buttons: isShort ? [] : open,
       state: 'the design is approved',
       heading:
         station !== 'build'
@@ -316,6 +309,7 @@ function contentFor(
               : 'The design is approved. Building comes next.',
       body: [
         ...said,
+        ...(isAtIt ? [[{ text: ANSWER_IT }]] : []),
         ...(isNext
           ? [[{ text: isShort ? `Type: ${GO_ON}` : TO_BUILD }]]
           : []),
@@ -324,7 +318,11 @@ function contentFor(
     }
   }
 
-  const goOn = howToGoOn(station).map(text => ({ text }))
+  // One that was ready before may only have been reopened.
+  const wasReady = isMade(line)
+  const goOn = [...howToGoOn(station), ...(wasReady ? [KEEP_IT] : [])].map(
+    text => ({ text }),
+  )
 
   if (isHeldBack(shown)) {
     const isUndoing = answer?.is === 'undoing' && missed !== 'undo'
@@ -341,7 +339,11 @@ function contentFor(
         ...(answer?.is === 'refused'
           ? [[{ text: answer.text, isWarning: true as const }]]
           : []),
-        ...(isReady(shown) ? [] : [isRunning ? [{ text: ANSWER_IT }] : goOn]),
+        ...(isUndoing || (isRunning && !isReady(shown))
+          ? [[{ text: ANSWER_IT }]]
+          : isReady(shown)
+            ? []
+            : [goOn]),
       ],
       buttons: isUndoing
         ? []
@@ -360,7 +362,7 @@ function contentFor(
       ...plain,
       heading: going.wish.doing,
       state: going.wish.doing,
-      body: [[{ text: 'It tells you when to look again.' }], ...said],
+      body: [[{ text: WAITS }], ...said],
       buttons: open,
     }
   }
@@ -382,7 +384,7 @@ function contentFor(
         ...plain,
         heading: `Claude is fixing the ${station}`,
         state: `Claude is fixing the ${station}`,
-        body: [[{ text: 'It tells you when to look again.' }]],
+        body: [[{ text: WAITS }]],
         buttons: open,
       }
     case 'unfit':
@@ -393,13 +395,12 @@ function contentFor(
         body: [
           ...(missed === 'fix' ? [missedItem] : []),
           ...doneFirst(answer?.first, isFewRows),
+          // One cause can show in every text of the design, which is one
+          // thing to the person; Claude is told of each.
           some(
-            (answer?.first === undefined
-              ? (answer?.problems ?? [])
-              : summedUp(answer.problems ?? [])
-            ).map((problem, at) => ({
-              text: `${at + 1}. ${problem}`,
-            })),
+            plainly(answer?.problems ?? [], answer?.first !== undefined).map(
+              (problem, at) => ({ text: `${at + 1}. ${problem}` }),
+            ),
             'to fix',
           ),
           ...(answer?.note === undefined ? [] : said),
@@ -433,6 +434,23 @@ function contentFor(
     const isLeft = !isRunning && !isAsked && going?.is !== 'asked'
     const isAnothers = isLeft && shown.isElsewhere
     const anothers = isAnothers ? [[{ text: MAYBE_ANOTHERS }]] : []
+    // The factory itself is at it, and says so below: nothing is unfinished.
+    const working = shown.pressed?.working
+    const isChecked =
+      working !== undefined && OWN_CHECKS.includes(working.action) && !isRunning
+    const finish = {
+      press: 'check' as const,
+      label: isAnothers ? 'Have Claude finish it here' : 'Have Claude finish it',
+    }
+
+    if (isChecked) {
+      return {
+        ...plain,
+        heading: `The ${station} is being checked`,
+        state: 'checking your change',
+        body: [...said, ...tooMany],
+      }
+    }
 
     return {
       ...plain,
@@ -452,9 +470,10 @@ function contentFor(
             : 'not finished yet',
       isTrouble: missedItem.length > 0,
       body: isAsked
-        ? [[{ text: 'It tells you when to look again.' }], ...tooMany]
+        ? [[{ text: WAITS }], ...tooMany]
         : isStudio
           ? [
+              ...(isRunning ? [[{ text: ANSWER_IT }]] : []),
               ...said,
               ...(isAnothers ? [[{ text: IF_ALONE }]] : []),
               ...(going && missed ? [[{ text: `Or type: ${going.typed}` }]] : []),
@@ -467,15 +486,10 @@ function contentFor(
               : [...said, ...anothers, goOn, ...tooMany],
       buttons:
         isStudio && isLeft
-          ? [
-              {
-                press: 'check',
-                label: isAnothers
-                  ? 'Have Claude finish it here'
-                  : 'Have Claude finish it',
-              },
-            ]
-          : open,
+          ? [finish]
+          : wasReady && isLeft
+            ? [finish, ...open]
+            : open,
       ...(studio && !studio.hasField && { hint: TELL_CLAUDE }),
     }
   }
@@ -601,6 +615,7 @@ function stateOf(
   { status, station: current }: Line,
   station: Station,
   lapse: Lapse | undefined,
+  isAtIt: boolean,
 ): string {
   switch (status[station]) {
     case 'approved':
@@ -610,7 +625,8 @@ function stateOf(
     case 'ready':
       return lapse ? 'ready, approve again' : 'ready'
     case 'working':
-      return 'in progress'
+      // The app is built in Claude's turns, and nothing is until one runs.
+      return station === 'build' && !isAtIt ? 'next' : 'in progress'
     case 'waiting':
       return NOT_YET.includes(station) && station !== current
         ? 'not available yet'
@@ -618,8 +634,14 @@ function stateOf(
   }
 }
 
-export function rowsOfLine({ kept: { line, lapse }, screens }: Shown): Row[] {
+export function rowsOfLine({
+  kept: { line, lapse },
+  screens,
+  isRunning,
+  going,
+}: Shown): Row[] {
   const at = STATIONS.indexOf(line.station)
+  const isAtIt = isRunning && going?.is !== 'asked'
 
   return STATIONS.map((station, index) => {
     const isReached = ['ready', 'approved'].includes(line.status[station])
@@ -627,7 +649,7 @@ export function rowsOfLine({ kept: { line, lapse }, screens }: Shown): Row[] {
     return {
       station,
       mark: index < at ? '✓' : index === at ? '▶' : ' ',
-      state: stateOf(line, station, lapse),
+      state: stateOf(line, station, lapse, isAtIt),
       ...(station === 'design' &&
         isReached && {
           has: `${screens} ${screens === 1 ? 'screen' : 'screens'} · system v${line.systemVersion}`,

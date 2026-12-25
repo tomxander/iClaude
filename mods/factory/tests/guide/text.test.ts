@@ -70,6 +70,23 @@ describe('the standing instructions', () => {
     }
   })
 
+  test('a design made before: what to do where nothing is to change', () => {
+    expect(stationPrompt(atDesign(), '/work', 'made')).toContain(
+      'If they want nothing changed, call the tool with "ready" at once, and don’t tell them to approve before it has answered.',
+    )
+    expect(stationPrompt(atDesign(), '/work', 'begun')).not.toContain(
+      'If they want nothing changed',
+    )
+  })
+
+  test('ready: how Claude learns why an approval was refused', () => {
+    for (const line of [briefReady(), designReady()]) {
+      expect(at(line)).toContain(
+        'If they say that it could not be approved and you were not told why, call it with "revise" and then with "ready": that answers with every problem to fix.',
+      )
+    }
+  })
+
   test('at Build: tools are to be kept off the approved files', () => {
     const off =
       'Never format, move or rewrite anything under /work/.factory/: keep formatters, linters and codemods off it (in .prettierignore and the like), for a changed file there undoes the person’s approval.'

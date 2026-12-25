@@ -37,9 +37,9 @@ export async function openWish(
   $: EngineInterface,
 ): Promise<Wish | undefined> {
   const { value: going } = await $.state.get(KEY)
-  const { value: turn } = await $.state.get(TURN)
 
-  return isWished(going, turn?.isRunning === true) ? going.wish : undefined
+  // As the panes tell it: the designer goes on beside a turn that has ended.
+  return isWished(going, await isClaudeAtWork($)) ? going.wish : undefined
 }
 
 /** Notes that Claude is being asked something; answers what names the asking. */
@@ -197,9 +197,14 @@ export async function isClaudeAtWork($: EngineInterface): Promise<boolean> {
 
   if (turn?.isRunning) return true
 
-  const agents = await $.agent.list().catch(() => [])
+  try {
+    const agents = await $.agent.list()
 
-  return agents.some(
-    ({ type, status }) => type.startsWith('factory:') && status === 'running',
-  )
+    return agents.some(
+      ({ type, status }) => type.startsWith('factory:') && status === 'running',
+    )
+  } catch {
+    // Not known, which is taken for none.
+    return false
+  }
 }

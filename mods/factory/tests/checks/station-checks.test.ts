@@ -331,7 +331,7 @@ describe('the drawn check: approve', () => {
     )
 
     expect(await factory($, 'approve')).toMatch(
-      /can’t be approved yet.*1\. screens\/home\.html.*could not be checked for .*: down\./s,
+      /can’t be approved yet.*1\. The text “Pale” on home is too faint: 2\.32:1, where 4\.5:1 is needed\.\nThe contrast of text could not be checked for .*: down\./s,
     )
   })
 

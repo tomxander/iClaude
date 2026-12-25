@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Going, Line, Outcome, Place, Station, Strays } from '../../types'
+import { plainly } from '../checks/plainly'
 import {
   checkStation,
   noteUnchecked,
@@ -138,9 +139,16 @@ export const howToGoOn = (station: Station): string[] => [
   `If it has stopped, /factory back ${station} sets it going again.`,
 ]
 
+/** Of a design that was ready once and is at work with nobody on it. */
+export const KEEP_IT = 'If nothing should change, tell Claude to keep it as it is.'
+
+/** Whether the station was ready before, so may only have been reopened. */
+export const isMade = ({ station, systemVersion }: Line): boolean =>
+  station === 'design' && systemVersion > 0
+
 /** Why the person may not approve yet, whether Claude is busy or waits. */
-export const unfinished = (station: Station): string =>
-  `${notFinished(station)}. ${howToGoOn(station).join(' ')}`
+export const unfinished = (line: Line): string =>
+  `${notFinished(line.station)}. ${[...howToGoOn(line.station), ...(isMade(line) ? [KEEP_IT] : [])].join(' ')}`
 
 /** The files, counted: `1 file`. */
 export const countOf = ({ length }: string[]): string =>
@@ -455,7 +463,7 @@ async function handOverAgain(
   if (problems.length > 0) {
     return {
       is: 'unfit',
-      text: `${changed}. ${cantYet(TITLES[station])}. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`,
+      text: `${changed}. ${cantYet(TITLES[station])}. Ask Claude to fix this:\n${numbered(plainly(problems))}${unchecked ? `\n${unchecked}` : ''}`,
       problems,
     }
   }
@@ -500,7 +508,7 @@ async function approve(
   const wish = station === 'design' ? await openWish($) : undefined
 
   if (wish) return refused(notMadeYet(wish))
-  if (before.status[station] !== 'ready') return refused(unfinished(station))
+  if (before.status[station] !== 'ready') return refused(unfinished(before))
   // Asked after the line is read: it is noted before the line is written.
   if (seen === undefined && (await isJustReady($, true))) {
     return refused(TOO_SOON)
@@ -524,7 +532,8 @@ async function approve(
   if (problems.length > 0) {
     return {
       is: 'unfit',
-      text: `${cantYet(title)}. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`,
+      // In the person's words; Claude is told each reason as it is.
+      text: `${cantYet(title)}. Ask Claude to fix this:\n${numbered(plainly(problems))}${unchecked ? `\n${unchecked}` : ''}`,
       problems,
     }
   }
@@ -749,7 +758,7 @@ async function fix(
 
   if (isUnseen(line, seen)) return refused(movedOn(line))
   if (status[station] !== (isAtWork ? 'working' : 'ready')) {
-    return refused(unfinished(station))
+    return refused(unfinished(line))
   }
 
   return sendFor($, place, kept, {

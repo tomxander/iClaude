@@ -93,16 +93,17 @@ const OR_CHANGE = 'Then type /factory approve, or tell Claude what to change.'
 
 /** Where the line is, in a sentence or two of the person's. */
 function whereIs(
-  { name, station, status, systemVersion }: Line,
+  line: Line,
   screens: number,
   lapse: Lapse | undefined,
 ): string {
+  const { name, station, status, systemVersion } = line
   const at = `The factory line "${name}" is at ${TITLES[station]}.`
 
   if (!isApprovable(station)) {
     return `${at} ${PAST_DESIGN}`
   }
-  if (status[station] !== 'ready') return `${at} ${unfinished(station)}`
+  if (status[station] !== 'ready') return `${at} ${unfinished(line)}`
 
   const why = lapse ? `${LAPSED[lapse]} ` : ''
 

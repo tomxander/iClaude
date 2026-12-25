@@ -234,9 +234,9 @@ describe('/factory approve', () => {
     const { line, files } = await atTable(on, briefReady())
 
     files['/work/.factory/brief.md'] = ' \n'
-    expect(await factory($, 'approve')).toMatch(/brief\.md is empty or missing/)
+    expect(await factory($, 'approve')).toMatch(/1\. The brief is empty or missing\./)
     delete files['/work/.factory/brief.md']
-    expect(await factory($, 'approve')).toMatch(/brief\.md is empty or missing/)
+    expect(await factory($, 'approve')).toMatch(/1\. The brief is empty or missing\./)
     expect(line()).toEqual(briefReady())
   })
 
@@ -249,7 +249,7 @@ describe('/factory approve', () => {
       if (path.includes('/screens/')) delete files[path]
     }
     expect(await factory($, 'approve')).toMatch(
-      /1\. flows\.md has no flows.*system\.md is empty.*screens\/home\.html does not exist/s,
+      /1\. The flows are not in the form the factory reads, in 1 place\.\n2\. The description of the design system is empty\.\n3\. 3 screens are not drawn yet: home, split and history\./,
     )
     expect(line()).toEqual(designReady())
   })
@@ -589,7 +589,7 @@ describe('/factory approve: the same checks as ready', () => {
       '<link href="../tokens.css"><section data-state="default" style="gap:3px">'
 
     expect(await factory($, 'approve')).toMatch(
-      /can’t be approved yet.*1\. screens\/home\.html writes out "3px"/s,
+      /can’t be approved yet.*1\. home has a value written out by hand, 3px, and not taken from the design system\./s,
     )
     expect(line()).toEqual(designReady())
   })
@@ -598,7 +598,7 @@ describe('/factory approve: the same checks as ready', () => {
     const { line, files } = await atTable(on, briefReady())
     files['/work/.factory/brief.md'] = BRIEF.replace('## Feel', 'Feel')
 
-    expect(await factory($, 'approve')).toMatch(/"## Feel" is missing/)
+    expect(await factory($, 'approve')).toMatch(/1\. The brief is not in the form the factory reads, in 1 place\./)
     expect(line()).toEqual(briefReady())
   })
 
@@ -680,7 +680,7 @@ describe('/factory approve: a station changed after it was handed over', () => {
     files[SYSTEM] = ''
 
     expect(await factory($, 'approve')).toMatch(
-      /^The design’s files changed after it was handed over\. Design can’t be approved yet\. Ask Claude to fix this:\n1\. system\.md is empty/,
+      /^The design’s files changed after it was handed over\. Design can’t be approved yet\. Ask Claude to fix this:\n1\. The description of the design system is empty\./,
     )
     expect(line()).toMatchObject({ systemVersion: 1, status: { design: 'ready' } })
   })
@@ -1017,6 +1017,25 @@ describe('small answers', () => {
   test('and that Claude can show the brief', async ($, on) => {
     await atTable(on, briefReady())
     expect(await factory($)).toMatch(/ask Claude to show it here/)
+  })
+
+  test('a design reopened with nothing to change: how to keep it is said', async ($, on) => {
+    await atTable(on, { ...atDesign(), systemVersion: 1 })
+
+    expect(await factory($, 'approve')).toBe(
+      'The design is not finished yet. If Claude has asked you something, answer it. If it has stopped, /factory back design sets it going again. If nothing should change, tell Claude to keep it as it is.',
+    )
+    expect(await factory($, 'status')).toContain(
+      'If nothing should change, tell Claude to keep it as it is.',
+    )
+  })
+
+  test('of a station never ready there is nothing to keep', async ($, on) => {
+    await atTable(on, atDesign())
+
+    expect(await factory($, 'approve')).toBe(
+      'The design is not finished yet. If Claude has asked you something, answer it. If it has stopped, /factory back design sets it going again.',
+    )
   })
 
   test('work not finished is not called going on', async ($, on) => {

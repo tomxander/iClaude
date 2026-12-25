@@ -90,6 +90,35 @@ describe('what was asked for while Claude hands the design over', () => {
     expect(await has(ui, 'approve')).toBe(true)
   })
 
+  test('while the designer goes on after the turn, the command says what the pane says', async ($, on) => {
+    let status = 'completed'
+    on('agent.list', () => ({
+      value: [{ id: 'd', type: 'factory:designer', description: '', status }] as never,
+    }))
+    const { table, ui, goes } = await askedMidTurn($, on)
+    await endTurn($)
+    goes()
+    await turnOf($, CHANGE, 't2')
+    await settled(table)
+    status = 'running'
+    await endTurn($)
+    await settled(table)
+
+    expect(await read(ui)).toContain('Claude is changing home')
+    expect(await read(ui)).toContain(
+      'If Claude asks you something, answer it. It tells you when to look again.',
+    )
+    expect(await factory($, 'status')).toBe(
+      'The factory line "a-recipe-app" is at Design. Claude has not made your change to home yet. Approve the design once it is done.',
+    )
+    expect(await factory($, 'approve')).toBe(
+      'Claude has not made your change to home yet. Approve the design once it is done.',
+    )
+    // Once it is done, there is nothing of it left to say.
+    status = 'completed'
+    expect(await factory($, 'status')).toContain('The design is not finished yet.')
+  })
+
   test('another prompt that goes first is not taken for it', async ($, on) => {
     const { table, ui, goes } = await askedMidTurn($, on)
     await endTurn($)

@@ -104,10 +104,14 @@ for (const surface of SURFACES) {
       expect(text).toContain('/factory back design')
       expect(text).toMatch(/✓\s+Design\s+approved/)
       expect(text).toContain('3 screens · system v1')
-      expect(text).toMatch(/▶\s+Build/)
+      // The row agrees with the heading, and the approved screens are a press away.
+      expect(text).toMatch(/▶\s+Build\s+next/)
+      expect(text).not.toContain('in progress')
       expect(text).toMatch(/Review\s+not available yet/)
       expect(text).toMatch(/Ship\s+not available yet/)
-      expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+      expect(
+        (await ui.findAll({ type: 'Button' })).map(({ text: label }) => label),
+      ).toEqual(['Open studio'])
       await ui.unmount()
     })
 
@@ -467,7 +471,7 @@ describe('the line pane: approving', () => {
 
     expect(line()?.station).toBe('design')
     expect(await read(ui)).toMatch(
-      /!\s+The design can’t be approved yet\s+1\. .*flows\.md/,
+      /!\s+The design can’t be approved yet\s+1\. The flows are not in the form the factory reads, in 1 place\./,
     )
     expect(await read(ui)).not.toContain('is ready for you')
     expect(await read(ui)).not.toContain('Or type')
@@ -1076,7 +1080,7 @@ describe('the line pane: Claude did not start', () => {
     await clock.settle()
 
     expect(await read(ui)).toMatch(
-      /The design can’t be approved yet\s+!\s+Claude did not start\. Type: fix the design\s+1\. .*flows\.md/,
+      /The design can’t be approved yet\s+!\s+Claude did not start\. Type: fix the design\s+1\. The flows are not in the form/,
     )
     world.drops = false
     await ui.press({ key: 'fix' })
@@ -1271,7 +1275,7 @@ describe('the line pane: in little room above the prompt', () => {
 
   test('a reason in wide characters stands whole only where its rows fit', async ($, on) => {
     const { files } = await atTable(on, designReady())
-    files['/work/.factory/design/flows.md'] = `## ${'日本語'.repeat(28)}\nnothing\n`
+    files[`/work/.factory/design/screens/${'日本語'.repeat(36)}.html`] = 'x'
     const first = await inline($, 38, 12)
     await first.press({ key: 'approve' })
     await first.unmount()
