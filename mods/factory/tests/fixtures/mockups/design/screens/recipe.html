@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Recipe</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:var(--s3) var(--s4);border-bottom:1px solid var(--line)}
+.hero{height:220px;background:linear-gradient(135deg,#d98b5f,#b4431f);display:flex;align-items:flex-end;padding:var(--s4);color:#fff}
+h1{font-size:34px;line-height:1.1}h2{font-size:21px;margin-bottom:var(--s2)}
+main{display:grid;grid-template-columns:1fr;gap:var(--s4);padding:var(--s4);max-width:1100px;margin:auto}
+@media(min-width:800px){main{grid-template-columns:320px 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--s3);box-shadow:0 2px 10px #0001}
+.pill{border:1px solid var(--line);border-radius:99px;padding:4px 12px;font:13px/1.4 system-ui;color:var(--mute)}
+button{font:600 16px system-ui;background:var(--accent);color:#fff;border:0;border-radius:99px;padding:12px 24px}
+li{padding:6px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0}p{color:var(--mute)}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--r);font:16px system-ui}
+</style>
+</head>
+<body>
+<section data-state="default">
+<header><strong>Supper</strong><span class="pill">4 saved</span></header>
+<div class="hero"><h1>Slow tomato &amp; bean stew</h1></div>
+<main><section class="card"><h2>Ingredients</h2><ul><li>800 g ripe tomatoes</li><li>400 g butter beans</li><li>1 red onion, thinly sliced</li><li>2 tbsp olive oil</li><li>Sourdough, to serve</li></ul></section>
+<section class="card"><h2>Method</h2><p>Warm the oil over a low heat and soften the onion for ten minutes, stirring now and then, until sweet and translucent.</p><br><p>Add the tomatoes, season well, and let everything bubble gently for forty minutes before folding in the beans.</p><br><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#b4431f" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><br><input placeholder="Add a note"><br><br><button>Start cooking</button></section></main>
+</section>
+<section data-state="empty">
+<main><h1>No recipes yet</h1></main>
+</section>
+</body>
+</html>

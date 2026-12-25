@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- One of each thing scripts/paint/ has to get right. record.mjs keeps it as
+     Chrome lays it out, for the tests of the suite, which has no browser. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { font: 16px/20px Arial, sans-serif; color: #111; background: #fff; }
+section > * { margin-bottom: 10px; }
+.box { width: 200px; height: 40px; }
+input[name=plan]:checked + label { background: #036; color: #fff; }
+.tick { position: relative; padding-left: 30px; line-height: 24px; }
+.tick::before { content: ""; position: absolute; left: 6px; top: 2px; width: 8px; height: 14px; border: solid #212223; border-width: 0 2px 2px 0; transform: translateY(-10%) rotate(45deg); transition: transform .2s; }
+.next { display: flex; justify-content: space-between; align-items: center; width: 200px; }
+.next::after { content: ""; width: 10px; height: 10px; border: solid #242526; border-width: 2px 2px 0 0; rotate: 45deg; translate: -50% 0; }
+.open::after { content: "›"; display: inline-block; transform: rotate(90deg); }
+.slant { position: relative; isolation: isolate; width: 200px; padding: 10px 20px; color: #fff; }
+.slant::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #272829; transform: skewX(-12deg) !important; }
+.ribbon { position: relative; overflow: hidden; width: 200px; height: 80px; background: #eee; }
+.ribbon::after { content: "New"; position: absolute; top: 12px; right: -30px; width: 110px; text-align: center; background: #2a2b2c; color: #fff; transform: rotate(45deg); }
+.flip::before { content: ""; display: block; width: 40px; height: 20px; background: #2d2e2f; transform: perspective(100px) rotateY(40deg); }
+.along::before { content: ""; width: 9px; height: 9px; border-top: 2px solid #303132; transform: rotate(45deg); }
+</style>
+</head>
+<body>
+<section data-state="default">
+<div class="box" style="background: #000; color: #fff; opacity: .8">Group <b style="opacity: .5">Nested</b></div>
+<div class="box" style="background-image: url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)">On a picture</div>
+<div class="box" style="background: url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7) no-repeat right 8px center / 16px, #eee">Beside an icon</div>
+<div class="box" style="background: linear-gradient(90deg, #000 0%, #fff 50%)">Along</div>
+<div class="box" style="overflow: hidden; border-radius: 8px"><span style="display: inline-block; width: 300px; background: #123; color: #fff; white-space: nowrap">Cut off by what it stands in, all of it</span></div>
+<div class="box" style="transform: rotate(-3deg); background: #a11; color: #fff">Turned</div>
+<div style="width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Ended in dots by a narrow box</div>
+<div style="width: 100px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2">Clamped to two lines whatever more of it there may be</div>
+<input style="display: block; font: 16px Arial; width: 200px" placeholder="Placeholder">
+<div style="color: #fff"><span style="position: relative; display: inline-block">Behind<i style="position: absolute; inset: 0; z-index: -1; background: #123"></i></span></div>
+<div class="box" style="position: relative; isolation: isolate"><u style="position: absolute; z-index: 2; background: #222">Two</u><s style="position: absolute; background: #333">None</s><q style="position: absolute; z-index: 1; background: #444">One</q></div>
+<details><summary>Summary</summary>Bare words <p>Closed words</p></details>
+<div class="box" style="box-shadow: 0 0 0 2px #010203, 0 4px 9px #1c1d1e, inset 0 -3px #040506">Ringed</div>
+<div class="box" style="outline: 2px solid #070809; outline-offset: 2px; border-radius: 4px">Outlined</div>
+<div style="columns: 2; column-gap: 10px; width: 210px">First column has some words and the second has the rest of them</div>
+<p><span style="font-variant: small-caps tabular-nums">Caps 12</span> <a style="text-decoration: underline 3px #0a0b0c; text-underline-offset: 4px">Offset</a> <u>Plain</u></p>
+<div class="box" style="border: 6px double #0d0e0f; border-left: 4px dotted #101112">Bordered</div>
+<svg width="0" height="0" style="position: absolute"><linearGradient id="lent"><stop stop-color="#131415"/></linearGradient></svg>
+<div style="position: relative; width: 60px"><svg style="display: block" width="60" height="60"><circle cx="30" cy="30" r="26" fill="none" stroke="url(#lent)" stroke-width="6"/><text x="22" y="20" font-size="9" fill="#abc">In</text></svg><b style="position: absolute; left: 20px; top: 20px">Mid</b></div>
+<h2 style="background: linear-gradient(90deg, #161718, #191a1b); -webkit-background-clip: text; color: transparent; width: 200px">Filled</h2>
+<p style="width: 60px; hyphens: manual">Hyphen&shy;ated</p>
+<p style="writing-mode: vertical-rl">Down</p>
+<div style="position: relative; height: 170px"><svg style="display: block" width="200" height="170" font-size="12"><rect width="60" height="20"/><text x="4" y="14" fill="#fff">On bare</text><rect x="70" width="60" height="20" fill="#000"/><text x="74" y="14" fill="#fff">On black</text><rect x="140" width="60" height="20" fill="rgb(180, 70, 0)"/><text x="144" y="14" fill="#fff">On rust</text><rect y="30" width="60" height="20" fill="rgb(180, 70, 0)"/><rect x="70" y="30" width="60" height="20" fill="rgb(9 9 9 / 0)"/><rect x="140" y="30" width="60" height="20" opacity="0"/><text x="4" y="74" fill="#123" opacity=".25">Faded</text><g opacity=".5"><text x="74" y="74" fill="#123" fill-opacity=".5">In a faded group</text></g><path id="arc" d="M4 110 Q100 80 196 110" fill="none"/><text fill="#ddd"><textPath href="#arc">Pale words on an arc</textPath></text><text x="4" y="130" fill="url(#lent)">By gradient</text><text x="84" y="130" fill="none" stroke="#eee">Outlined words</text><text x="4" y="150" fill="none">Not painted</text><text x="84" y="150" fill="#123" filter="url(#none)">Filtered</text><foreignObject x="4" y="154" width="100" height="16"><i style="color: #eee">Foreign</i></foreignObject></svg><b style="position: absolute; left: 4px; top: 30px; color: #fff">Rusty</b><b style="position: absolute; left: 74px; top: 30px">See</b><b style="position: absolute; left: 144px; top: 30px">Clear</b></div>
+<div style="height: 50px; overflow-y: auto; background: #123; color: #fff; width: 200px"><p style="height: 40px">Row one</p><p style="height: 40px">Row two</p><p style="height: 40px; background: #eee">Row three</p><p style="height: 40px; color: #345">Row four</p></div>
+<div style="width: 100px; overflow-x: auto; background: #eee; white-space: nowrap"><span style="display: inline-block; width: 90px">Chip one</span><span style="display: inline-block; width: 90px; color: #ccc">Chip two</span><span style="display: inline-block; width: 90px; overflow: hidden"><i style="display: inline-block; width: 90px"></i>Never seen</span></div>
+<p><s style="text-decoration: line-through 3px #a11">Struck</s></p>
+<p style="filter: opacity(.3)">Dimmed</p>
+<p style="filter: blur(1px)">Blurred <b>within</b></p>
+<p style="mask-image: linear-gradient(90deg, #000, transparent); -webkit-mask-image: linear-gradient(90deg, #000, transparent)">Masked</p>
+<p style="mix-blend-mode: multiply">Blended</p>
+<p><input type="radio" name="plan" id="monthly" checked><label for="monthly">Monthly</label><input type="radio" name="plan" id="yearly"><label for="yearly">Yearly</label></p>
+<p class="tick">Ticked</p>
+<p class="next">Onwards</p>
+<p class="open">Unfolded</p>
+<p class="slant">On a slant</p>
+<div class="ribbon">Beneath</div>
+<p class="flip">Flipped</p>
+<p class="along">Inline</p>
+<svg style="display: block" width="60" height="60"><svg x="50%" y="50%" style="overflow: visible"><path d="M-20 0H20"/></svg><svg x="2" width="9" height="9"><path d="M0 0L20 20"/></svg></svg>
+<div style="height: 50px; overflow-y: auto; background: #123; color: #fff; width: 200px"><p style="height: 60px">Bill row</p><span style="display: inline-block; transform: rotate(-4deg)">Tilted far</span></div>
+<svg style="display: block" width="60" height="30"><defs><symbol id="mark" viewBox="0 0 10 10" overflow="visible"><path d="M-9 5H19"/></symbol><symbol id="cut" viewBox="0 0 10 10"><path d="M-9 5H19"/></symbol></defs><use href="#mark" x="15" y="10" width="10" height="10"/><use href="#cut" x="45" y="10" width="10" height="10"/></svg>
+</section>
+</body>
+</html>

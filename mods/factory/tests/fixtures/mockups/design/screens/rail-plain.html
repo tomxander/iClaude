@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- The rails of rail.html on a page with no border-box reset: a rail with a
+     width, padding and a border of its own, which is as wide after it is
+     made ready as before. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+body { margin: 0; font: 16px/24px Arial, sans-serif; color: #111; background: #fff; }
+p, h1 { margin: 0; }
+.rail { position: sticky; top: 0; width: 240px; height: 100vh; padding: 24px; border-right: 4px solid #9ab; background: #e4e9e2; }
+.long { height: 1500px; padding: 20px; background: linear-gradient(#fff, #cde); }
+.short { height: 300px; padding: 20px; background: #def; }
+.bar { height: 64px; background: #234; color: #fff; }
+.grid { display: grid; grid-template-columns: auto 1fr; }
+.grid .bar { grid-column: 1 / -1; }
+.grid .rail { top: 64px; height: calc(100vh - 64px - 48px - 0px); }
+.row { display: flex; align-items: flex-start; }
+.row .long, .row .short { flex: 1; }
+.block { padding: 20px 0; }
+.block .long { margin: calc(-100vh - 48px) 0 0 292px; }
+.afloat .rail { float: left; }
+</style>
+</head>
+<body>
+<section data-state="default"><div class="row"><nav class="rail">Monthly plans for the whole team and guests</nav><main class="long"><h1>Monthly plans for the whole team and guests</h1><p>Main</p></main></div><p>After</p></section>
+<section data-state="empty"><div class="grid"><header class="bar">Head</header><nav class="rail">Monthly plans for the whole team and guests</nav><main class="long">Main</main><footer class="bar">Foot</footer></div></section>
+<section data-state="loading"><div class="block"><nav class="rail">Monthly plans for the whole team and guests</nav><main class="long">Main</main></div><p>After</p></section>
+<section data-state="error"><div class="afloat"><nav class="rail">Monthly plans for the whole team and guests</nav><main class="long">Main</main></div><p>After</p></section>
+</body>
+</html>

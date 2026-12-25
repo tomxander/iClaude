@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Rails that stay as the page goes by: beside a header and a footer in one
+     grid, in a row, in a plain block, and afloat. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { font: 16px/24px Arial, sans-serif; color: #111; background: #fff; }
+.rail { position: sticky; top: 0; width: 200px; height: 100vh; background: #e4e9e2; }
+.long { height: 1500px; background: linear-gradient(#fff, #cde); }
+.short { height: 300px; background: #def; }
+.bar { height: 64px; background: #234; color: #fff; }
+.grid { display: grid; grid-template-columns: 200px 1fr; }
+.grid .bar { grid-column: 1 / -1; }
+.grid .rail { top: 64px; height: calc(100vh - 64px); }
+.row { display: flex; align-items: flex-start; }
+.row .long, .row .short { flex: 1; }
+.block { padding: 20px 0; }
+.block .long { margin: -100vh 0 0 200px; }
+.afloat .rail { float: left; }
+</style>
+</head>
+<body>
+<section data-state="default"><div class="grid"><header class="bar">Head</header><nav class="rail">Rail</nav><main class="long">Main</main><footer class="bar">Foot</footer></div></section>
+<section data-state="empty"><div class="grid"><header class="bar">Head</header><nav class="rail">Rail</nav><main class="short">Main</main><footer class="bar">Foot</footer></div><p>After</p><div class="row"><nav class="rail">Rail</nav><main class="long">Main</main></div><p>After</p></section>
+<section data-state="loading"><div class="block"><nav class="rail">Rail</nav><main class="long">Main</main></div><p>After</p></section>
+<section data-state="error"><div class="afloat"><nav class="rail">Rail</nav><main class="long">Main</main></div><p>After</p></section>
+</body>
+</html>
