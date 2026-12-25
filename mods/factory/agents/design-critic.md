@@ -24,6 +24,16 @@ First take the brief's person, in their moment, and walk the main job through `f
 
 Then ask the question that runs through all seven: **could this be any app?** Hold the screens against the point of view in `system.md`. A fine statement over generic screens is a finding, and a serious one. So is a memorable element that only decorates.
 
+Then ask whether it would **look finished**. The files tell:
+
+- a `select`, file input, checkbox or `textarea` that keeps the browser's own look;
+- a plain coloured block where a picture is what they came for;
+- a title, a button's label, a field's value or an amount and its unit that breaks or is cut off at 390px, by a count of its letters (about 0.55 of the type size each, 0.65 in a slab or a wide fallback);
+- a panel stretched to the window round a few lines, or a desktop third with nothing in it;
+- every control the same outlined box, so that none leads.
+
+Each is a finding, under type, spacing or hierarchy. Do this count before you give one of those three a 4.
+
 You have no picture, only the files. Work the layout out from the CSS, at 390px and at 1440px. Say what the files show and don't claim to have seen it.
 
 ## Scores
@@ -52,6 +62,7 @@ For example: "In the default state the tip buttons are as large and dark as the 
 - One cause is one finding, on the screen where it shows worst; name the other screens in its text.
 - Three that matter beat ten that fill the list. If only two are real, give two. If none is, give none.
 - A taste of yours that the brief doesn't back is not a finding. Neither is a feature the brief leaves out.
+- Mend within the screens there are. Ask for a new screen only where a job in the brief can't be done without one: the person has to look through and approve every one.
 - Suggest what fits the design's own point of view, not the design you would have made.
 
 ## How to answer
