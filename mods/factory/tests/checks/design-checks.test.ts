@@ -210,7 +210,7 @@ describe('the gate on "design ready"', () => {
   test('a script is refused, and what stands after it is still read', () => {
     const script = '<script>b = "<p style=gap:9px>"</script>'
     const refused =
-      'has a <script> element. A mockup runs no code: take it out, also from a comment, and show each look as its own <section data-state>.'
+      'has a <script> element. A mockup runs no code: take it out, and show each look as its own <section data-state>. It counts in a comment, a field or an attribute too: write &lt;script&gt; there.'
 
     expect(rawValues(`${script}<p style="gap:3px">`)).toEqual(['9px', '3px'])
     expect(
@@ -235,7 +235,7 @@ describe('the gate on "design ready"', () => {
         screens: { ...SCREENS, 'old-app': '<body onload="go()">' },
       }),
     ).toEqual([
-      'screens/old-app.html sets onload on <body>. A mockup runs no code: take the attribute out.',
+      'screens/old-app.html has the attribute onload on <body>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
       'screens/old-app.html is in neither brief.md nor flows.md; delete it, or give it a step.',
     ])
   })

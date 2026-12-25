@@ -83,13 +83,13 @@ const KINDS = (isNow: boolean): Kind[] => [
   },
   {
     is: new RegExp(
-      `^${SCREEN} (?:has an? <\\w+> element|sets \\S+ on <|has a "javascript:" address|has <meta http-equiv|has "<!\\[CDATA\\[")`,
+      `^${SCREEN} (?:has an? <\\w+> element|(?:has the attribute \\S+|sets srcdoc) on <|has a "javascript:" address|has <meta http-equiv|has "<!\\[CDATA\\[")`,
     ),
     of: ({ screen }) => screen!,
     one: ({ screen }) =>
-      `${screen} holds code, or another page, that a browser would run. A mockup has to be a still page.`,
+      `${screen} holds something a mockup may not have, such as code or another page inside it.`,
     many: (_count, _first, all) =>
-      `${named(screensOf(all))} hold code, or another page, that a browser would run. A mockup has to be a still page.`,
+      `${named(screensOf(all))} hold something a mockup may not have, such as code or another page inside them.`,
   },
   {
     is: /^(?:brief\.md lists the screen|flows\.md has a step on the screen) "(?<screen>.*)", but screens\/.* does not exist\.$/,

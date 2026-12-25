@@ -301,7 +301,7 @@ describe('the choice of a variant', () => {
     expect(table.files[variantAt('home-a')]).toContain('<script>')
     expect(table.line()?.status.design).toBe('ready')
     expect(await read(ui)).toContain(
-      'A holds code that would run in a browser, so it was not put in the place of home. Ask Claude to take it out.',
+      'A holds something the factory does not allow in a mockup, so it was not put in the place of home. Ask Claude to take it out.',
     )
   })
 

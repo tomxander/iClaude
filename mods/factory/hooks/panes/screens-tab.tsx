@@ -570,7 +570,7 @@ const ALL_STATES = 'The page shows all states, one below the other.'
 
 /** Said in place of the way to a page that would run code in their browser. */
 const HOLDS_CODE =
-  'This page holds code that would run in a browser, so it is not opened there. Ask Claude to take it out.'
+  'This page holds something the factory does not allow in a mockup, so it is not opened there. Ask Claude to take it out.'
 
 /** The way to the screen in the person's own browser: a press, or its path. */
 function elsewhere(

@@ -14,7 +14,7 @@ const READ_OTHERWISE = 'which a browser reads otherwise than the factory does'
 
 /** Elements refused wherever their name stands as a tag, and why. */
 const ELEMENTS: Record<string, string> = {
-  script: `. ${RUNS_NO_CODE}: take it out, also from a comment, and show each look as its own <section data-state>.`,
+  script: `. ${RUNS_NO_CODE}: take it out, and show each look as its own <section data-state>.`,
   iframe: `. ${ONE_PAGE}`,
   frame: `. ${ONE_PAGE}`,
   frameset: `. ${ONE_PAGE}`,
@@ -207,7 +207,7 @@ function activeInTag({ name, attributes }: Tag): string[] {
 
     if (/^on[a-z]/.test(attribute)) {
       found.push(
-        `sets ${attribute} on <${name}>. ${RUNS_NO_CODE}: take the attribute out.`,
+        `has the attribute ${attribute} on <${name}>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.`,
       )
     } else if (attribute === 'srcdoc') {
       found.push(
@@ -234,7 +234,11 @@ export function activeIn(html: string): string[] {
   for (const [, name] of html.matchAll(ELEMENT)) {
     const element = name!.toLowerCase()
 
-    found.push(`has ${an(element)} <${element}> element${ELEMENTS[element]}`)
+    // The name is looked for wherever it stands, so the reason says where
+    // else than in the page's own markup it may be, and how to write it there.
+    found.push(
+      `has ${an(element)} <${element}> element${ELEMENTS[element]} It counts in a comment, a field or an attribute too: write &lt;${element}&gt; there.`,
+    )
   }
 
   if (/<!\[CDATA\[/i.test(html)) {

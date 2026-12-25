@@ -541,7 +541,7 @@ export async function useVariant(
   // Asked here as of every page that can be opened: a screen is one.
   if (activeIn(html).length > 0) {
     return failed(
-      `${letter} holds code that would run in a browser, so it was not put in the place of ${screen}. Ask Claude to take it out.`,
+      `${letter} holds something the factory does not allow in a mockup, so it was not put in the place of ${screen}. Ask Claude to take it out.`,
     )
   }
 

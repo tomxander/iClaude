@@ -51,15 +51,15 @@ describe('plainly', () => {
   test('a page that would run code is one thing, whatever was found in it', () => {
     expect(
       plainly([
-        'screens/home.html has a <script> element. A mockup runs no code: take it out, also from a comment, and show each look as its own <section data-state>.',
-        'screens/home.html sets onclick on <a>. A mockup runs no code: take the attribute out.',
+        'screens/home.html has a <script> element. A mockup runs no code: take it out, and show each look as its own <section data-state>. It counts in a comment, a field or an attribute too: write &lt;script&gt; there.',
+        'screens/home.html has the attribute onclick on <a>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
         'screens/home.html has a "javascript:" address in href on <a>. Link to "#" or to another screen\'s file instead.',
-        'screens/home.html has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself.',
+        'screens/home.html has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself. It counts in a comment, a field or an attribute too: write &lt;iframe&gt; there.',
         'screens/home.html has <meta http-equiv="refresh">, which moves the page on by itself: take it out.',
         'screens/home.html has "<![CDATA[", which a browser reads otherwise than the factory does: write the drawing without it.',
       ]),
     ).toEqual([
-      'home holds code, or another page, that a browser would run. A mockup has to be a still page.',
+      'home holds something a mockup may not have, such as code or another page inside it.',
     ])
   })
 

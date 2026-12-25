@@ -600,12 +600,53 @@ describe('register: an approved file that a command changes', () => {
     )
   })
 
-  test('at Design the approved brief is watched the same', async ($, on) => {
+  const AT_DESIGN =
+    'An approved file changed: .factory/brief.md. The person\'s approval of the brief no longer holds. If a command of yours did it (a formatter or a line-ending fix, say), put the file back exactly as it was, and the approval holds again; don\'t call the station tool with "revise". If you can\'t, or it was not you, tell the person, who has to approve the brief again. Keep formatters, linters and every other tool off .factory/.'
+  const BRIEF_HOLDS =
+    'The brief is as the person approved it again, so that approval holds. The design still waits for their approval, and app code with it.'
+  /** The app files the project's baseline has, which are no strays. */
+  const inBaseline = (kept: Map<string, unknown>) =>
+    Object.keys(
+      ([...kept].find(([key]) => key.startsWith('baseline:'))?.[1] ?? {}) as object,
+    )
+
+  test('at Design the approved brief is watched the same, with no word on app code', async ($, on) => {
     await session(on, { line: atDesign(), shell: format })
 
-    expect((await bash($, `format ${BRIEF}`)).context).toEqual([
-      changed('.factory/brief.md', 'brief'),
+    expect((await bash($, `format ${BRIEF}`)).context).toEqual([AT_DESIGN])
+  })
+
+  test('at Design, put back by a command: the brief holds, and an early app file is a stray still', async ($, on) => {
+    const { kept } = await session(on, { line: atDesign(), shell: format })
+
+    expect((await bash($, 'add /work/src/app.ts')).context).toEqual([
+      strayNote('src/app.ts'),
     ])
+    await bash($, `format ${BRIEF}`)
+    expect((await bash($, `restore ${BRIEF}`)).context).toEqual([BRIEF_HOLDS])
+    expect(said(await write($, '/work/src/b.ts'))).toMatch(/at Design/)
+    // Neither forgotten nor taken for what was there before.
+    expect(inBaseline(kept)).not.toContain('src/app.ts')
+    expect((await bash($, 'add /work/src/c.ts')).context).toEqual([
+      strayNote('src/c.ts'),
+    ])
+    expect(inBaseline(kept)).not.toContain('src/app.ts')
+  })
+
+  test('at Design, put back by an edit: the same', async ($, on) => {
+    const { kept } = await session(on, {
+      line: atDesign(),
+      shell: format,
+      writes: (path, files) => {
+        files[path] = '# Brief\n'
+      },
+    })
+
+    await bash($, 'add /work/src/app.ts')
+    await bash($, `format ${BRIEF}`)
+    expect((await write($, BRIEF)).context).toEqual([BRIEF_HOLDS])
+    expect([...kept.keys()].some(key => key.startsWith('baseline:'))).toBe(true)
+    expect(inBaseline(kept)).not.toContain('src/app.ts')
   })
 
   test('what no result showed is told as the turn ends, once', async ($, on) => {

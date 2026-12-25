@@ -273,6 +273,7 @@ describe('the drawn check: what was seen is kept', () => {
     expect(await factory($, 'approve')).toMatch(/checked again and is version 2 now/)
     expect(shots).toHaveLength(4)
     expect(shots.every(({ screen }) => screen === 'split')).toBe(true)
+    await clock.advance(5000)
     expect(await factory($, 'approve')).toMatch(/Design is approved/)
     expect(shots).toHaveLength(4)
   })

@@ -11,6 +11,7 @@ import {
 } from '../fixtures/lines'
 import type { Line } from '../../types'
 import { act, actOnPress, isUnseen } from '../../hooks/line/act'
+import { handOff } from '../../hooks/line/hand-off'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { fingerprint } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
@@ -681,9 +682,10 @@ describe('/factory approve: a station changed after it was handed over', () => {
   })
 
   test('a design: refused once, handed over at the next version, then approved', async ($, on) => {
-    const { line, files, prompts } = await atTable(on, atDesign())
+    const { line, files, prompts, clock } = await atTable(on, atDesign())
 
     await station($, { action: 'ready' })
+    await clock.advance(60_000)
     files[SYSTEM] = '# System\nCooler.\n'
 
     expect(await factory($, 'approve')).toBe(again(2))
@@ -694,13 +696,20 @@ describe('/factory approve: a station changed after it was handed over', () => {
       readyPrint: await fingerprint(engineOver(files), '/work', 'design'),
     })
     expect(prompts).toEqual([])
+    // Handed over anew, it is held as long as any that has just become ready:
+    // a second approve sent with the first is not one of what was looked at.
+    for (const origin of [{ kind: 'composer' }, { kind: 'bridge' }] as const) {
+      expect(await factory($, 'approve', origin)).toMatch(/ready just now/)
+    }
+    expect(line()?.station).toBe('design')
+    await clock.advance(3001)
     expect(await factory($, 'approve')).toMatch(/Design is approved/)
     expect(line()?.station).toBe('build')
     expect(line()?.readyPrint).toBeUndefined()
   })
 
   test('a brief the same', async ($, on) => {
-    const { line, files } = await atTable(on, atBrief())
+    const { line, files, clock } = await atTable(on, atBrief())
 
     await station($, { action: 'ready' })
     files[BRIEF_FILE] = BRIEF.replace('Calm.', 'Loud.')
@@ -709,6 +718,8 @@ describe('/factory approve: a station changed after it was handed over', () => {
       'The brief’s file changed after it was handed over, so it is not what was checked then. It is checked again: look at it as it is now, then approve it.',
     )
     expect(line()?.status.brief).toBe('ready')
+    expect(await factory($, 'approve')).toMatch(/ready just now/)
+    await clock.advance(3001)
     expect(await factory($, 'approve')).toMatch(/Brief is approved/)
   })
 
@@ -722,6 +733,42 @@ describe('/factory approve: a station changed after it was handed over', () => {
       /^The design’s files changed after it was handed over\. Design can’t be approved yet\. Ask Claude to fix this:\n1\. The description of the design system is empty\./,
     )
     expect(line()).toMatchObject({ systemVersion: 1, status: { design: 'ready' } })
+  })
+
+  test('from the studio one change costs one refusal, though the picture was of the files before', async ($, on) => {
+    const { kept, files } = await atTable(on, atDesign())
+    const over = engineOver(files, kept)
+    let now = 0
+    const engine = {
+      ...over,
+      session: { ...over.session, append: async () => ({}) },
+      prompt: { submit: async () => ({}) },
+      clock: { now: async () => now },
+    } as unknown as typeof over
+    const drawn = await fingerprint(engine, '/work', 'design')
+
+    await handOff(engine, 'ready', undefined)
+    now += 60_000
+    files[SYSTEM] = '# System\nCooler.\n'
+
+    // Drawn before the change: handed over again at once, and told so.
+    expect(
+      await actOnPress(engine, {
+        do: 'approve',
+        seen: { station: 'design', systemVersion: 1, print: drawn },
+      }),
+    ).toEqual({ is: 'refused', text: again(2) })
+    now += 60_000
+    expect(
+      await actOnPress(engine, {
+        do: 'approve',
+        seen: {
+          station: 'design',
+          systemVersion: 2,
+          print: await fingerprint(engine, '/work', 'design'),
+        },
+      }),
+    ).toMatchObject({ is: 'done' })
   })
 
   test('files changed while Approve checks: refused, and handed over again', async ($, on) => {

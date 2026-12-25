@@ -110,8 +110,12 @@ export function heldIn(edits: TokenEdit[], tokens: Token[]): Held[] {
     if (!to) continue
 
     const { from: first } = edits.find(({ name }) => name === token.name)!
-    const from =
-      first === token.value ? undefined : questionOf(token, first, tokens)
+
+    // Typed back to what it was, it is the design's own again, and nothing
+    // of the person's to warn them of.
+    if (first === token.value) continue
+
+    const from = questionOf(token, first, tokens)
 
     held.push({ name: token.name, to, ...(from && { from }), at })
   }

@@ -495,6 +495,9 @@ async function handOverAgain(
 
   if ('refused' in moved) return refused(moved.refused)
 
+  // It has just become ready once more: an approve sent with this one, by a
+  // second press or twice from a phone, is of nothing that was looked at.
+  await noteReadyByApprove($).catch(() => undefined)
   await noteUnchecked($, moved.line.systemVersion, checked)
 
   const version =
@@ -536,12 +539,13 @@ async function approve(
   // Taken first: files changed from here on are not what is approved.
   const print = await fingerprint($, home, station)
 
-  if (seen?.print !== undefined && seen.print !== print) {
-    return refused(CHANGED_SINCE)
-  }
-  // A line of an older factory, and an approval that lapsed, have none.
+  // First, for one change to cost one refusal wherever it is pressed. A line
+  // of an older factory, and an approval that lapsed, have none.
   if (before.readyPrint !== undefined && before.readyPrint !== print) {
     return handOverAgain($, place, before, station)
+  }
+  if (seen?.print !== undefined && seen.print !== print) {
+    return refused(CHANGED_SINCE)
   }
 
   const checked = await checkStation($, home, station)

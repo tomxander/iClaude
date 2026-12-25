@@ -22,7 +22,7 @@ describe('active', () => {
       '<sCrIpT\t>x</sCrIpT >',
     ]) {
       expect(one(html)).toBe(
-        'has a <script> element. A mockup runs no code: take it out, also from a comment, and show each look as its own <section data-state>.',
+        'has a <script> element. A mockup runs no code: take it out, and show each look as its own <section data-state>. It counts in a comment, a field or an attribute too: write &lt;script&gt; there.',
       )
     }
   })
@@ -43,39 +43,39 @@ describe('active', () => {
 
   test('an attribute that runs code, on any element', () => {
     expect(one('<body onload="go()">')).toBe(
-      'sets onload on <body>. A mockup runs no code: take the attribute out.',
+      'has the attribute onload on <body>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
     )
-    expect(one('<img src=x ONERROR=alert(1)>')).toMatch(/^sets onerror on <img>/)
+    expect(one('<img src=x ONERROR=alert(1)>')).toMatch(/^has the attribute onerror on <img>/)
     expect(one('<a href="#"\n\tonclick = \'go()\'>x</a>')).toMatch(
-      /^sets onclick on <a>/,
+      /^has the attribute onclick on <a>/,
     )
     expect(one('<svg onload="go()"><circle r="4"/></svg>')).toMatch(
-      /^sets onload on <svg>/,
+      /^has the attribute onload on <svg>/,
     )
     expect(
       one('<svg><animate onbegin="go()" attributeName="x"/></svg>'),
-    ).toMatch(/^sets onbegin on <animate>/)
+    ).toMatch(/^has the attribute onbegin on <animate>/)
     expect(one('<input autofocus onfocus=go()>')).toMatch(
-      /^sets onfocus on <input>/,
+      /^has the attribute onfocus on <input>/,
     )
     expect(one('<details ontoggle="go()" open>')).toMatch(
-      /^sets ontoggle on <details>/,
+      /^has the attribute ontoggle on <details>/,
     )
     expect(one('<p title="a > b" onclick="go()">')).toMatch(
-      /^sets onclick on <p>/,
+      /^has the attribute onclick on <p>/,
     )
-    expect(one('<p/onclick="go()">')).toMatch(/^sets onclick on <p>/)
+    expect(one('<p/onclick="go()">')).toMatch(/^has the attribute onclick on <p>/)
   })
 
   test('an attribute past a value that holds a tag, in a drawing and out', () => {
     expect(
       activeIn('<svg><style><a title="</style>" onclick="go()"></svg>').join(),
-    ).toMatch(/sets onclick on <a>/)
+    ).toMatch(/has the attribute onclick on <a>/)
     expect(
       activeIn(
         `<svg><div><style>x{content:"<a b='"}</style><img src=x onerror=go()><p title="'">`,
       ).join(),
-    ).toMatch(/sets onerror on <img>/)
+    ).toMatch(/has the attribute onerror on <img>/)
   })
 
   test('an address that is code, entities and odd spacing included', () => {
@@ -118,10 +118,10 @@ describe('active', () => {
 
   test('another page inside it, or one it moves on to', () => {
     expect(one('<iframe src="other.html"></iframe>')).toBe(
-      'has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself.',
+      'has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself. It counts in a comment, a field or an attribute too: write &lt;iframe&gt; there.',
     )
     expect(activeIn('<iframe srcdoc="<p>hi</p>"></iframe>')).toEqual([
-      'has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself.',
+      'has an <iframe> element. A mockup is one page with nothing embedded: draw what it shows in the page itself. It counts in a comment, a field or an attribute too: write &lt;iframe&gt; there.',
       'sets srcdoc on <iframe>, which holds another page: take the attribute out.',
     ])
     expect(one('<object data="x.svg"></object>')).toMatch(
@@ -129,7 +129,7 @@ describe('active', () => {
     )
     expect(one('<EMBED src="x.svg">')).toMatch(/^has an <embed> element/)
     expect(one('<base href="https://x.example/">')).toBe(
-      'has a <base> element, which changes where every link and file of the page leads: take it out.',
+      'has a <base> element, which changes where every link and file of the page leads: take it out. It counts in a comment, a field or an attribute too: write &lt;base&gt; there.',
     )
     expect(one('<meta http-equiv="refresh" content="0;url=x.html">')).toBe(
       'has <meta http-equiv="refresh">, which moves the page on by itself: take it out.',
@@ -138,7 +138,7 @@ describe('active', () => {
       /^has <meta http-equiv="refresh">/,
     )
     expect(one('<noscript><p>x</p></noscript>')).toBe(
-      'has a <noscript> element, which a browser reads otherwise than the factory does: take it out.',
+      'has a <noscript> element, which a browser reads otherwise than the factory does: take it out. It counts in a comment, a field or an attribute too: write &lt;noscript&gt; there.',
     )
     expect(one('<svg><![CDATA[ <a onclick="x"> ]]></svg>')).toBe(
       'has "<![CDATA[", which a browser reads otherwise than the factory does: write the drawing without it.',
@@ -151,9 +151,9 @@ describe('active', () => {
         '<script>a</script><script>b</script><p onclick="a"></p><p onclick="b"></p><b onclick="c">',
       ),
     ).toEqual([
-      'has a <script> element. A mockup runs no code: take it out, also from a comment, and show each look as its own <section data-state>.',
-      'sets onclick on <p>. A mockup runs no code: take the attribute out.',
-      'sets onclick on <b>. A mockup runs no code: take the attribute out.',
+      'has a <script> element. A mockup runs no code: take it out, and show each look as its own <section data-state>. It counts in a comment, a field or an attribute too: write &lt;script&gt; there.',
+      'has the attribute onclick on <p>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
+      'has the attribute onclick on <b>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
     ])
   })
 
@@ -178,6 +178,20 @@ describe('active', () => {
     ]) {
       expect(activeIn(html)).toEqual([])
     }
+  })
+
+  test('one that is only named is refused too, in words that lead to where it is', () => {
+    const told = (name: string) =>
+      new RegExp(`It counts in a comment, a field or an attribute too: write &lt;${name}&gt; there\\.$`)
+
+    expect(one('<style>/* no <iframe> here */</style>')).toMatch(told('iframe'))
+    expect(one('<textarea readonly><embed src="x"></textarea>')).toMatch(told('embed'))
+    expect(one('<abbr title="uses <object> tags">x</abbr>')).toMatch(told('object'))
+    expect(one('<!-- <script> -->')).toMatch(told('script'))
+    // An attribute of the page's own that begins so is not said to be code.
+    expect(one('<p only="x">')).toBe(
+      'has the attribute only on <p>. A browser runs what an attribute beginning with "on" holds, and a mockup runs no code: take it out, or name it otherwise.',
+    )
   })
 
   test('data attributes', () => {

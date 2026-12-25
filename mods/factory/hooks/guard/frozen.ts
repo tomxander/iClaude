@@ -8,6 +8,7 @@ import {
   readLine,
 } from '../line/keep'
 import type { Kept } from '../line/keep'
+import { isApprovable } from '../line/moves'
 
 const KEY = { plugin: 'factory', key: 'frozen' } as const
 
@@ -59,6 +60,10 @@ const named = (files: string[]) =>
 const HOLDS_AGAIN =
   'The approved files under .factory/ are as the person approved them again, so the approval holds and app code may be written.'
 
+/** The same short of Build, where only the brief can have been put back. */
+const BRIEF_HOLDS =
+  'The brief is as the person approved it again, so that approval holds. The design still waits for their approval, and app code with it.'
+
 /**
  * What Claude is to be told of the approved files: that they changed, or
  * `isBack`, that they are as approved again. `tell` once it was said.
@@ -97,6 +102,12 @@ export async function watchFrozen(
 
     if (!isBack) return undefined
 
+    // Short of Build app code waits still, and what was written of it too
+    // early holds the design's approval back as before.
+    if (isApprovable(kept.line.station)) {
+      return { note: BRIEF_HOLDS, isBack: true, tell: async () => undefined }
+    }
+
     // What was written while the block was back is the app's, and no stray.
     await dropBaselines($, place.home).catch(() => undefined)
     await $.state
@@ -114,11 +125,16 @@ export async function watchFrozen(
   if (files.length === 0 || held.told === told) return undefined
 
   const { station } = kept.line
+  // Where the line had not reached Build, app code was waiting already.
+  const blocked =
+    kept.claimed && !isApprovable(kept.claimed.station)
+      ? ', and app code is blocked until it does'
+      : ''
   const [file, they, were] =
     files.length === 1 ? ['file', 'it', 'was'] : ['files', 'they', 'were']
 
   return {
-    note: `${files.length === 1 ? 'An approved file' : 'Approved files'} changed: ${named(files)}. The person's approval of the ${station} no longer holds, and app code is blocked until it does. If a command of yours did it (a formatter or a line-ending fix, say), put the ${file} back exactly as ${they} ${were}, and the approval holds again; don't call the station tool with "revise". If you can't, or it was not you, tell the person, who has to approve the ${station} again. Keep formatters, linters and every other tool off .factory/.`,
+    note: `${files.length === 1 ? 'An approved file' : 'Approved files'} changed: ${named(files)}. The person's approval of the ${station} no longer holds${blocked}. If a command of yours did it (a formatter or a line-ending fix, say), put the ${file} back exactly as ${they} ${were}, and the approval holds again; don't call the station tool with "revise". If you can't, or it was not you, tell the person, who has to approve the ${station} again. Keep formatters, linters and every other tool off .factory/.`,
     tell: async () => {
       await $.state.set(KEY, { files: held.files, told })
     },

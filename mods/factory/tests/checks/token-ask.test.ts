@@ -128,6 +128,24 @@ describe('the values of the person’s own that the file still holds', () => {
     ])
   })
 
+  test('a first value typed back is the design’s own, and nothing is asked of it', () => {
+    const weight = { name: '--font-weight-bold', group: 'font', value: '700' }
+    const back = [
+      { name: '--font-weight-bold', from: '700', to: '800' },
+      { name: '--font-weight-bold', from: '800', to: '700' },
+    ]
+
+    expect(heldIn(back, [weight])).toEqual([])
+    expect(ignoredIn(heldIn(back, [weight]), [false, false])).toEqual([])
+    // While it holds the other value it is asked about, with its own.
+    expect(
+      heldIn(back.slice(0, 1), [{ ...weight, value: '800' }]).map(({ to, from }) => [
+        to.value,
+        from?.value,
+      ]),
+    ).toEqual([['800', '700']])
+  })
+
   test('as the person is told of them', () => {
     expect(ignoredTold([])).toBeUndefined()
     expect(ignoredTold(['--space-2'])).toBe(
