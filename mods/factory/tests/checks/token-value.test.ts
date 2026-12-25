@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { whyNot } from '../../hooks/checks/token-value'
+import { WORDS, whyNot } from '../../hooks/checks/token-value'
 import { GOOD_VALUES, MANY, SLIPS } from '../fixtures/token-values'
 
 const others = [
@@ -110,4 +110,23 @@ describe('whatever is typed, a suggestion', () => {
       ),
     ).toEqual([])
   })
+})
+
+/** What of a token has a word of each list, as it stands there. */
+const LISTED = {
+  text: ['--text-body', '1rem'],
+  weight: ['--text-weight', '600'],
+  space: ['--space-2', '8px'],
+  shadow: ['--shadow-card', '0 1px 2px #0003'],
+  motion: ['--motion-quick', '200ms'],
+} as const
+
+test('every word that is listed for a use is let through there', () => {
+  for (const [use, [name, present]] of Object.entries(LISTED)) {
+    for (const word of WORDS[use as keyof typeof LISTED]) {
+      // That one says where a shadow falls, and is none by itself.
+      const typed = word === 'inset' ? 'INSET 0 1px 2px' : word.toUpperCase()
+      expect(whyNot(tokenOf(name, present), typed), word).toBeUndefined()
+    }
+  }
 })

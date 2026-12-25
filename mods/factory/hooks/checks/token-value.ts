@@ -159,9 +159,39 @@ function sortOf(part: string): Sort | undefined {
   return isColour(part) ? 'colour' : undefined
 }
 
+const listOf = (words: string) => words.trim().split(/\s+/)
+
+/** The words of CSS that each use has, beside easings and names of colours. */
+export const WORDS = {
+  any: listOf('inherit initial unset revert revert-layer'),
+  text: listOf(
+    'normal medium small x-small xx-small large x-large xx-large xxx-large smaller larger',
+  ),
+  weight: listOf('normal bold bolder lighter'),
+  space: listOf(
+    'auto none normal thin medium thick min-content max-content fit-content',
+  ),
+  radius: [],
+  shadow: listOf(`
+    none inset canvas canvastext linktext visitedtext activetext buttonface
+    buttontext buttonborder field fieldtext highlight highlighttext mark
+    marktext graytext selecteditem selecteditemtext accentcolor accentcolortext
+  `),
+  motion: listOf(`
+    none all auto normal reverse alternate alternate-reverse infinite forwards
+    backwards both running paused allow-discrete opacity transform translate
+    scale rotate color background background-color border-color box-shadow filter
+    backdrop-filter outline-color visibility width height max-height top right
+    bottom left margin padding gap fill stroke
+  `),
+} satisfies Record<string, string[]>
+
+const isWord = (part: string) => /^[a-z][\w-]*$/i.test(part)
+
 /** What a token is for: all that may be meant, and how that is said. */
 type Use = {
   takes: Sort[]
+  words: string[]
   isNegative?: boolean // whether it can be less than nothing
   isEase?: boolean // an easing, and no time by itself
   isWeight?: boolean // from 1 to 1000
@@ -190,6 +220,7 @@ function useOf(name: string, group: string, present: string): Use | undefined {
   if (group === 'shadow') {
     return {
       takes: ['zero', 'length', 'colour'],
+      words: WORDS.shadow,
       isNegative: true,
       what: 'a shadow',
       like: 'Type one like 0 2px 8px #0003, or none.',
@@ -198,13 +229,17 @@ function useOf(name: string, group: string, present: string): Use | undefined {
   if (group === 'text' && has(name, /^weight$/)) {
     return {
       takes: ['number'],
+      words: WORDS.weight,
       isWeight: true,
       what: 'a font weight',
       like: 'Type one like 600.',
     }
   }
 
-  const sorts = partsOf(present, /[\s,/]/).map(sortOf)
+  const listed: string[] = WORDS[group as keyof typeof WORDS] ?? []
+  const sorts = partsOf(present, /[\s,/]/)
+    .filter(part => !isListed(part, listed))
+    .map(sortOf)
 
   if (sorts.some(each => each === undefined || each === 'broken')) {
     return undefined
@@ -212,15 +247,16 @@ function useOf(name: string, group: string, present: string): Use | undefined {
 
   // A 0 is a length without its unit, and only a name says otherwise.
   const isNumber = sorts.includes('number') || has(name, RATIO)
-  const isNought = sorts.every(each => each === 'zero')
+  const isNought = sorts.length > 0 && sorts.every(each => each === 'zero')
   const number: Sort[] = isNumber ? ['number'] : []
 
   if (group === 'motion' && !sorts.includes('length') && !sorts.includes('number')) {
-    const isCurve = sorts.every(each => each === 'easing')
+    const isCurve = sorts.length > 0 && sorts.every(each => each === 'easing')
 
     return {
       // Of a 0 it is not known whether it is how long or how far.
       takes: ['time', 'easing', ...number, ...(isNought ? (['length'] as const) : [])],
+      words: listed,
       isNegative: true,
       isEase: isCurve && has(name, /^(ease|easing|curve)$/),
       ...(isCurve
@@ -229,13 +265,17 @@ function useOf(name: string, group: string, present: string): Use | undefined {
     }
   }
   if (group === 'text') {
-    const isLine = isNumber || has(name, LEADING) || present.endsWith('%')
+    // It may be of a line, of letters or of a weight.
+    const isNormal = /^normal$/i.test(present)
+    const isLine =
+      isNumber || isNormal || has(name, LEADING) || present.endsWith('%')
     const isSpacing =
       has(name, TRACKING) || present.startsWith('-') || /[\d.]em$/i.test(present)
 
     return {
       takes: ['zero', 'length', ...(isLine ? (['number'] as const) : [])],
-      isNegative: isSpacing || isNought,
+      words: isNumber || isNormal ? [...listed, ...WORDS.weight] : listed,
+      isNegative: isSpacing || isNought || isNormal,
       ...(isSpacing
         ? { what: 'a letter spacing', like: 'Type one like 0.02em.' }
         : isLine
@@ -246,10 +286,18 @@ function useOf(name: string, group: string, present: string): Use | undefined {
 
   return {
     takes: ['zero', 'length', ...number],
+    // How far something moves is a length too.
+    words: group === 'motion' ? WORDS.space : listed,
     isNegative: group !== 'radius',
     ...(isNumber ? { what: 'a number', like: 'Type one like 1.5.' } : SIZE),
   }
 }
+
+const isListed = (part: string, words: string[]) =>
+  [...words, ...WORDS.any].includes(part.toLowerCase())
+
+/** Whether a part is of a form that the rules do not know, and no mere word. */
+const isForm = (part: string) => sortOf(part) === undefined && !isWord(part)
 
 /** Whether the parts of one layer stand as they can. */
 function isLayer(layer: string, group: string, use: Use): boolean {
@@ -257,8 +305,8 @@ function isLayer(layer: string, group: string, use: Use): boolean {
   const sorts = parts.map(sortOf)
   const isKnown = !sorts.includes(undefined)
 
-  // Beside a word it may be of another property, but for a shadow.
-  if (!isKnown && group !== 'shadow') return true
+  // Beside a form not known it may be of another property, but for a shadow.
+  if (parts.some(isForm) && group !== 'shadow') return true
   if (!sorts.every(each => each === undefined || use.takes.includes(each))) {
     return false
   }
@@ -305,11 +353,24 @@ function isRight(value: string, group: string, use: Use | undefined): boolean {
   const sorts = partsOf(value, /[\s,/]/).map(sortOf)
 
   if (sorts.includes('broken')) return false
+
+  const parts = partsOf(value, group === 'radius' ? /[\s,/]/ : /[\s,]/)
+  const isOther = parts.some(isForm)
+
   // Only words are listed there, such as the names of faces.
   if (!isList(group) && splitOutside(value, /,/).length > 1) {
-    return sorts.includes(undefined)
+    return use ? isOther : sorts.includes(undefined)
   }
   if (!use) return true
+  // No check would find that a browser drops it.
+  if (
+    !isOther &&
+    parts.some(
+      part => sortOf(part) === undefined && !isListed(part, use.words),
+    )
+  ) {
+    return false
+  }
   if (group === 'radius') {
     const sides = splitOutside(value, /\//)
 
@@ -469,7 +530,8 @@ function whyNowhere(
  * Why a token can't be given this value, in words for whoever typed it, or
  * undefined where it can: what breaks the file, and what a browser would drop
  * without a word. `tokens` are those it may refer to. Only slips that are known
- * here are refused: a value of any other form is for the design check to judge.
+ * here are refused, and words that say nothing there: a value of any other form
+ * is for the design check to judge.
  */
 export function whyNot(
   token: Token,

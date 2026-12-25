@@ -84,9 +84,12 @@ describe('a size, a shadow or a time that a browser would drop', () => {
     expect(whyNot(time, '4px')).toContain('is not a time')
   })
 
-  test('a word is not judged here, for there are more than are known', () => {
-    for (const token of [gap, rem, round, card, time]) {
-      expect(whyNot(token, 'banana')).toBeUndefined()
+  test('so is a word that says nothing there', () => {
+    for (const [token, what] of [[gap, 'a size'], [rem, 'a size'], [round, 'a size'], [card, 'a shadow'], [time, 'a time']] as const) {
+      for (const word of ['banana', 'big', 'medium-ish']) {
+        expect(whyNot(token, word)).toContain(`“${word}” is not ${what}. Type one like`)
+      }
+      expect(whyNot(token, 'inherit')).toBeUndefined()
     }
   })
 
