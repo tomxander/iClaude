@@ -6,6 +6,7 @@ import type { Line } from '../types'
 import { filesIn } from './fixtures/files'
 import type { Files } from './fixtures/files'
 import { atBrief, atBuild, atDesign, projectAt } from './fixtures/lines'
+import { endTurn, startSession, startTurn } from './fixtures/pane'
 import { COPY, session } from './fixtures/session'
 import type { World } from './fixtures/session'
 
@@ -18,11 +19,6 @@ const foundNote = (files: string, station = 'Design') =>
   `These files outside .factory/ have changed since the last check, while the line is at ${station}: ${files}. If you changed them, undo them. If not, leave them and tell the person, who can run /factory accept.`
 
 const enter = ($: Engine) => $.tool.call({ tool: 'EnterWorktree' })
-
-const startTurn = ($: Engine) => $.turn.start({ text: 'go', turnId: 't1' })
-
-const startSession = ($: Engine) =>
-  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
 
 const touch = (command: string, files: Files) => {
   const [verb, path = ''] = command.split(' ')
@@ -308,15 +304,6 @@ describe('register: links', () => {
     expect(ran).toEqual([])
   })
 })
-
-const endTurn = ($: Engine) =>
-  $.turn.complete({
-    answer: '',
-    durationMs: 1,
-    isAborted: false,
-    turnId: 't1',
-    reason: 'answer',
-  })
 
 const textsOf = (rows: ReturnType<ReturnType<typeof mock.session>['appended']>) =>
   rows.flatMap(({ message }) =>

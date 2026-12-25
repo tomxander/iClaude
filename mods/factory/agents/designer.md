@@ -115,7 +115,7 @@ The check takes a mockup when:
 And because of how it is shown:
 
 - **Each state is a whole screen inside its section**, header and navigation included. The factory shows one section at a time; in a browser they follow one another down the page. So do not hide or label a section, do not let one lean on another, and use `position: sticky`, never `fixed`. An `id`, and the name of a radio group, is unique in the whole file.
-- **No scripts, and no web requests**: no web fonts, no CDN, no remote pictures. Draw pictures and icons as inline SVG, from one family with one line weight.
+- **No scripts, and no web requests**: no web fonts, no CDN, no remote pictures. The check refuses a page with a `<script>`, an `on…` attribute, a `javascript:` link, a frame or a refresh: a link leads to `#` or to another screen's file. Draw pictures and icons as inline SVG, from one family with one line weight.
 - **A picture is part of the design, so draw a stand-in for it.** Where the app would show a photo, a scan or a map, draw a simple version of that very thing in inline SVG, in the palette and at its real shape: a handwritten card has its ruling and a few strokes of a pen, a photo of a leaking tap has the tap. An empty coloured rectangle is a hole in the screen. Say what it stands for in its `aria-label`.
 - Write real HTML: `button`, `a`, `label` with its field, `nav`, `ul`, one `h1` in each section.
 

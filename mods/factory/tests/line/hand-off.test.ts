@@ -9,6 +9,7 @@ import {
 } from '../fixtures/lines'
 import { offerTool } from '../../hooks/line/station-tool'
 import { BRIEF } from '../fixtures/design'
+import { startSession } from '../fixtures/pane'
 import { atTable, factory, station } from '../fixtures/person'
 
 const SCORES = {
@@ -26,8 +27,7 @@ const FINDING = { area: 'colour', screen: 'home', text: 'Two reds compete.' }
 const typed = ($: Parameters<typeof station>[0], text: string) =>
   $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 
-const start = ($: Parameters<typeof station>[0]) =>
-  $.session.start({ cwd: '/work', surface: null, isInteractive: false })
+const start = startSession
 
 describe('the station tool', () => {
   test('is listed from the start where there is a line, with no way to approve', async ($, on) => {

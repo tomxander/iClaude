@@ -14,6 +14,7 @@ import { act, actOnPress, isUnseen } from '../../hooks/line/act'
 import { BRIEF, GOOD } from '../fixtures/design'
 import { fingerprint } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
+import { endTurn } from '../fixtures/pane'
 import {
   LINE_FILE,
   atTable,
@@ -761,15 +762,6 @@ describe('/factory approve: a station changed after it was handed over', () => {
 })
 
 describe('/factory approve: one sent before there was anything to see', () => {
-  const endTurn = ($: Parameters<typeof factory>[0]) =>
-    $.turn.complete({
-      answer: '',
-      durationMs: 1,
-      isAborted: false,
-      turnId: 't1',
-      reason: 'answer',
-    })
-
   for (const kind of ['sdk', 'bridge'] as const) {
     test(`${kind}: refused within 3 seconds of the turn’s end`, async ($, on) => {
       const { line, clock } = await atTable(on, atDesign())

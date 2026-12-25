@@ -2,5 +2,8 @@
   "name": "factory",
   "version": "0.1.0",
   "description": "Takes an app idea through an approved brief and an approved design before any code is written.",
+  "author": {
+    "name": "Anthropic"
+  },
   "types": "./types/index.d.ts"
 }

@@ -30,10 +30,12 @@ Then ask whether it would **look finished**. The files tell:
 - a plain coloured block where a picture is what they came for;
 - a title, a button's label, a field's value or an amount and its unit that breaks or is cut off at 390px, by a count of its letters (about 0.55 of the type size each, 0.65 in a slab or a wide fallback);
 - a grid whose children don't all have a place at 1440px, so that a title or a button slides to the foot of the page;
-- a panel stretched to the window round a few lines, or a desktop third with nothing in it;
+- a panel stretched to the window round a few lines, or a desktop third left empty where the person could use something there. A screen with one thing to do may be mostly empty, and a panel may end where its content ends;
 - every control the same outlined box, so that none leads.
 
 Each is a finding, under type, spacing or hierarchy. Do this count before you give one of those three a 4.
+
+Where the brief wants one platform, judge that one fully, and the other only for being usable: it needs no more than a sound layout.
 
 You have no picture, only the files. Work the layout out from the CSS, at 390px and at 1440px. Say what the files show and don't claim to have seen it.
 

@@ -21,7 +21,9 @@ claude --plugin-dir "/path/to/iClaude/mods/factory"
 
 Put what `pwd` answered in place of `/path/to/iClaude`, and keep `/mods/factory` and the quotes.
 
-**See that it worked.** Type `/factory`. In a new project the answer is "There is no factory line in this project. Start one with your app idea". If it is "Unknown command: /factory", the path is not right: a wrong path gives no other warning. Leave with `/exit` and start again.
+Claude Code first asks whether you trust the new folder. Choose yes.
+
+**See that it worked.** Type `/factory`. In a new project the answer is "There is no factory line in this project. Start one with your app idea". If it is "Unknown command: /factory", the factory is not there. Most often the path is not right: a wrong path gives no other warning. Leave with `/exit`, check the path and start again. If the path is right, this Claude Code does not load mods yet (see Limits).
 
 **Start Claude this way every time**, in the same folder. After a plain `claude` there is no factory, and nothing holds app code back.
 
@@ -47,7 +49,7 @@ Then type your idea in a sentence. Who it is for and when they use it helps most
 | `/factory approve` | approves the brief or the design that is ready |
 | `/factory back brief`, `/factory back design` | reopens one, to change it |
 | `/factory accept` | keeps app files that changed too early |
-| `/factory end` | ends the line. Your files stay |
+| `/factory end` | ends the line. Brief and design stay; only the factory's own `line.json` goes |
 | `/studio` | shows or hides the design |
 | `/studio screens`, `flows`, `system`, `critique` | opens that tab |
 | `/studio <screen> desktop empty` | opens a screen, as `phone` or `desktop`, in one of its looks |
@@ -64,7 +66,7 @@ Review and Ship are shown in the line and are not there yet.
 
 Two agents work at Design. `factory:designer` draws. `factory:design-critic` scores seven things from 1 to 5 and lists what is wrong. The scores inform you and hold nothing back.
 
-A design is ready for you only when a check passes: every screen of the brief is there, every value comes from the design's own list, and text is dark enough to read (WCAG AA) wherever that could be measured.
+A design is ready for you only when a check passes: every screen of the brief is there, every value comes from the design's own list, no page holds code that a browser would run, and text stands out enough from its background to read (WCAG AA) wherever that could be measured.
 
 All of it lies in `.factory/` in your project, as plain files. The screens open in any browser.
 
@@ -80,7 +82,8 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 - **Only you approve.** Claude has no tool for it, and "looks good" in the chat does not count. If a line's file says "approved" and you never did, it is not believed.
 - **No app code before the design is approved.** At Brief and Design, Claude's editing tools are refused outside `.factory/`.
 - **What a shell command changes is noticed, not stopped.** Claude is told, you see the files in the pane, and they hold your approval back until they are undone or you accept them.
-- **A change after approval counts.** If the brief or the design changes, it needs your approval again.
+- **You approve what you were shown.** If the files change after Claude hands them over, the first approval is refused once: the factory checks them as they are now, a design becomes its next version, and you look again.
+- **A change after approval counts.** If the brief or the design changes, it needs your approval again. Put back exactly as it was, it is approved as before. Claude is told so when one of its commands, a formatter say, changes such a file.
 
 ## Limits
 
@@ -89,10 +92,12 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 - It guards against drift. It does not stop an agent that sets out to cheat.
 
 **Starting**
-- Mods are being rolled out in Claude Code, so yours may not load them yet. They can also load a moment after a session starts, and the block is not there until then.
+- Mods are being rolled out in Claude Code, so yours may not load them yet, and an organization can turn hooks off. Either way `/factory` is an unknown command, the factory does not run, and nothing holds app code back.
+- Mods can also load a moment after a session starts, and the block is not there until then.
 - Start Claude in the project's own folder. In a git worktree, brief and design are changed from the main checkout.
-- A new machine or a fresh clone asks for your approval once more. A line taken over from a clone does not follow a teammate's newer one until you type `/factory end`.
-- If `.factory/line.json` is committed, an ended line comes back when that branch is checked out.
+- A new machine or a fresh clone asks for your approval once more.
+- A line taken over from a clone does not follow a teammate's newer one. To follow it, type `/factory end`, which removes `.factory/line.json`, then get the teammate's file back from git: pull again, or `git checkout -- .factory/line.json`. The line it describes is taken over at your next prompt.
+- For the same reason, if `.factory/line.json` is committed, an ended line comes back when that branch is checked out.
 
 **The block**
 - In a project of more than 5,000 files, changes made by shell commands are not noticed.
@@ -102,7 +107,7 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 - Each shell command takes longer: about a quarter of a second at 4,000 files.
 
 **The studio**
-- Pictures and measured contrast need Chrome, Edge or Chromium, and `node` on your path. Without a browser the studio lists the words of a screen, and can't tell you that a browser would ignore a value you typed. It offers to have Claude get one, and Claude asks you before the download.
+- Pictures and measured contrast need Chrome, Edge, Chromium or Brave, and `node` on your path. If your browser is somewhere the factory does not look, set `CHROME_PATH` to its program before you start Claude. Without a browser the studio lists the words of a screen, and can't tell you that a browser would ignore a value you typed. It offers to have Claude get one, and Claude asks you before the download.
 - Many terminals can't show pictures. There you get the words, and the way to open the page in a browser. On Windows and over a remote connection it names the file instead.
 - Where a picture can't be sent, the app gets a simplified drawing. Photos and conic gradients are grey areas. Blurred shadows, filters, masks, blend modes, cut-out shapes and 3D are left out. Cards that only a soft shadow sets apart run together there.
 - Text over a picture can't always be measured. The studio then names it as not checked.
@@ -116,7 +121,7 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 - All projects on a machine share about 4 MiB of storage for lines, approvals and critiques.
 
 **Not tried**
-- Windows, macOS and Edge.
+- Windows, macOS, Edge and Brave.
 - The desktop app, the phone app and VS Code. The panes for them are tested, and nobody has seen them there yet.
 - A Node version other than 22 and 24.
 
@@ -125,3 +130,17 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 ```sh
 claude plugin test mods/factory
 ```
+
+That suite starts no browser. What only a real one can show is checked by hand, with Chrome or another Chromium on the machine, after any change under `scripts/` or to the styles asked of a page:
+
+```sh
+mods/factory/tests/fixtures/capture-real.sh
+node --experimental-transform-types mods/factory/tests/fixtures/taken-real.mjs
+node mods/factory/tests/fixtures/record.mjs
+```
+
+- `capture-real.sh` takes pictures of the fixture pages and checks that no code of a page runs, that nothing outside the design is loaded, that failures are told, that nothing is left behind, and that getting a page ready does not change how it looks. For one page alone: `node mods/factory/tests/fixtures/untouched.mjs <browser> <file> <390|1440> <state>`.
+- `taken-real.mjs` asks the browser what the factory asks it of values typed in the studio.
+- `record.mjs` writes `tests/fixtures/parts.mjs` anew from `mockups/design/screens/parts.html`, which the suite's drawing tests read. Run the suite after it.
+
+Each takes the browser's path as its argument, and looks for `google-chrome` without one.

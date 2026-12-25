@@ -180,9 +180,10 @@ describe('redraw', () => {
     expect(drawn(box({ border: left }))).toContain(
       '<rect x="10" y="20" width="4" height="50" fill="rgb(7, 7, 7)"/>',
     )
-    // Of a round box, the side is the part of the border's own shape.
+    // Of a round box, the side is the part of the border's own shape: inside
+    // it a corner is rounded less by the width of the side it meets each way.
     expect(drawn(box({ border: left, r: 8 }))).toContain(
-      '<path d="M18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A8 8 0 0 1 10 62V28A8 8 0 0 1 18 20ZM18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A4 4 0 0 1 14 66V24A4 4 0 0 1 18 20Z" fill-rule="evenodd" fill="rgb(7, 7, 7)"/>',
+      '<path d="M18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A8 8 0 0 1 10 62V28A8 8 0 0 1 18 20ZM18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A4 8 0 0 1 14 62V28A4 8 0 0 1 18 20Z" fill-rule="evenodd" fill="rgb(7, 7, 7)"/>',
     )
   })
 
