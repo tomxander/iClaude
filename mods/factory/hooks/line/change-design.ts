@@ -1,16 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
-import type {
-  Line,
-  Outcome,
-  Place,
-  Question,
-  TokenEdit,
-  Was,
-} from '../../types'
+import type { Line, Outcome, Place, TokenEdit, Was } from '../../types'
 import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
 import type { Checked } from '../checks/station-checks'
-import { IGNORED } from '../checks/token-ask'
+import { IGNORED, ignoredTold } from '../checks/token-ask'
 import { screenNames } from '../docs/files'
 import {
   STILL_ASKING,
@@ -172,8 +165,7 @@ async function pruneCritique($: EngineInterface, home: string): Promise<void> {
 
 /**
  * Checks the station at work and has it wait for the person, whoever hands it
- * over: Claude with its tool, or the factory after a change of its own, which
- * has the browser asked `ask` of the value that was typed.
+ * over: Claude with its tool, or the factory after a change of its own.
  */
 export async function makeReady(
   $: EngineInterface,
@@ -181,15 +173,14 @@ export async function makeReady(
   station: Approvable,
   without: (kept: Exclude<Kept, { kind: 'line' }>) => string = withoutLine,
   isStill: (line: Line) => boolean = () => true,
-  ask?: Question,
 ): Promise<
   | (Checked & { is: 'unfit' })
   | (Checked & { is: 'ready'; line: Line })
-  | { is: 'refused'; text: string; isTaken?: boolean }
+  | { is: 'refused'; text: string; ignored?: string[] }
 > {
   // Taken first: an approval is of the files as they were checked here.
   const print = await fingerprint($, place.home, station)
-  const checked = await checkStation($, place.home, station, ask)
+  const checked = await checkStation($, place.home, station)
 
   if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
 
@@ -200,11 +191,11 @@ export async function makeReady(
   )
 
   if ('refused' in moved) {
-    return { is: 'refused', text: moved.refused, isTaken: checked.isTaken }
+    return { is: 'refused', text: moved.refused, ignored: checked.ignored }
   }
 
   await noteReady($).catch(() => undefined)
-  await noteUnchecked($, moved.line.systemVersion, checked.unchecked)
+  await noteUnchecked($, moved.line.systemVersion, checked)
   if (station === 'design') {
     await pruneCritique($, place.home).catch(() => undefined)
   }
@@ -229,8 +220,6 @@ export type Change = {
   busy?: string
   /** What to say in place of that the design is checked, as a warning. */
   warning?: string
-  /** What the browser that checks the design is to be asked of a new value. */
-  ask?: Question
   /** What there is to be taken back of it, beside what was before. */
   edit?: TokenEdit
   /** It leaves the design as it is, so one that is ready stays so. */
@@ -247,7 +236,7 @@ export async function changeDesign(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-  { make, now, before, after, busy = BUSY, warning, ask, edit, isNone }: Change,
+  { make, now, before, after, busy = BUSY, warning, edit, isNone }: Change,
 ): Promise<Outcome> {
   const { home } = place
   const found = await asSeen($, place, seen)
@@ -305,7 +294,6 @@ export async function changeDesign(
         ...(edit && print === undefined ? [edit] : []),
       ],
       ...(warning !== undefined && { warning }),
-      ...(ask && { ask }),
       ...(print !== undefined
         ? { print }
         : {
@@ -363,7 +351,7 @@ export async function changeDesign(
     await note(print)
     finished.add(`${version} ${print}`)
 
-    return await handOver($, place, seen, told, warning, ask)
+    return await handOver($, place, seen, told, warning, edit?.name)
   } catch {
     return failed(`${told} ${NOT_CHECKED}`)
   }
@@ -373,9 +361,25 @@ const withWarning = (told: string, warning: string | undefined) =>
   warning === undefined ? told : `${told} ${warning}`
 
 /**
+ * What to say of values a browser ignores, after a change of the token `own`:
+ * of that one first, as of what was just done, and then of any typed before
+ * that the file still holds.
+ */
+function ignoredAfter(names: string[], own: string | undefined) {
+  const others = names.filter(name => name !== own)
+
+  if (!names.some(name => name === own)) return ignoredTold(others)
+
+  return others.length === 0
+    ? IGNORED
+    : `${IGNORED} ${ignoredTold(others)!.replace('A browser ignores', 'It also ignores')}`
+}
+
+/**
  * Checks the design after a change that `told` says, and answers with both.
  * A value that the browser was asked about and takes for nothing is warned of
- * before all else: that holds no design back, and is never called checked.
+ * before all else, whether it is of the token just changed, `own`, or was
+ * typed before: that holds no design back, and is never called checked.
  */
 async function handOver(
   $: EngineInterface,
@@ -383,7 +387,7 @@ async function handOver(
   seen: Seen,
   told: string,
   faint?: string,
-  ask?: Question,
+  own?: string,
 ): Promise<Outcome> {
   const handed = await makeReady(
     $,
@@ -391,9 +395,8 @@ async function handOver(
     'design',
     withoutLine,
     each => !isUnseen(each, seen),
-    ask,
   )
-  const ignored = handed.isTaken === false ? IGNORED : undefined
+  const ignored = ignoredAfter(handed.ignored ?? [], own)
   const warning = ignored ?? faint
 
   switch (handed.is) {
@@ -495,6 +498,11 @@ export async function finishTried(
 
   const { station, systemVersion } = kept.line
 
+  // The token it was of, where it was of one: said first, as then.
+  const own = tried.edits.findLast(({ name }) =>
+    tried.told.startsWith(`${name} is `),
+  )?.name
+
   try {
     return await handOver(
       $,
@@ -502,7 +510,7 @@ export async function finishTried(
       { station, systemVersion },
       tried.told,
       tried.warning,
-      tried.ask,
+      own,
     )
   } catch {
     return failed(`${tried.told} ${NOT_CHECKED}`)

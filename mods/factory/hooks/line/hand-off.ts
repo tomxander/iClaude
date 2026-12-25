@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Critique, Finding, Place } from '../../types'
-import { numbered } from '../checks/station-checks'
+import { besideOf, numbered } from '../checks/station-checks'
 import { screenNames } from '../docs/files'
 import { DAMAGED } from '../guard/paths'
 import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
@@ -88,7 +88,8 @@ async function ready($: EngineInterface, place: Place): Promise<string> {
 
   if (handed.is === 'refused') return handed.text
 
-  const { unchecked, listed } = handed
+  const { listed } = handed
+  const unchecked = besideOf(handed)
   const all = listed ? ` ${listed}` : ''
 
   if (handed.is === 'unfit') {

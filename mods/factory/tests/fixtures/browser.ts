@@ -24,8 +24,10 @@ export type Shot = {
   width: number
   state: string
   png: boolean
-  /** What the browser is asked of a value beside the picture. */
+  /** What the browser is asked of values beside the picture: the first. */
   ask?: Question
+  /** And all of it, in order: the value changed last, and the one before it. */
+  asks?: Question[]
 }
 
 export const shotOf = (argv: readonly string[]): Shot => {
@@ -37,9 +39,12 @@ export const shotOf = (argv: readonly string[]): Shot => {
     width: Number(width),
     state,
     png: png === 'png',
-    ...(ask !== undefined && { ask: JSON.parse(ask) as Question }),
+    ...(ask !== undefined && asked(JSON.parse(ask) as Question | Question[])),
   }
 }
+
+const asked = (ask: Question | Question[]) =>
+  Array.isArray(ask) ? { ask: ask[0], asks: ask } : { ask, asks: [ask] }
 
 /** A picture of a page with these texts on white, black unless said. */
 export const pictureOf = (

@@ -12,6 +12,7 @@ import { aWhile, pressDone } from '../fixtures/still'
 import {
   TOKENS,
   answerOf,
+  at,
   atStudio,
   drawn,
   enter,
@@ -563,8 +564,10 @@ describe('a value that the rules let pass and a browser does not take', () => {
     await ui.tap({ key: 'value---space-2' })
     await sends(ui, '8px * 2')
     await until(table.clock, () => (table!.kept.get(TRIED) as { print?: string } | undefined)?.print !== undefined)
-    // What a session that finds it cut short is to ask.
-    expect(table.kept.get(TRIED)).toMatchObject({ ask: { value: '8px * 2' } })
+    // What a session that finds it cut short asks by: the edit the file holds.
+    expect(table.kept.get(TRIED)).toMatchObject({
+      edits: [{ name: '--space-2', from: '8px', to: '8px * 2' }],
+    })
     const line = table.line()!
     table.writeKept('line:/work', JSON.stringify({ ...line, status: { ...line.status, design: 'ready' }, systemVersion: line.systemVersion + 1 }))
     browser.open()
@@ -573,6 +576,190 @@ describe('a value that the rules let pass and a browser does not take', () => {
     const said = await read(ui)
     expect(said).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
     expect(said).not.toContain('is checked and waits')
+  })
+})
+
+describe('a value that a browser ignores, once another is typed', () => {
+  /** A browser that answers each question it is asked, by its value. */
+  const answering = (
+    on: Parameters<typeof atStudio>[0],
+    takes: (value: string) => boolean,
+    world = {},
+  ) =>
+    atStudio(on, designReady(), world, shot =>
+      JSON.stringify({
+        ...answerOf(shot),
+        ...(shot.asks && { isTaken: shot.asks.map(({ value }) => takes(value)) }),
+      }),
+    )
+  const STILL =
+    'A browser ignores the value you gave --space-2, so what uses it falls back to its default.'
+
+  test('the next change is not called checked, and names the one that is ignored', async ($, on) => {
+    const table = await answering(on, value => value !== '8px * 2')
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    await edit(ui, table, '20px', '--space-3')
+    const said = await read(ui)
+    expect(said).toContain(`--space-3 is 20px now. ${STILL}`)
+    expect(said).not.toMatch(/checked/i)
+    expect(token(table, '--space-2')).toBe('8px * 2')
+    // Every value of theirs that the file holds is asked about, the last first,
+    // each with what the token had before.
+    expect(looks(table).at(-1)?.asks?.map(({ value }) => value)).toEqual([
+      '20px', '16px', '8px * 2', '8px',
+    ])
+    // It holds nothing back.
+    expect(table.line()?.status.design).toBe('ready')
+    expect(await has(ui, 'approve')).toBe(true)
+  })
+
+  test('it is still said after a turn that had nothing to do with it, and as it is approved', async ($, on) => {
+    const table = await answering(on, value => value !== '8px * 2')
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    await startTurn($)
+    await endTurn($)
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain(STILL)
+    expect(said).not.toMatch(/is checked/i)
+    await table.clock.advance(5000)
+    expect(await factory($, 'approve')).toMatch(
+      /^Design is approved\..* A browser ignores the value you gave --space-2, so what uses it falls back to its default\.$/,
+    )
+  })
+
+  test('said once, where the answer to the change says it already', async ($, on) => {
+    const table = await answering(on, value => value !== '8px * 2')
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    const said = await read(ui)
+    expect(said).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
+    expect(said).not.toContain('the value you gave')
+  })
+
+  test('both the one just typed and one before it', async ($, on) => {
+    const table = await answering(on, value => !value.includes('*'))
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    await edit(ui, table, '8px * 3', '--space-3')
+    expect(await read(ui)).toContain(
+      `--space-3 is 8px * 3 now. ${IGNORED} It also ignores the value you gave --space-2, so what uses it falls back to its default.`,
+    )
+  })
+
+  test('put back, nothing more is said of it', async ($, on) => {
+    const table = await answering(on, value => value !== '8px * 2')
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    await ui.press({ key: 'putback' })
+    await settled(table)
+    expect(await read(ui)).toContain('--space-2 is 8px again. The design is checked and waits for your approval.')
+    await edit(ui, table, '20px', '--space-3')
+    expect(await read(ui)).toContain('--space-3 is 20px now. The design is checked and waits for your approval.')
+  })
+
+  test('Claude is told of it when it hands the design over, to tell the person', async ($, on) => {
+    const table = await answering(on, value => value !== '8px * 2')
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    await station($, { action: 'revise' })
+    table.files[at('home')] += '<!-- moved -->'
+    expect(await station($, { action: 'ready' })).toContain(`${STILL} Tell the person that too.`)
+  })
+})
+
+describe('a token that holds only a part of a declaration', () => {
+  const SHADOWS = CSS.replace('}', '--shadow-color: rgb(0 0 0 / .2); --shadow-card: 0 1px 2px var(--shadow-color);\n}')
+
+  test('a good value for it is not called ignored: its own was taken by nothing either', async ($, on) => {
+    const table = await atStudio(on, designReady(), { files: { [TOKENS]: SHADOWS } }, shot =>
+      JSON.stringify({
+        ...answerOf(shot),
+        // As Chrome answers: a colour alone is no shadow.
+        ...(shot.asks && { isTaken: shot.asks.map(({ value }) => !value.startsWith('rgb')) }),
+      }),
+    )
+    const ui = await atSystem($)
+    await ui.press({ key: 'part-shape' })
+    await edit(ui, table, 'rgb(0 0 0 / .3)', '--shadow-color')
+    const said = await read(ui)
+    expect(looks(table).at(-1)?.asks?.map(({ value }) => value)).toEqual([
+      'rgb(0 0 0 / .3)', 'rgb(0 0 0 / .2)',
+    ])
+    expect(said).toContain('--shadow-color is rgb(0 0 0 / .3) now. The design is checked and waits for your approval.')
+    expect(said).not.toContain('ignores')
+  })
+})
+
+describe('a --font-* token', () => {
+  const FONTS = CSS.replace('}', '--font-weight-bold: 700;\n}')
+  // As Chrome answers for font-family: a name is one, a size or a number is not.
+  const family = (value: string) => !/^[\d.]/.test(value)
+  const typeface = (on: Parameters<typeof atStudio>[0]) =>
+    atStudio(on, designReady(), { files: { [TOKENS]: FONTS } }, shot =>
+      JSON.stringify({
+        ...answerOf(shot),
+        ...(shot.asks && { isTaken: shot.asks.map(({ value }) => family(value)) }),
+      }),
+    )
+  const atType = async ($: Engine) => {
+    const ui = await atSystem($)
+    await ui.press({ key: 'part-type' })
+
+    return ui
+  }
+
+  test('is asked about as a family, so a size typed into one is said to be ignored', async ($, on) => {
+    const table = await typeface(on)
+    const ui = await atType($)
+    await edit(ui, table, '12px', '--font-body')
+    expect(looks(table).at(-1)?.asks).toEqual([
+      { value: '12px', properties: ['font-family'] },
+      { value: 'serif', properties: ['font-family'] },
+    ])
+    expect(await read(ui)).toContain(`--font-body is 12px now. ${IGNORED}`)
+  })
+
+  test('one that holds a weight is not warned of: nothing is known of it', async ($, on) => {
+    const table = await typeface(on)
+    const ui = await atType($)
+    await edit(ui, table, '800', '--font-weight-bold')
+    const said = await read(ui)
+    expect(said).toContain('--font-weight-bold is 800 now. The design is checked and waits for your approval.')
+    expect(said).not.toContain('ignores')
+  })
+})
+
+describe('a value that waits in its field after one that a browser ignores', () => {
+  test('is not said to follow a check', async ($, on) => {
+    let table: Table | undefined
+    const browser = slow()
+    table = await atStudio(on, designReady(), {}, async shot => {
+      await browser.run(() => table, shot.width)
+
+      return JSON.stringify({
+        ...answerOf(shot),
+        ...(shot.asks && { isTaken: shot.asks.map(({ value }) => value !== '8px * 2') }),
+      })
+    })
+    const ui = await atSpace($)
+    await drawn(table)
+    browser.shut()
+    await ui.tap({ key: 'value---space-2' })
+    await sends(ui, '8px * 2')
+    await aWhile(20)
+    await ui.tap({ key: 'value---space-3' })
+    await sends(ui, '20px')
+    expect(await read(ui)).toContain('still checking. Press Enter again')
+    browser.open()
+    await pressDone()
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain('Press Enter to set this one.')
+    expect(said).not.toContain('Checked.')
+    expect(said).toContain(IGNORED)
   })
 })
 

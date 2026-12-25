@@ -5,7 +5,8 @@
 //   node capture.mjs <browser> <file> <width> <state> <png|nopng> [question]
 //
 // A question is `{"value": "8px", "properties": ["padding"]}`: whether Chrome
-// takes the value for any of the properties is answered as `isTaken`.
+// takes the value for any of the properties is answered as `isTaken`. A list
+// of them is answered with a list, one answer for each.
 //
 // On failure it exits 1, or 2 where the browser did not start, the reason on
 // the last line of stderr. The mockup is not trusted: no script of its runs,
@@ -21,16 +22,26 @@ import { sweep } from './run-folder.mjs'
 
 const LIMIT_MS = 25_000
 
-/** The question as it was passed, or undefined where it is none. */
+/** The most questions of one run: each is one more call into the page. */
+const MOST_ASKED = 100
+
+const asQuestion = ({ value, properties }) =>
+  typeof value === 'string' &&
+  Array.isArray(properties) &&
+  properties.every(each => typeof each === 'string')
+    ? { value, properties }
+    : undefined
+
+/** The question, or the list of them, as passed; undefined where it is none. */
 function questionIn(text) {
   try {
-    const { value, properties } = JSON.parse(text)
+    const asked = JSON.parse(text)
 
-    return typeof value === 'string' &&
-      Array.isArray(properties) &&
-      properties.every(each => typeof each === 'string')
-      ? { value, properties }
-      : undefined
+    if (!Array.isArray(asked)) return asQuestion(asked)
+
+    const all = asked.map(asQuestion)
+
+    return all.length <= MOST_ASKED && all.every(Boolean) ? all : undefined
   } catch {
     return undefined
   }

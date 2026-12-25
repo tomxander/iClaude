@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Going, Line, Outcome, Place, Station, Strays } from '../../types'
 import { plainly } from '../checks/plainly'
 import {
+  besideOf,
   checkStation,
   noteUnchecked,
   numbered,
@@ -458,7 +459,9 @@ async function handOverAgain(
   const { home } = place
   const changed = `${filesOf(station)} changed after it was handed over`
   const print = await fingerprint($, home, station)
-  const { problems, unchecked } = await checkStation($, home, station)
+  const checked = await checkStation($, home, station)
+  const { problems } = checked
+  const unchecked = besideOf(checked)
 
   if (problems.length > 0) {
     return {
@@ -476,7 +479,7 @@ async function handOverAgain(
 
   if ('refused' in moved) return refused(moved.refused)
 
-  await noteUnchecked($, moved.line.systemVersion, unchecked)
+  await noteUnchecked($, moved.line.systemVersion, checked)
 
   const version =
     station === 'design' ? ` and is version ${moved.line.systemVersion} now` : ''
@@ -525,9 +528,11 @@ async function approve(
     return handOverAgain($, place, before, station)
   }
 
-  const { problems, unchecked } = await checkStation($, home, station)
+  const checked = await checkStation($, home, station)
+  const { problems } = checked
+  const unchecked = besideOf(checked)
 
-  await noteUnchecked($, before.systemVersion, unchecked)
+  await noteUnchecked($, before.systemVersion, checked)
 
   if (problems.length > 0) {
     return {
@@ -601,7 +606,7 @@ async function approve(
   }
 
   if (isDone) {
-    await noteUnchecked($, moved.line.systemVersion, design?.unchecked)
+    await noteUnchecked($, moved.line.systemVersion, design ?? {})
   }
 
   const isUndecided =
@@ -609,7 +614,7 @@ async function approve(
   const notes = [
     isUndecided ? OF_ORIGINALS : '',
     strays.isWatchOff ? straysTold(strays) : '',
-    (isDone ? design?.unchecked : unchecked) ?? '',
+    (isDone ? design && besideOf(design) : unchecked) ?? '',
   ]
     .map(note => note && ` ${note}`)
     .join('')

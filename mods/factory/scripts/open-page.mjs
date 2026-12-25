@@ -12,7 +12,7 @@ import { drawings } from './page/drawings.mjs'
 import { fields } from './page/fields.mjs'
 import { inks } from './page/inks.mjs'
 import { lines } from './page/lines.mjs'
-import { ground, measure, takes } from './page/measure.mjs'
+import { ground, measure, takes, takesEach } from './page/measure.mjs'
 import { heightOf, loadFonts, prepare, stretch } from './page/prepare.mjs'
 import { reading } from './page/reading.mjs'
 import { turns } from './page/turns.mjs'
@@ -195,7 +195,11 @@ export async function show(run, state) {
 export async function open({ browser, file, width, state, isPng, question }) {
   const { run, send, sendRaw } = await begin({ browser, file, width })
   // Of the browser itself: the page has no say in it.
-  const isTaken = question && (await run(takes, question))
+  const isTaken = !question
+    ? undefined
+    : Array.isArray(question)
+      ? await run(takesEach, question)
+      : await run(takes, question)
   const h = await show(run, state)
   // First, since reading the page changes it.
   const png = isPng ? await screenshot(send, width, h) : undefined

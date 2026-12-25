@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { questionOf } from '../../hooks/checks/token-ask'
+import {
+  heldIn,
+  ignoredIn,
+  ignoredTold,
+  questionOf,
+  questionsOf,
+} from '../../hooks/checks/token-ask'
 
 const tokens = [
   { name: '--color-ink', group: 'color', value: 'rgb(42 31 26)' },
@@ -63,5 +69,72 @@ describe('what a browser is asked of a value', () => {
   test('without the mark of weight, which is no part of the value', () => {
     expect(questionOf(ink, 'red !important', tokens)?.value).toBe('red')
     expect(questionOf(ink, 'red ! IMPORTANT ', tokens)?.value).toBe('red')
+  })
+
+  test('a --font-* is asked about as a family alone', () => {
+    const font = { name: '--font-body', group: 'font', value: 'Georgia, serif' }
+
+    expect(questionOf(font, '12px', [font])).toEqual({
+      value: '12px',
+      properties: ['font-family'],
+    })
+  })
+})
+
+describe('the values of the person’s own that the file still holds', () => {
+  const now = [
+    { name: '--color-ink', group: 'color', value: '#222' },
+    { name: '--space-1', group: 'space', value: '4px' },
+    { name: '--space-2', group: 'space', value: '8px * 2' },
+    { name: '--space-3', group: 'space', value: '20px' },
+  ]
+  const edits = [
+    { name: '--space-2', from: '8px', to: '12px' },
+    { name: '--space-2', from: '12px', to: '8px * 2' },
+    { name: '--space-1', from: '4px', to: '6px' },
+    { name: '--space-3', from: '16px', to: '20px' },
+    { name: '--color-ink', from: '#111', to: '#222' },
+    { name: '--color-ink', from: '#222', to: '#333' },
+  ]
+
+  test('each with what the token had before any change, the last change first', () => {
+    const held = heldIn(edits, now)
+
+    // --space-1 was put back by another hand, and --color-ink holds an
+    // earlier value of theirs.
+    expect(held.map(({ name }) => name)).toEqual(['--color-ink', '--space-3', '--space-2'])
+    expect(held.map(({ to, from }) => [to.value, from?.value])).toEqual([
+      ['#222', '#111'],
+      ['20px', '16px'],
+      ['8px * 2', '8px'],
+    ])
+    expect(questionsOf(held).map(({ value }) => value)).toEqual([
+      '#222', '#111', '20px', '16px', '8px * 2', '8px',
+    ])
+    expect(heldIn([], now)).toEqual([])
+  })
+
+  test('one is ignored where no property takes it, and one took what was there', () => {
+    const held = heldIn(edits, now)
+
+    expect(ignoredIn(held, [true, true, true, true, false, true])).toEqual(['--space-2'])
+    // Its own value refused too: it holds a part of a declaration.
+    expect(ignoredIn(held, [true, true, true, true, false, false])).toEqual([])
+    // Not answered, of which nothing is claimed; an answer to the first alone.
+    expect(ignoredIn(held, [])).toEqual([])
+    expect(ignoredIn(held, [false])).toEqual(['--color-ink'])
+    expect(ignoredIn(held, [false, true, false, true, false, true])).toEqual([
+      '--color-ink', '--space-3', '--space-2',
+    ])
+  })
+
+  test('as the person is told of them', () => {
+    expect(ignoredTold([])).toBeUndefined()
+    expect(ignoredTold(['--space-2'])).toBe(
+      'A browser ignores the value you gave --space-2, so what uses it falls back to its default.',
+    )
+    expect(ignoredTold(['--a', '--b', '--c'])).toBe(
+      'A browser ignores the values you gave --a, --b and --c, so what uses them falls back to its default.',
+    )
   })
 })

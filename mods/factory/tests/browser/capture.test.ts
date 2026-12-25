@@ -142,17 +142,31 @@ describe('capture', () => {
     expect(runs[0]!.timeoutMs! > 25_000).toBe(true)
   })
 
-  test('a value is asked about in the same run, and the answer comes with the picture', async () => {
-    const ask = { value: '8px * 2', properties: ['padding', 'gap'] }
+  test('values are asked about in the same run, and the answers come with the picture', async () => {
+    const ask = [
+      { value: '8px * 2', properties: ['padding', 'gap'] },
+      { value: '8px', properties: ['padding', 'gap'] },
+    ]
     const page = pictureOf()
 
-    for (const isTaken of [true, false]) {
+    for (const isTaken of [[true, true], [false, true]]) {
       const { $, runs } = withChrome(() => JSON.stringify({ ...page, isTaken }))
 
-      expect(await capture($, { ...asked, ask })).toEqual({ ...page, isTaken })
+      expect(await capture($, { ...asked, ask })).toEqual({ ...page, taken: isTaken })
       expect(runs).toHaveLength(1)
       expect(runs[0]!.shot.argv.slice(6)).toEqual(['nopng', JSON.stringify(ask)])
     }
+
+    // A script from before it took a list answers the first alone.
+    const older = withChrome(() => JSON.stringify({ ...page, isTaken: false }))
+
+    expect(await capture(older.$, { ...asked, ask })).toEqual({ ...page, taken: [false] })
+
+    // With nothing to ask, nothing is passed.
+    const none = withChrome(() => JSON.stringify(page))
+
+    expect(await capture(none.$, { ...asked, ask: [] })).toEqual(page)
+    expect(none.runs[0]!.shot.argv.slice(6)).toEqual(['nopng'])
 
     const { $ } = withChrome(() => JSON.stringify(page))
 

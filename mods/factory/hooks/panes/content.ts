@@ -34,6 +34,8 @@ export type Shown = {
   screens: number
   strays: Strays
   unchecked: string | undefined
+  // Which values of the person's a browser ignores, as the last check found.
+  ignored?: string | undefined
   pressed: Pressed | undefined
   isRunning: boolean // whether Claude is at work
   going: Going | undefined // what Claude was last asked here
@@ -225,7 +227,7 @@ function doneFirst(first: string | undefined, isFewRows: boolean): Item[][] {
   if (first === undefined) return []
   if (!isFewRows) return [[{ text: first }]]
 
-  return first.endsWith(IGNORED) ? [[{ text: IGNORED, isWarning: true }]] : []
+  return first.includes(IGNORED) ? [[{ text: IGNORED, isWarning: true }]] : []
 }
 
 function contentFor(
@@ -372,9 +374,16 @@ function contentFor(
     : []
 
   const approve = { press: 'approve' as const, label: `Approve the ${station}` }
+  // An answer that says so of the value just typed says it already.
+  const dropped =
+    answer?.text.includes(IGNORED) || answer?.first?.includes(IGNORED)
+      ? undefined
+      : shown.ignored
   const notes: Item[][] = [
     ...tooMany,
-    ...(unchecked === undefined ? [] : [[{ text: unchecked, isWarning: true as const }]]),
+    ...[dropped, unchecked].flatMap(text =>
+      text === undefined ? [] : [[{ text, isWarning: true as const }]],
+    ),
   ]
 
   // The reasons stand again where Claude did not start on them.

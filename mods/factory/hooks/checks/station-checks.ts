@@ -6,28 +6,38 @@ import type { Failed } from '../browser/capture'
 import { mockupPrints } from '../browser/mockups'
 import { parseBrief } from '../docs/brief'
 import { readBrief, readDesign } from '../docs/files'
+import { parseTokens } from '../docs/tokens'
 import type { DesignFiles } from '../docs/files'
 import type { Approvable } from '../line/moves'
 import { contrastIn } from './contrast'
 import type { Found } from './contrast'
 import { designProblems, statesOf } from './design-checks'
+import { heldIn, ignoredIn, ignoredTold, questionsOf } from './token-ask'
 
 /**
  * What a station's checks came to: what keeps it from being ready, in the
  * order to mend it, and what could not be checked, which holds nothing back:
  * `unchecked` as the person is told it, and `listed` with every text of it.
- * `isTaken` is what a browser said of the value it was asked about, and there
- * only where one answered.
+ * `ignored` names the tokens to which the person gave a value that a browser
+ * drops, as far as one answered: a warning to them, which holds nothing back.
  */
 export type Checked = {
   problems: string[]
   unchecked?: string
   listed?: string
-  isTaken?: boolean
+  ignored?: string[]
 }
+
+/** All that the person is to hear of a check that found nothing to mend. */
+export const besideOf = ({
+  unchecked,
+  ignored = [],
+}: Pick<Checked, 'unchecked' | 'ignored'>): string | undefined =>
+  [unchecked, ignoredTold(ignored)].filter(Boolean).join(' ') || undefined
 
 const LOOKS = { plugin: 'factory', key: 'looks' } as const
 const TAKEN = { plugin: 'factory', key: 'taken' } as const
+const EDITS = { plugin: 'factory', key: 'edits' } as const
 
 const WIDTHS = [390, 1440] as const
 
@@ -47,7 +57,7 @@ const MOST_NAMED = 3
 const MOST_LISTED = 100
 
 type Shot = { screen: string; state: StateName; width: 390 | 1440 }
-type Seen = (Found & { isTaken?: boolean }) | Failed
+type Seen = (Found & { taken?: boolean[] }) | Failed
 
 /**
  * What the contrast check finds in one picture, or why there is none, with
@@ -57,7 +67,7 @@ async function look(
   $: EngineInterface,
   root: string,
   { screen, state, width }: Shot,
-  ask?: Question,
+  ask: Question[],
 ): Promise<Seen> {
   const seen = await capture($, { root, screen, state, width, png: false, ask })
 
@@ -65,7 +75,7 @@ async function look(
     ? seen
     : {
         ...contrastIn(screen, seen, `, state "${state}"`),
-        ...(seen.isTaken !== undefined && { isTaken: seen.isTaken }),
+        ...(seen.taken !== undefined && { taken: seen.taken }),
       }
 }
 
@@ -84,7 +94,7 @@ async function lookAtAll(
   $: EngineInterface,
   root: string,
   shots: Shot[],
-  ask?: Question,
+  ask: Question[],
 ): Promise<(Seen | undefined)[]> {
   const seen: (Seen | undefined)[] = shots.map(() => undefined)
   const failed = new Map<string, number>()
@@ -223,31 +233,32 @@ function unmeasuredIn(known: Map<string, Found>) {
 }
 
 /**
- * What a browser says of the value: asked in passing by those that look at the
- * screens, and else what one said of the same before. Undefined where none did.
+ * What a browser says of the values, in their order: asked in passing by those
+ * that look at the screens, and else what one said of the same before.
+ * Undefined where none did.
  */
 async function takenBy(
   $: EngineInterface,
-  ask: Question,
+  ask: Question[],
   seen: (Seen | undefined)[],
-): Promise<boolean | undefined> {
+): Promise<(boolean | null)[] | undefined> {
   const asked = JSON.stringify(ask)
   const answer = seen.find(
-    (each): each is Found & { isTaken: boolean } =>
-      isFound(each) && each.isTaken !== undefined,
+    (each): each is Found & { taken: boolean[] } =>
+      isFound(each) && each.taken !== undefined,
   )
 
   if (!answer) {
     const { value: before } = await $.state.get(TAKEN)
 
-    return before?.asked === asked ? before.isTaken : undefined
+    return before?.asked === asked ? before.taken : undefined
   }
 
   await $.state
-    .set(TAKEN, { asked, isTaken: answer.isTaken })
+    .set(TAKEN, { asked, taken: answer.taken })
     .catch(() => undefined)
 
-  return answer.isTaken
+  return answer.taken
 }
 
 /**
@@ -259,9 +270,13 @@ async function drawnProblems(
   $: EngineInterface,
   home: string,
   files: DesignFiles,
-  ask?: Question,
 ): Promise<Checked> {
   const names = Object.keys(files.screens)
+  // The values the person typed that the file still holds are asked about in
+  // every check, for none to be passed over once another is typed.
+  const { value: edits = [] } = await $.state.get(EDITS)
+  const held = heldIn(edits, parseTokens(files.tokens).tokens)
+  const ask = questionsOf(held)
   // Taken first: a file changed from here on is not what is seen.
   const prints = await mockupPrints($, home, names)
   const { value: before = {} } = await $.state.get(LOOKS)
@@ -322,27 +337,26 @@ async function drawnProblems(
     .catch(() => undefined)
 
   const unmeasured = unmeasuredIn(known)
-  const isTaken = ask && (await takenBy($, ask, seen))
+  const taken = ask.length > 0 ? await takenBy($, ask, seen) : undefined
 
   return {
     problems: names.flatMap(name => known.get(name)?.problems ?? []),
     unchecked:
       [failures, unmeasured?.told].filter(Boolean).join(' ') || undefined,
     listed: unmeasured?.listed,
-    ...(isTaken !== undefined && { isTaken }),
+    ...(taken && { ignored: ignoredIn(held, taken) }),
   }
 }
 
 /**
  * Everything that keeps a station from being ready, in the order to mend it:
  * asked when Claude hands it over and when the person approves it. The browser
- * that looks at a design is asked `ask` too, of a value the person typed.
+ * that looks at a design is asked of the values the person typed, too.
  */
 export async function checkStation(
   $: EngineInterface,
   home: string,
   station: Approvable,
-  ask?: Question,
 ): Promise<Checked> {
   if (station === 'brief') {
     const text = await readBrief($, home)
@@ -367,7 +381,7 @@ export async function checkStation(
   if (problems.length > 0) return { problems }
 
   // The look is extra: what goes wrong with it holds no design back.
-  return drawnProblems($, home, files, ask).catch(() => ({
+  return drawnProblems($, home, files).catch(() => ({
     problems: [],
     unchecked:
       'The contrast of text could not be checked: the factory could not read or keep what it needs for it.',
@@ -375,18 +389,27 @@ export async function checkStation(
 }
 
 /**
- * Keeps what could not be checked of a version for the pane to say, before
- * the person approves it; nothing where all was checked.
+ * Keeps what could not be checked of a version, and which values of the
+ * person's a browser ignores, for the pane to say before they approve it;
+ * nothing where all was checked and taken.
  */
 export async function noteUnchecked(
   $: EngineInterface,
   systemVersion: number,
-  text: string | undefined,
+  { unchecked, ignored = [] }: Pick<Checked, 'unchecked' | 'ignored'>,
 ): Promise<void> {
+  const dropped = ignoredTold(ignored)
+
   await $.state
     .set(
       { plugin: 'factory', key: 'unchecked' },
-      text === undefined ? null : { text, systemVersion },
+      unchecked === undefined && dropped === undefined
+        ? null
+        : {
+            systemVersion,
+            ...(unchecked !== undefined && { text: unchecked }),
+            ...(dropped !== undefined && { ignored: dropped }),
+          },
     )
     .catch(() => undefined)
 }

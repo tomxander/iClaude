@@ -140,8 +140,16 @@ const isPaint = (value: unknown): value is Paint =>
 const isPaints = (value: unknown): value is Paint[] =>
   Array.isArray(value) && value.every(isPaint)
 
-/** A picture, with what the browser said of the value it was asked about. */
-export type Answered = Capture & { isTaken?: boolean }
+/**
+ * A picture, with what the browser said of the values it was asked about, in
+ * their order. A script from before it took a list answers the first alone.
+ */
+export type Answered = Capture & { taken?: boolean[] }
+
+const isAnswer = (value: unknown): value is boolean | boolean[] | undefined =>
+  value === undefined ||
+  typeof value === 'boolean' ||
+  (Array.isArray(value) && value.every(each => typeof each === 'boolean'))
 
 function captureFrom(text: string): Answered | undefined {
   let value: unknown
@@ -159,9 +167,18 @@ function captureFrom(text: string): Answered | undefined {
     isPaints(value.paint) &&
     (value.views === undefined ||
       (Array.isArray(value.views) && value.views.every(isPaints))) &&
-    (value.isTaken === undefined || typeof value.isTaken === 'boolean')
-    ? (value as Answered)
+    isAnswer(value.isTaken)
+    ? answered(value as Capture & { isTaken?: boolean | boolean[] })
     : undefined
+}
+
+function answered({
+  isTaken,
+  ...capture
+}: Capture & { isTaken?: boolean | boolean[] }): Answered {
+  return isTaken === undefined
+    ? capture
+    : { ...capture, taken: Array.isArray(isTaken) ? isTaken : [isTaken] }
 }
 
 /** Why there is no picture; `isMachine` where no other would do better. */
@@ -206,7 +223,7 @@ export async function capture(
     state: StateName
     png: boolean
     folder?: Folder
-    ask?: Question
+    ask?: Question[]
   },
 ): Promise<Answered | Failed> {
   // A variant's is its screen's with a letter, which a long one has room for.
@@ -230,7 +247,7 @@ export async function capture(
         String(width),
         state,
         png ? 'png' : 'nopng',
-        ...(ask ? [JSON.stringify(ask)] : []),
+        ...(ask && ask.length > 0 ? [JSON.stringify(ask)] : []),
       ],
       { timeoutMs: TIMEOUT_MS },
     )

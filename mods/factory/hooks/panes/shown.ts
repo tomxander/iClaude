@@ -47,6 +47,11 @@ export async function shownOf(
       unchecked?.systemVersion === kept.line.systemVersion
         ? unchecked.text
         : undefined,
+    ignored:
+      kept.line.station === 'design' &&
+      unchecked?.systemVersion === kept.line.systemVersion
+        ? unchecked.ignored
+        : undefined,
     pressed,
     isRunning: await isClaudeAtWork($),
     isElsewhere:

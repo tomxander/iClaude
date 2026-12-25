@@ -18,6 +18,7 @@ import { fingerprint, readLine } from '../line/keep'
 import type { Sums } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
+import { IGNORED } from '../checks/token-ask'
 import { answerIn, contentOf } from './content'
 import type { Content, Shown } from './content'
 import { critiqueTab, isStale } from './critique-tab'
@@ -554,7 +555,10 @@ export async function studio(
         columns,
         rows,
         isChecking: isWorking(shown.pressed),
-        isChecked: answered?.is === 'done' || answered?.is === 'unfit',
+        // One that ended in a warning was not called checked, nor is it here.
+        isChecked:
+          (answered?.is === 'done' && !answered.isWarning) ||
+          (answered?.is === 'unfit' && !answered.first?.includes(IGNORED)),
       },
       // While a value is checked too: one typed then waits in its field.
       isOpen && !isClaudes

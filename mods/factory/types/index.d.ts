@@ -214,7 +214,6 @@ export type Tried = {
   print?: string
   told: string // what was changed, as it was said
   warning?: string // what is to be said of it in place of that it is checked
-  ask?: Question // what whoever checks it is to ask a browser of its value
   edits: TokenEdit[] // to be taken back
   // While it is made, for a session that finds it so: the files' print before
   // it, what is so if they have that still, and the note this one took over.
@@ -360,7 +359,8 @@ declare module 'claude-code' {
       strays: Strays
       // What the last check of a design's contrast could not look at, of the
       // version named; null where it saw all.
-      unchecked: { text: string; systemVersion: number } | null
+      // `ignored` is said of values of the person's that a browser drops.
+      unchecked: { text?: string; ignored?: string; systemVersion: number } | null
       // When files were last accepted by a button, which Approve then replaces.
       accepted: number
       pressed: Pressed
@@ -391,9 +391,9 @@ declare module 'claude-code' {
       // What the contrast check found on each screen looked at, by the print of what
       // the screen is made of. Only screens whose every picture was read.
       looks: Record<string, { problems: string[]; unmeasured: string[] }>
-      // What a browser last said of a typed value, by the question as JSON: a
-      // check that looks at no screen anew has no browser to ask again.
-      taken: { asked: string; isTaken: boolean }
+      // What a browser last said of the values typed, by the questions as
+      // JSON: a check that looks at no screen anew has no browser to ask again.
+      taken: { asked: string; taken: (boolean | null)[] }
     }
   }
 }

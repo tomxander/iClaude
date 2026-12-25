@@ -20,6 +20,13 @@ export function takes({ value, properties }) {
   return properties.some(property => CSS.supports(property, value))
 }
 
+/** In the page: the same of each of a list. */
+export function takesEach(asked) {
+  return asked.map(({ value, properties }) =>
+    properties.some(property => CSS.supports(property, value)),
+  )
+}
+
 /** In the page: what the asked colours, fonts and cut texts come to. */
 export function measure({ colours, fonts, cuts, widths }) {
   const canvas = factory.inPage('createElement')('canvas').getContext('2d', {
