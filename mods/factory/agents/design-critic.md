@@ -26,9 +26,10 @@ Then ask the question that runs through all seven: **could this be any app?** Ho
 
 Then ask whether it would **look finished**. The files tell:
 
-- a `select`, file input, checkbox or `textarea` that keeps the browser's own look;
+- a `select`, file input, checkbox or `textarea` that keeps the browser's own look, or a `button` with no `background` of its own, which shows as grey;
 - a plain coloured block where a picture is what they came for;
 - a title, a button's label, a field's value or an amount and its unit that breaks or is cut off at 390px, by a count of its letters (about 0.55 of the type size each, 0.65 in a slab or a wide fallback);
+- a grid whose children don't all have a place at 1440px, so that a title or a button slides to the foot of the page;
 - a panel stretched to the window round a few lines, or a desktop third with nothing in it;
 - every control the same outlined box, so that none leads.
 
