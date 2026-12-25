@@ -175,6 +175,32 @@ function drawUp(elements, { plain, ground: groundName }, page) {
 const isMeeting = (a, b) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
+/**
+ * Where an area is on the page once what it is of is drawn through `turn`:
+ * the upright area its four corners span. A scroller's shift is part of the
+ * turn of what is turned in it, so only this is where it shows.
+ */
+function onPage({ x, y, w, h }, turn) {
+  if (!turn) return { x, y, w, h }
+
+  const [a, b, c, d, e, f] = turn
+  const corners = [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+  ].map(([px, py]) => [a * px + c * py + e, b * px + d * py + f])
+  const across = corners.map(([px]) => px)
+  const down = corners.map(([, py]) => py)
+
+  return {
+    x: Math.min(...across),
+    y: Math.min(...down),
+    w: Math.max(...across) - Math.min(...across),
+    h: Math.max(...down) - Math.min(...down),
+  }
+}
+
 /** A thing with only those of its words that are `wanted`. */
 function onlyWith({ words, out }, wanted, at) {
   const isShown = i => {
@@ -217,8 +243,11 @@ function viewsOf(elements, settled, page, out) {
 
       return its ? [{ its, ids: drawn.words.get(at) }] : []
     })
+    // On the page, for what lies behind them there to be kept with them.
     const areas = kept.flatMap(({ its }) =>
-      its.k === 'text' ? [lettersOf(its)] : (its.labels ?? []),
+      (its.k === 'text' ? [lettersOf(its)] : (its.labels ?? [])).map(area =>
+        onPage(area, its.turn),
+      ),
     )
 
     if (areas.length > 0) {

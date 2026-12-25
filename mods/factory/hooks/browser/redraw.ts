@@ -249,6 +249,107 @@ function drawSide(side: Side, at: number, { x, y, w, h }: Rect): string {
   return strips.map(each => shape(each, 0, undefined, { fill: colour })).join('')
 }
 
+/** Whether a side is one unbroken line in a colour, or no line at all. */
+const isWhole = ({ width, colour, stroke }: Side) =>
+  width === 0 || (colour !== undefined && stroke === 'solid')
+
+/**
+ * What a side may paint of its box: from its edge to the middle, between the
+ * lines that go from its two corners through the corners inside the border,
+ * which is where CSS has one side's colour end and the next begin.
+ */
+function wedgeOf(at: number, { x, y, w, h }: Rect, widths: number[]): string {
+  const [top, right, low, left] = widths as [number, number, number, number]
+  // Each corner, and the way from it to the corner inside the border.
+  const corners = [
+    { x, y, dx: left, dy: top },
+    { x: x + w, y, dx: -right, dy: top },
+    { x: x + w, y: y + h, dx: -right, dy: -low },
+    { x, y: y + h, dx: left, dy: -low },
+  ]
+  const [from, to] = [corners[at]!, corners[(at + 1) % 4]!]
+  const isAcross = at % 2 === 0
+  const [length, depth] = isAcross ? [w, h / 2] : [h, w / 2]
+  // The widths of the sides it meets, which lean its ends towards each other.
+  const lean = isAcross
+    ? Math.abs(from.dx) + Math.abs(to.dx)
+    : Math.abs(from.dy) + Math.abs(to.dy)
+  const far = depth / widths[at]!
+  // Where they meet before the middle, it ends in a point.
+  const isPoint = lean * far >= length
+  const reach = isPoint ? length / lean : far
+  const end = ({ x: cx, y: cy, dx, dy }: (typeof corners)[number]) =>
+    `${num(cx + dx * reach)} ${num(cy + dy * reach)}`
+  const ends = isPoint ? [end(to)] : [end(to), end(from)]
+
+  return `M${num(from.x)} ${num(from.y)}L${num(to.x)} ${num(to.y)}L${ends.join('L')}Z`
+}
+
+/**
+ * The borders of a round box whose sides differ: the border's whole shape in
+ * the colour most sides have, and each other side's part of it in its own.
+ */
+function roundSides(
+  sides: Side[],
+  rect: Rect,
+  corners: Corners,
+  definitions: Definitions,
+): string {
+  const widths = sides.map(({ width }) => width)
+  const [top, right, low, left] = widths as [number, number, number, number]
+  const most = Math.min(rect.w, rect.h) / 2
+  const outer = corners.map(each => Math.min(each, most)) as Corners
+  const inside = {
+    x: num(rect.x + left),
+    y: num(rect.y + top),
+    w: size(rect.w - left - right),
+    h: size(rect.h - top - low),
+  }
+  const beside = [
+    [left, top],
+    [right, top],
+    [right, low],
+    [left, low],
+  ]
+  const inner = outer.map((each, at) =>
+    num(Math.max(each - Math.max(...beside[at]!), 0)),
+  ) as Corners
+  const d =
+    roundedPath(rect, outer) +
+    (inside.w > 0 && inside.h > 0 ? roundedPath(inside, inner) : '')
+  const painted = sides.filter(({ width }) => width > 0)
+  const count = (colour: string | undefined) =>
+    painted.filter(each => each.colour === colour).length
+  const [base] = painted.toSorted(
+    (one, other) => count(other.colour) - count(one.colour),
+  )
+
+  if (!base) return ''
+
+  const area = (more: Attributes) =>
+    tag('path', { d, 'fill-rule': 'evenodd', ...more })
+
+  return (
+    area({ fill: base.colour }) +
+    sides
+      .map((side, at) =>
+        side.width === 0 || side.colour === base.colour
+          ? ''
+          : area({
+              fill: side.colour,
+              'clip-path': definitions.add(id =>
+                tag(
+                  'clipPath',
+                  { id },
+                  tag('path', { d: wedgeOf(at, rect, widths) }),
+                ),
+              ),
+            }),
+      )
+      .join('')
+  )
+}
+
 /** The borders of a box, drawn inside its edge as CSS does. */
 function bordersOf(
   box: Box,
@@ -280,6 +381,13 @@ function bordersOf(
     return stroke === 'double'
       ? line(0, num(width / 3)) + line((width * 2) / 3, num(width / 3))
       : line(0, width)
+  }
+
+  const round = corners ?? ([r, r, r, r] as Corners)
+
+  // On a round box a side is no strip: it is its part of the border's shape.
+  if (round.some(Boolean) && sides.every(isWhole)) {
+    return roundSides(sides, rect, round, definitions)
   }
 
   const drawn = sides.map((side, at) => drawSide(side, at, rect)).join('')

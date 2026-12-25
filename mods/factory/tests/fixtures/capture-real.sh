@@ -63,6 +63,10 @@ for width in 390 1440; do
   for state in default empty loading error; do
     check "rails end where they should: $state, at $width px" \
       untouched "$work/design/screens/rail.html" $width $state
+    # The same on a page with no border-box reset, where a rail has a width,
+    # padding and a border of its own: it is as wide after as before.
+    check "and keep their width: $state, at $width px" \
+      untouched "$work/design/screens/rail-plain.html" $width $state
   done
 done
 check 'another state looks the same once ready' untouched "$recipe" 390 empty

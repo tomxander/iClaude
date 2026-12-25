@@ -180,9 +180,68 @@ describe('redraw', () => {
     expect(drawn(box({ border: left }))).toContain(
       '<rect x="10" y="20" width="4" height="50" fill="rgb(7, 7, 7)"/>',
     )
-    expect(drawn(box({ border: left, r: 8 }))).toMatch(
-      /clip-path="url\(#[\w-]+\)"/,
+    // Of a round box, the side is the part of the border's own shape.
+    expect(drawn(box({ border: left, r: 8 }))).toContain(
+      '<path d="M18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A8 8 0 0 1 10 62V28A8 8 0 0 1 18 20ZM18 20H102A8 8 0 0 1 110 28V62A8 8 0 0 1 102 70H18A4 4 0 0 1 14 66V24A4 4 0 0 1 18 20Z" fill-rule="evenodd" fill="rgb(7, 7, 7)"/>',
     )
+  })
+
+  test('a round border of several colours is one ring, each side with its part of it', () => {
+    const grey = 'rgb(221, 221, 221)'
+    const blue = 'rgb(0, 102, 204)'
+    const spinner = box({
+      x: 0, y: 0, w: 40, h: 40, r: 20,
+      border: [[5, blue], [5, grey], [5, grey], [5, grey]],
+    })
+    const svg = drawn(spinner)
+    const ring =
+      'M20 0H20A20 20 0 0 1 40 20V20A20 20 0 0 1 20 40H20A20 20 0 0 1 0 20V20A20 20 0 0 1 20 0ZM20 5H20A15 15 0 0 1 35 20V20A15 15 0 0 1 20 35H20A15 15 0 0 1 5 20V20A15 15 0 0 1 20 5Z'
+
+    // The whole of it in the colour most sides have, and no slivers.
+    expect(svg).toContain(`<path d="${ring}" fill-rule="evenodd" fill="${grey}"/>`)
+    expect(svg).not.toContain('<rect x="0" y="0" width="40" height="5"')
+    // The top in its own, from its edge to the middle between the diagonals.
+    expect(svg).toContain(`<clipPath id="factory-0"><path d="M0 0L40 0L20 20Z"/></clipPath>`)
+    expect(svg).toContain(
+      `<path d="${ring}" fill-rule="evenodd" fill="${blue}" clip-path="url(#factory-0)"/>`,
+    )
+    expect(svg.match(/fill-rule="evenodd"/g)).toHaveLength(2)
+  })
+
+  test('a thick side of a round card keeps the thin line round its corners', () => {
+    const line = 'rgb(200, 200, 200)'
+    const mark = 'rgb(160, 0, 0)'
+    const svg = drawn(
+      box({ r: 8, border: [[1, line], [1, line], [1, line], [6, mark]] }),
+    )
+
+    expect(svg).toMatch(new RegExp(`fill-rule="evenodd" fill="${line.replace(/[()]/g, '\\$&')}"/>`))
+    // The left side from its edge inwards, cut along the lines of its corners.
+    expect(svg).toContain('<path d="M10 70L10 20L60 28.33L60 61.67Z"/>')
+    expect(svg).toMatch(/fill="rgb\(160, 0, 0\)" clip-path="url\(#factory-\d\)"/)
+  })
+
+  test('a side whose line is broken, or that has no colour, is drawn as before', () => {
+    const line = 'rgb(200, 200, 200)'
+    const dotted = drawn(
+      box({
+        r: 8,
+        border: [[2, line], [2, line], [2, line], [2, 'rgb(1, 1, 1)']],
+        strokes: ['solid', 'solid', 'solid', 'dotted'],
+      }),
+    )
+
+    expect(dotted).toMatch(/stroke-dasharray="0 4"/)
+    expect(dotted).not.toContain('fill-rule')
+  })
+
+  test('a square box of several colours is drawn in strips, as it was', () => {
+    const svg = drawn(
+      box({ border: [[2, 'rgb(1, 1, 1)'], [2, 'rgb(2, 2, 2)'], [2, 'rgb(2, 2, 2)'], [2, 'rgb(2, 2, 2)']] }),
+    )
+
+    expect(svg).toContain('<rect x="10" y="20" width="100" height="2" fill="rgb(1, 1, 1)"/>')
+    expect(svg).not.toContain('fill-rule')
   })
 
   test('what cuts off a turned box from outside is not turned with it', () => {
@@ -363,6 +422,26 @@ describe('redraw: what a page may not bring along', () => {
       const svg = drawn(icon(inner))
       expect(svg, twin).not.toMatch(/<mask/)
       expect(svg).toContain('#d4d4d4')
+    }
+    // A paint that a group hands down is painted by each shape in it.
+    const tiles = `<pattern id="p" width="4" height="4">${'<rect width="1" height="1"/>'.repeat(60)}</pattern>`
+    const shapes = (count: number) => '<rect width="9" height="9"/>'.repeat(count)
+    for (const inner of [
+      `${tiles}<g fill="url(#p)">${shapes(200)}</g>`,
+      `${tiles}<g stroke="url(#p)"><g>${shapes(200)}</g></g>`,
+    ]) {
+      const svg = drawn(icon(inner))
+      expect(svg, inner.slice(-40)).not.toContain('<pattern')
+      expect(svg).toContain('#d4d4d4')
+    }
+    // Not by one that has a paint of its own, nor does a few of them cost much.
+    for (const inner of [
+      `${tiles}<g fill="url(#p)">${'<rect width="9" height="9" fill="#123"/>'.repeat(200)}</g>`,
+      `${tiles}<g fill="url(#p)">${shapes(3)}</g>`,
+      // A gradient is no more to a shape than a colour.
+      `<linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><g fill="url(#g)">${'<path d="M0 0h9"/>'.repeat(1500)}</g>`,
+    ]) {
+      expect(drawn(icon(inner)), inner.slice(0, 60)).not.toContain('#d4d4d4')
     }
     // A mask that fades by a gradient is ordinary.
     const fade =

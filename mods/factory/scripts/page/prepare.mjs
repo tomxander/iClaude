@@ -35,13 +35,26 @@ export function prepare(state) {
     empty(element, element.querySelector(':scope > summary'))
   }
 
-  /** Has a rail go on to the end of its place, and nothing give way to it. */
+  /**
+   * Has a rail go on to the end of its place, and nothing give way to it.
+   * Its box is left as the page sized it, or it would change in width too: a
+   * height it is given is less its own padding and borders where those are
+   * not part of it.
+   */
   const lengthen = (rail, around, tall) => {
     const edge = getComputedStyle(around)
+    const own = getComputedStyle(rail)
+    const outside =
+      own.boxSizing === 'border-box'
+        ? 0
+        : parseFloat(own.paddingTop) +
+          parseFloat(own.paddingBottom) +
+          parseFloat(own.borderTopWidth) +
+          parseFloat(own.borderBottomWidth)
+    const inner = height => `${Math.max(height - outside, 0)}px`
 
-    set(rail, 'box-sizing', 'border-box')
     set(rail, 'max-height', 'none')
-    set(rail, 'min-height', `${tall}px`)
+    set(rail, 'min-height', inner(tall))
 
     if (/grid/.test(edge.display) || /flex row/.test(`${edge.display} ${edge.flexDirection}`)) {
       // Its row is its place: headers and footers have rows of their own.
@@ -58,8 +71,8 @@ export function prepare(state) {
       parseFloat(edge.paddingBottom) -
       boxOf(rail).top
 
-    set(rail, 'height', `${room}px`)
-    set(rail, 'height', `${room - Math.max(of(around, 'offsetHeight') - before, 0)}px`)
+    set(rail, 'height', inner(room))
+    set(rail, 'height', inner(room - Math.max(of(around, 'offsetHeight') - before, 0)))
   }
 
   // The picture is the whole page and not what a window shows of it, so a bar

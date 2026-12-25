@@ -125,27 +125,59 @@ const ATTRIBUTE = /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 /** How many elements drawings may still have drawn again by reference. */
 export type Budget = { left: number }
 
-/** An element with an id: from where to where of what is written it goes. */
-type Named = { from: number; to: number }
+/**
+ * An element with an id: from where to where of what is written it goes, and
+ * what it is.
+ */
+type Named = { from: number; to: number; name: string }
 
-/** An element not closed yet, with where it began if it has an id. */
-type Open = { name: string; named?: Named }
+/** An element not closed yet: where it began, and its id's if it has one. */
+type Open = { name: string; at: number; named?: Named }
 
-const REFERENCE = /="url\(#([\w.-]+)\)"/g
+const REFERENCE = /([\w-]+)="url\(#([\w.-]+)\)"/g
+
+/** The paints a group hands down to what is in it. */
+const HANDED_DOWN = /^(?:fill|stroke)$/
+
+/** What is painted with a fill or a stroke. */
+const PAINTED = /^<(?:path|rect|circle|ellipse|line|polyline|polygon|text|tspan)[\s/>]/
 
 /**
  * How many elements the references in a drawing come to, each followed as
- * often as it is drawn: a few masks within masks are millions. Endless where
- * one leads back to itself.
+ * often as it is drawn: a few masks within masks are millions. A pattern that
+ * a group hands down is drawn by each shape in it that has no paint of its
+ * own, so it counts for each; a gradient is no more to a shape than a colour.
+ * `ends` has where each element that was opened closes. Endless where one
+ * leads back to itself.
  */
-function repeatsIn(written: string[], named: Map<string, Named>): number {
+function repeatsIn(
+  written: string[],
+  named: Map<string, Named>,
+  ends: Map<number, number>,
+): number {
   const known = new Map<string, number>()
 
+  /** The shapes in the element written at `at` that take its `paint`. */
+  const takers = (at: number, paint: string): number => {
+    const own = new RegExp(`\\s${paint}="`)
+    let count = 0
+
+    for (const piece of written.slice(at + 1, ends.get(at) ?? at)) {
+      if (PAINTED.test(piece) && !own.test(piece)) count++
+    }
+
+    return Math.max(count, 1)
+  }
   const within = (from: number, to: number): number => {
     let sum = 0
 
-    for (const piece of written.slice(from, to)) {
-      for (const [, id] of piece.matchAll(REFERENCE)) sum += weigh(id!)
+    for (let at = from; at < to; at++) {
+      for (const [, attribute, id] of written[at]!.matchAll(REFERENCE)) {
+        const isHandedDown =
+          HANDED_DOWN.test(attribute!) && named.get(id!)?.name === 'pattern'
+
+        sum += weigh(id!) * (isHandedDown ? takers(at, attribute!) : 1)
+      }
     }
 
     return sum
@@ -194,10 +226,12 @@ export function cleanDrawing(
   const written: string[] = [tag('svg', own)]
   const named = new Map<string, Named>()
   const open: Open[] = []
+  const ends = new Map<number, number>()
   const closeOne = () => {
-    const { name, named: its } = open.pop()!
+    const { name, at, named: its } = open.pop()!
 
     written.push(`</${name}>`)
+    ends.set(at, written.length)
     if (its) its.to = written.length
   }
   // The element being left out, and how deep in others of its name.
@@ -246,7 +280,7 @@ export function cleanDrawing(
       if (named.has(id)) delete attributes.id
       else {
         // As it opens: one within it that has the same id comes after it.
-        its = { from: written.length, to: written.length + 1 }
+        its = { from: written.length, to: written.length + 1, name }
         named.set(id, its)
       }
     }
@@ -254,12 +288,12 @@ export function cleanDrawing(
     const alone = tag(name, attributes)
 
     written.push(self ? alone : `${alone.slice(0, -2)}>`)
-    if (!self) open.push({ name, named: its })
+    if (!self) open.push({ name, at: written.length - 1, named: its })
   }
 
   while (open.length > 0) closeOne()
 
-  budget.left -= repeatsIn(written, named)
+  budget.left -= repeatsIn(written, named, ends)
 
   return budget.left < 0
     ? undefined

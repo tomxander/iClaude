@@ -344,12 +344,48 @@ describe('paintOf: a page as Chrome laid it out', () => {
 
     expect(inView).toContain('Row one')
     expect(inView).not.toContain('Row four')
-    expect([...new Set(later)].sort()).toEqual(['Chip two', 'Row four', 'Row three', 'Row two'])
+    expect([...new Set(later)].sort()).toEqual([
+      'Chip two', 'Row four', 'Row three', 'Row two', 'Tilted far',
+    ])
 
     const problems = contrastIn('parts', page).problems.join('\n')
     expect(problems).toMatch(/"Row three" has contrast 1\..*"Row four" has contrast 1\./s)
     expect(problems).toMatch(/"Chip two" has contrast 1\./)
     expect(problems).not.toMatch(/Row one|Row two|Never/)
+  })
+
+  test('tilted words alone at the end of a dark pane are measured on the pane', async () => {
+    const page = await drawnUp()
+    const view = page.views!.find(each =>
+      each.some(its => its.k === 'text' && its.s === 'Tilted far'),
+    )!
+
+    // Nothing else of the pane is out of view with them, and they are turned.
+    expect(view.flatMap(its => (its.k === 'text' ? [its.s] : []))).toEqual(['Tilted far'])
+    expect(view.find(its => its.k === 'text')!.turn).toBeDefined()
+    // The pane they lie on is there to measure them by, though it is not turned.
+    expect(
+      view.some(its => its.k === 'box' && its.fill === 'rgb(17, 34, 51)' && !its.turn),
+    ).toBe(true)
+    expect(contrastIn('parts', page).problems.join('\n')).not.toContain('Tilted far')
+  })
+
+  test('a symbol that may paint past its edge still does where it is used', async () => {
+    const page = await drawnUp()
+    const used = page.paint.filter(
+      (each): each is Svg => each.k === 'svg' && each.inner.includes('M-9 5H19'),
+    )
+
+    expect(used).toHaveLength(1)
+    expect(used[0]!.inner.match(/<svg [^>]*viewBox="0 0 10 10"[^>]*>/g)).toEqual([
+      '<svg width="10" height="10" viewBox="0 0 10 10" overflow="visible">',
+      '<svg width="10" height="10" viewBox="0 0 10 10">',
+    ])
+    // And the drawing keeps it.
+    const { sections } = redraw(page, 0)
+    const drawing = Array.from({ length: sections }, (_, at) => redraw(page, at).svg).join('')
+
+    expect(drawing).toContain('viewBox="0 0 10 10" overflow="visible"><path d="M-9 5H19"')
   })
 
   test('words under a filter, a mask or a blend mode', async () => {

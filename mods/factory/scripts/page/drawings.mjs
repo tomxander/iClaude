@@ -200,7 +200,9 @@ export function drawings() {
       const own = colour ?? rgb(css.color)
       const copied =
         of(target, 'localName') === 'symbol'
-          ? `<svg${written({ width, height, ...(target.hasAttribute('viewBox') && { viewBox: attribute(target, 'viewBox') }) })}>${[...target.children].map(child => drawing(child, inherited, own, depth + 1)).join('')}</svg>`
+          ? // It cuts off what paints past it as a drawing within one does,
+            // unless it says otherwise.
+            `<svg${written({ width, height, ...(target.hasAttribute('viewBox') && { viewBox: attribute(target, 'viewBox') }), ...(getComputedStyle(target).overflow === 'visible' && { overflow: 'visible' }) })}>${[...target.children].map(child => drawing(child, inherited, own, depth + 1)).join('')}</svg>`
           : drawing(target, inherited, own, depth + 1)
       const shift = `translate(${parseFloat(x) || 0} ${parseFloat(y) || 0})`
 
