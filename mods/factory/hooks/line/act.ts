@@ -417,7 +417,7 @@ export async function hasDesignToCheck(
 
 /** Their first file has Claude Code ask, and nothing goes on until it is answered. */
 export const LEAVE_IT =
-  'That can take 20 to 30 minutes. If it asks to write its files, choose “accept edits”, and you can leave it to work.'
+  'That can take about 20 minutes. If it asks to write its files, choose “accept edits”, and you can leave it to work.'
 
 /** What follows the brief's approval, by what is there of a design. */
 const DESIGN_BEGINS: Record<Found | 'nothing', string> = {

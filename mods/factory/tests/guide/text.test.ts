@@ -58,6 +58,18 @@ describe('the standing instructions', () => {
     }
   })
 
+  test('at Design Claude is told that a pick among variants is made without it', () => {
+    for (const line of [atDesign(), designReady()]) {
+      expect(at(line)).toMatch(/pick a variant.*empties design\/variants\/.*look there/)
+    }
+  })
+
+  test('at Design Claude is told what to do for findings it does not have', () => {
+    for (const line of [atDesign(), designReady()]) {
+      expect(at(line)).toMatch(/last critique is in no file.*don’t search for it: run factory:design-critic/)
+    }
+  })
+
   test('at Build: code may be written, from the design', () => {
     expect(at(atBuild())).toMatch(/App code may be written.*tokens\.css/)
     expect(at(atBuild())).not.toMatch(/write only under/)

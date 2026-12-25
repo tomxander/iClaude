@@ -74,7 +74,7 @@ const designPrompt = (home: string, found?: Found) => {
 
   return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code. ${BY_WHICH_TOOL}${before}
 
-1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it. Then tell the person that it can take 20 to 30 minutes, and that if Claude Code asks to write a file they can choose "accept edits" and leave it to work.
+1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it. Then tell the person that it can take about 20 minutes, and that if Claude Code asks to write a file they can choose "accept edits" and leave it to work.
 2. When it is done, delete any mockup in design/screens/ that neither brief.md nor flows.md names; the designer can't delete files. Then start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
 3. Send the designer the findings you agree with, and what the critic said to keep.
 4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.
@@ -179,9 +179,9 @@ const VARIANTS = `Three variants of a screen, where the person asks for them, ar
 const STUDIO =
   'The person looks at the design in /studio: /studio screens, flows, system or critique opens that tab, and /studio followed by the name of a screen opens that screen.'
 
-/** Set by the person in the studio, which Claude sees nothing of. */
-const THEIR_VALUES =
-  'On its System tab they can change a value of design/tokens.css themselves, and you are not told. So a value there that neither you nor the designer wrote is their choice: read the file before you speak of a value, keep what they set, and tell the designer to keep it.'
+/** What stays in the studio, where Claude sees nothing of it. */
+const ONLY_IN_STUDIO =
+  'On its System tab they can change a value of design/tokens.css themselves, and you are not told. So a value there that neither you nor the designer wrote is their choice: read the file before you speak of a value, keep what they set, and tell the designer to keep it. When they pick a variant there, the studio puts it in the place of the screen and empties design/variants/: look there before you say that they still have to choose. The last critique is in no file, only in the studio. Where they ask for its findings to be fixed and you don’t have them, as in a new session, don’t search for it: run factory:design-critic again and go by what it answers.'
 
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
@@ -205,8 +205,8 @@ function stationText(line: Line): string {
         : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
     case 'design':
       return isReady
-        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO} ${THEIR_VALUES}`
-        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO} ${THEIR_VALUES}`
+        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
+        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
     default:
       return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
   }
