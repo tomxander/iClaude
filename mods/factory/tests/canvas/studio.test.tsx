@@ -181,6 +181,18 @@ async function until(table: Table, isSo: () => boolean) {
 const fileOf = (table: Table, name: string) =>
   String((table.files as Record<string, string>)[at(name)])
 
+/** What is said in passing, in the order it is. */
+function toasts(on: Parameters<typeof atStudio>[0]): string[] {
+  const said: string[] = []
+  on('ui.toast', (_$, e) => {
+    said.push(String((e as { text: string }).text))
+
+    return { value: undefined } as never
+  })
+
+  return said
+}
+
 describe('the canvas', () => {
   test('all screens, the first of the brief picked, and the one main button', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
@@ -269,10 +281,7 @@ describe('the canvas', () => {
 const texts = async (ui: Mounted) =>
   (await ui.findAll({ type: 'Input' })).map(
     ({ key, props }) =>
-      [
-        String(key),
-        String((props as { value?: string }).value ?? ''),
-      ] as const,
+      [String(key), String((props as { value?: string }).value ?? '')] as const,
   )
 
 describe('a part of a screen', () => {
@@ -380,6 +389,7 @@ describe('a part of a screen', () => {
   })
 
   test('while Claude is at work nothing is changed under it', async ($, on) => {
+    const said = toasts(on)
     const { ui, table } = await atCanvas($, on)
     await pick(ui, table, 'home', 'Split it')
     await enter(ui, 'ask-', 'make it calmer')
@@ -389,8 +399,13 @@ describe('a part of a screen', () => {
     await settled(table)
 
     expect(fileOf(table, 'home')).toBe(before)
-    expect(await has(ui, 'approve')).toBe(false)
     expect(await read(ui)).toContain('Claude is changing home')
+
+    const heard = said.length
+    await ui.press({ key: 'approve' })
+    await settled(table)
+    expect(said.length).toBe(heard + 1)
+    expect(table.line()?.station).toBe('design')
   })
 })
 
@@ -691,7 +706,7 @@ describe('the canvas as a whole', () => {
     const { ui } = await atCanvas($, on)
     const [first] = (await read(ui))
       .split('Ask')
-      .map(text => text.split('%')[1]!)
+      .map(text => text.split('Fit')[1]!)
 
     expect(first!.trim().split('\n').slice(0, 3)).toEqual([
       'Home',
@@ -706,12 +721,16 @@ describe('the canvas as a whole', () => {
     expect(text).toContain('There is no picture of Split')
     expect(text).not.toContain('There is no picture of Home')
     expect(await has(ui, 'try-again-split')).toBe(true)
-    const spots = (await ui.findAll({ type: 'Client' as never })).map(({ key }) => key)
+    const spots = (await ui.findAll({ type: 'Client' as never })).map(
+      ({ key }) => key,
+    )
     expect(spots).toContain('canvas-home')
   })
 
   test('without a job to walk there are the screens to look at', async ($, on) => {
-    const { ui } = await atCanvas($, on, { files: { [`${DESIGN}/flows.md`]: '' } })
+    const { ui } = await atCanvas($, on, {
+      files: { [`${DESIGN}/flows.md`]: '' },
+    })
     await ui.press({ key: 'mode-preview' })
     const text = await read(ui)
     expect(text).toContain('Screens')
@@ -756,13 +775,86 @@ describe('the variants', () => {
     expect(await read(ui)).toContain('It reads at a glance.')
     // The one there is can be kept as well, which takes the others away.
     expect(await label(ui, 'use-original')).toBe('Drop the others')
-    expect(await has(ui, 'approve')).toBe(false)
 
     await post(ui, table, { pick: 'b' }, 'pick-b')
-    expect(await has(ui, 'approve')).toBe(false)
     await ui.press({ key: 'use-b' })
     await settled(table)
     expect(fileOf(table, 'home')).toContain('Bill B')
+  })
+})
+
+describe('approving', () => {
+  const looksOf = async (ui: Mounted) => {
+    const { props } = (await ui.find({ type: 'Button', key: 'approve' }))!
+
+    return { label: props.label, variant: props.variant }
+  }
+
+  test('looks as everywhere beside variants, and a press says why it waits', async ($, on) => {
+    const said = toasts(on)
+    const { ui, table } = await atCanvas($, on, { files: VARIANTS })
+    const before = await looksOf(ui)
+    await ui.press({ key: 'mode-variants' })
+    await drawn(table)
+
+    expect(await looksOf(ui)).toEqual(before)
+    await ui.press({ key: 'approve' })
+    await settled(table)
+    expect(said.at(-1)).toContain('Choose a variant of Home,')
+    expect(table.line()?.station).toBe('design')
+  })
+})
+
+describe('the size on the canvas', () => {
+  const sizeOf = async (ui: Mounted) => {
+    const [, size] = /(Fit|\d+%)/.exec(await read(ui)) ?? []
+
+    return size === 'Fit' ? size : parseInt(size!)
+  }
+  const measure = async (ui: Mounted, table: Table, cell: number) => {
+    await (
+      ui as unknown as {
+        post: (data: unknown, target: { in: string }) => Promise<unknown>
+      }
+    ).post({ cell }, { in: 'ruler' })
+    await drawn(table)
+  }
+
+  test('no number is said for it before it is known', async ($, on) => {
+    const { ui, table } = await atCanvas($, on)
+    expect(await sizeOf(ui)).toBe('Fit')
+
+    await measure(ui, table, 9)
+    // Three phones, with 16 between them and at both sides.
+    const wide = (160 * 9 - 176 - 301 - 16 * 4) / 3
+    expect(await sizeOf(ui)).toBe(
+      Math.round(Math.min(wide / 390, 644 / 844) * 100),
+    )
+  })
+
+  for (const cell of [7, 8, 9]) {
+    test(`each step goes its way from there, a column of ${cell} px`, async ($, on) => {
+      const { ui, table } = await atCanvas($, on)
+      await measure(ui, table, cell)
+      const fitted = await sizeOf(ui)
+      await ui.press({ key: 'zoom-in' })
+      expect(await sizeOf(ui)).toBeGreaterThan(Number(fitted))
+
+      await ui.press({ key: 'zoom-fit' })
+      expect(await sizeOf(ui)).toBe(fitted!)
+      await ui.press({ key: 'zoom-out' })
+      expect(await sizeOf(ui)).toBeLessThan(Number(fitted))
+    })
+  }
+
+  test('not known, a plus is over the most it can be and a minus under the least', async ($, on) => {
+    const { ui } = await atCanvas($, on)
+    await ui.press({ key: 'zoom-in' })
+    expect(await sizeOf(ui)).toBeGreaterThan(77)
+    await ui.press({ key: 'zoom-fit' })
+    await ui.press({ key: 'zoom-out' })
+    // As wide as three have room for with a column of 7.
+    expect(await sizeOf(ui)).toBeLessThan(50)
   })
 })
 
@@ -987,7 +1079,12 @@ describe('the check', () => {
       flow: 4,
     },
     findings: [
-      { screen: 'split', area: 'spacing', text: 'The rows are uneven.' },
+      {
+        screen: 'split',
+        area: 'spacing',
+        part: 'Who owes what',
+        text: 'The rows are uneven.',
+      },
     ],
   }
 
@@ -1001,12 +1098,61 @@ describe('the check', () => {
     await ui.press({ key: 'mode-check' })
     const text = await read(ui)
     expect(text).toContain('"Split it" is cut off.')
-    expect(text).toContain('The rows are uneven.')
 
     await ui.press({ key: 'fix-all' })
     await settled(table)
     expect(table.prompts.at(-1)).toContain('The rows are uneven.')
     expect(table.prompts.at(-1)).toContain('home: "Split it" is cut off.')
+  })
+
+  test('of more than three only the one looked at is told in full', async ($, on) => {
+    const area = 'consistency'
+    const findings = [
+      { screen: 'home', area, text: 'First words.' },
+      { screen: 'split', area, text: 'Second words.' },
+      { screen: 'home', area, text: 'Third words.' },
+      { area, title: 'Two signs for back', text: 'Words on the whole app.' },
+    ]
+    const { ui, table } = await atCanvas($, on, {
+      store: { 'critique:/work': { ...critique, findings } },
+    })
+    await ui.press({ key: 'mode-check' })
+    await drawn(table)
+    const isTold = async () => {
+      const text = await read(ui)
+
+      return findings.map(each => text.includes(each.text))
+    }
+
+    expect(await isTold()).toEqual([true, false, false, false])
+    // One of no screen can be read too.
+    const all = await ui.findAll({ type: 'Button' })
+    const its = all.find(
+      ({ props }) => props.label === 'Two signs for back, read it',
+    )!
+    await ui.press({ key: String(its.key) })
+    await drawn(table)
+    expect(await isTold()).toEqual([false, false, false, true])
+  })
+
+  test('up to three are all told in full', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, {
+      store: {
+        'critique:/work': {
+          ...critique,
+          findings: ['One.', 'Two.', 'Three.'].map(text => ({
+            screen: 'split',
+            area: 'flow',
+            text,
+          })),
+        },
+      },
+    })
+    await ui.press({ key: 'mode-check' })
+    await drawn(table)
+    const text = await read(ui)
+
+    for (const each of ['One.', 'Two.', 'Three.']) expect(text).toContain(each)
   })
 
   test('a finding leads to its screen', async ($, on) => {
@@ -1015,7 +1161,9 @@ describe('the check', () => {
     })
     await ui.press({ key: 'mode-check' })
     const all = await ui.findAll({ type: 'Button' })
-    const its = all.find(({ props }) => props.label === 'The space is off, show Split')!
+    const its = all.find(
+      ({ props }) => props.label === 'The space is off, show Split',
+    )!
     await ui.press({ key: String(its.key) })
     await drawn(table)
 
@@ -1032,9 +1180,9 @@ describe('the check', () => {
       ({ props }) =>
         (
           props as unknown as {
-            props: { spots: { post: { mark?: number } }[] }
+            props: { spots?: { post: { mark?: number } }[] }
           }
-        ).props.spots,
+        ).props.spots ?? [],
     )
     const { post: its } = spots.find(
       ({ post: { mark } }) => mark !== undefined,
@@ -1045,6 +1193,25 @@ describe('the check', () => {
     expect(
       await label(ui, `screen-${(its as { screen?: string }).screen}`),
     ).toContain(', chosen')
+  })
+
+  test('what is of no one part has its number after the name of the screen', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, {
+      store: {
+        'critique:/work': {
+          ...critique,
+          findings: [
+            { screen: 'split', area: 'spacing', text: 'It is all too low.' },
+          ],
+        },
+      },
+    })
+    await ui.press({ key: 'mode-check' })
+    await drawn(table)
+    await ui.press({ key: 'pin-1' })
+    await drawn(table)
+
+    expect(await label(ui, 'screen-split')).toBe('Split, chosen')
   })
 })
 

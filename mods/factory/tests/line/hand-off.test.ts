@@ -74,7 +74,10 @@ describe('the station tool', () => {
     // Once: a line that is there has it already.
     await typed($, 'And then?')
     await factory($, 'status')
-    expect(table.tools.map(({ isDeferred }) => isDeferred)).toEqual([true, false])
+    expect(table.tools.map(({ isDeferred }) => isDeferred)).toEqual([
+      true,
+      false,
+    ])
   })
 
   test('is in the list from the prompt on that finds a line which came as a file', async ($, on) => {
@@ -108,7 +111,17 @@ describe('the station tool', () => {
   test('no action approves', async ($, on) => {
     const { line } = await atTable(on, designReady())
 
-    for (const action of ['approve', 'approved', 'accept', 'end', 'back', '', null, 7, ['ready']]) {
+    for (const action of [
+      'approve',
+      'approved',
+      'accept',
+      'end',
+      'back',
+      '',
+      null,
+      7,
+      ['ready'],
+    ]) {
       expect(await station($, { action }), String(action)).toMatch(
         /Only the person approves/,
       )
@@ -288,7 +301,10 @@ describe('the station tool: critique', () => {
       action: 'critique',
       critique: {
         scores: SCORES,
-        findings: [{ ...FINDING, more: 1 }, { area: 'flow', text: 'Too long.' }],
+        findings: [
+          { ...FINDING, part: 'Split it', more: 1 },
+          { area: 'flow', text: 'Too long.' },
+        ],
         keep: ['the total'],
       },
     })
@@ -296,7 +312,10 @@ describe('the station tool: critique', () => {
     expect(text).toMatch(/2 findings/)
     expect(critique()).toMatchObject({
       scores: SCORES,
-      findings: [FINDING, { area: 'flow', text: 'Too long.' }],
+      findings: [
+        { ...FINDING, part: 'Split it' },
+        { area: 'flow', text: 'Too long.' },
+      ],
       systemVersion: 1,
     })
     expect(Object.keys(critique()!).sort()).toEqual([
@@ -320,7 +339,10 @@ describe('the station tool: critique', () => {
     ],
     [
       'a score out of range',
-      { scores: { ...SCORES, type: 6, colour: 2.5, spacing: '3' }, findings: [] },
+      {
+        scores: { ...SCORES, type: 6, colour: 2.5, spacing: '3' },
+        findings: [],
+      },
       /scores\.spacing.*scores\.type.*scores\.colour/s,
     ],
     [
@@ -341,7 +363,10 @@ describe('the station tool: critique', () => {
     ],
     [
       'a finding of no area or words',
-      { scores: SCORES, findings: [{ area: 'vibes', screen: 7, text: ' ' }, null] },
+      {
+        scores: SCORES,
+        findings: [{ area: 'vibes', screen: 7, text: ' ' }, null],
+      },
       /findings\[0\]\.area.*findings\[0\]\.screen.*findings\[0\]\.text.*findings\[1\]/s,
     ],
   ]
@@ -402,16 +427,30 @@ describe('the station tool: out of the list again', () => {
     const log: string[] = []
     const $ = {
       state: {
-        get: async ({ key }: { key: string }) => ({ value: state.get(key), version: 0 }),
+        get: async ({ key }: { key: string }) => ({
+          value: state.get(key),
+          version: 0,
+        }),
         set: async ({ key }: { key: string }, value: unknown) => {
           state.set(key, value)
           return { isSet: true, version: 1 }
         },
       },
       tool: {
-        register: async ({ name, isDeferred }: { name: string; isDeferred: boolean }) => {
-          log.push(`${name} ${isDeferred ? 'behind the search' : 'in the list'}`)
-          return { tool: name, dispose: async () => void log.push('taken away') }
+        register: async ({
+          name,
+          isDeferred,
+        }: {
+          name: string
+          isDeferred: boolean
+        }) => {
+          log.push(
+            `${name} ${isDeferred ? 'behind the search' : 'in the list'}`,
+          )
+          return {
+            tool: name,
+            dispose: async () => void log.push('taken away'),
+          }
         },
       },
     }

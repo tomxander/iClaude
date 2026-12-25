@@ -82,7 +82,7 @@ export function lookFor(
 }
 
 /** A number on a part, as large on every screen, and the part it is of. */
-export type Pin = { number: number; piece?: Piece | undefined }
+export type Pin = { number: number; piece: Piece }
 
 const BADGE = '#1F1E1D'
 
@@ -96,10 +96,19 @@ export const numbered = (number: number) => svg(24, 24, badge(12, 12, number))
 /** How near each other two numbers can stand, and both be read. */
 const APART = 26
 
-type Rect = { left: number; top: number; wide: number; tall: number }
+type Rect = {
+  left: number
+  top: number
+  wide: number
+  tall: number
+  scale: number // of the page it is of
+}
 
 /** Marks what is picked: a line round it, clear of it where there is room. */
-function outline({ left, top, wide, tall }: Rect, within: Rect): string {
+function outline(
+  { left, top, wide, tall }: Rect,
+  within: Pick<Rect, 'wide' | 'tall'>,
+): string {
   const x = Math.max(left - 3, 1)
   const y = Math.max(top - 3, 1)
   const right = Math.min(left + wide + 3, within.wide - 1)
@@ -120,13 +129,16 @@ export type Lying = {
   look?: number // of a long one, from 0
   picked?: Piece | undefined
   isPicked?: boolean // the screen itself
-  isRinged?: boolean // there is room round it for the ring of a picked one
+  free?: number // round it, for the ring of a picked one or for the numbers
   isDim?: boolean // it only stands beside
   pins?: Pin[]
 }
 
 /** The room round a screen that can be picked, on every side. */
 export const RING = 5
+
+/** The room round one with numbers on it, for them to reach over its edge. */
+export const PIN_ROOM = 8
 
 /**
  * A screen as it lies on the canvas: what its window shows of it, with its
@@ -140,7 +152,7 @@ export function screenOf(
     look = 0,
     picked,
     isPicked = false,
-    isRinged = false,
+    free = 0,
     isDim = false,
     pins = [],
   }: Lying,
@@ -168,20 +180,27 @@ export function screenOf(
         top: its.top * scale,
         wide: piece.w * scale,
         tall: its.tall * scale,
+        scale,
       }
     )
   }
+  // What is read there, for no number to lie on it.
+  const words = (capture.pieces ?? []).flatMap(piece => {
+    const rect =
+      pins.length > 0 && piece.words !== undefined && !piece.isHidden
+        ? rectOf(piece)
+        : undefined
+
+    return rect ? [{ of: piece.at, ink: inkOf(piece, rect) }] : []
+  })
   const badges = badgesOf(
     pins.flatMap(({ number, piece }) => {
-      const rect = rectOf(piece)
+      const rect = rectOf(bodyOf(capture.pieces ?? [], piece))
 
-      // One of the screen itself stands at its edge, clear of what is in it.
-      return piece && !rect
-        ? []
-        : [{ number, x: rect?.left ?? 0, y: rect?.top ?? 28 }]
+      return rect ? [{ number, of: piece.at, its: inkOf(piece, rect) }] : []
     }),
-    width,
-    height,
+    words,
+    { width, height, free },
   )
   const edge = (inset: number, line: string, thick: number) =>
     `<rect x="${inset}" y="${inset}" width="${width - inset * 2}" height="${height - inset * 2}" rx="${round1(Math.max(radius - inset, 0))}" fill="none" stroke="${line}" stroke-width="${thick}"/>`
@@ -193,11 +212,9 @@ export function screenOf(
     // Dark with light in it, for the one to be seen where the other is not.
     (isPicked ? edge(-1, '#FFF', 2) + edge(-3, BADGE, 2) : '') +
     (outlined && outlined.wide > 0
-      ? outline(outlined, { left: 0, top: 0, wide: width, tall: height })
+      ? outline(outlined, { wide: width, tall: height })
       : '') +
     badges.map(({ number, x, y }) => badge(x, y, number)).join('')
-  const free = isRinged ? RING : 0
-
   return {
     width,
     height,
@@ -214,29 +231,119 @@ export function screenOf(
 
 type Badge = { number: number; x: number; y: number }
 
-/** The numbers where they are wanted, each beside those that came before it. */
-function badgesOf(all: Badge[], width: number, height: number): Badge[] {
+/** What a number takes from its middle on, its line included. */
+const REACH = 12
+
+/** What of a part is seen: a text no further than its words are long. */
+function inkOf({ kind, words, fill, size, align }: Piece, rect: Rect): Rect {
+  const isBare = /^(Text|Heading|Link)$/.test(kind) && isClear(fill)
+
+  if (!isBare || words === undefined || size === undefined) return rect
+
+  // Of a text in several lines the box is about what is seen.
+  const long = [...words].length * size * LETTER * rect.scale
+  const wide = Math.min(rect.wide, long)
+
+  return {
+    ...rect,
+    wide,
+    left:
+      rect.left +
+      (align === 'right'
+        ? rect.wide - wide
+        : align === 'center'
+          ? (rect.wide - wide) / 2
+          : 0),
+  }
+}
+
+/**
+ * What of a part is seen as its box: one with no fill of its own is as large
+ * as all in it, which may have nothing at its corners.
+ */
+function bodyOf(pieces: Piece[], piece: Piece): Piece {
+  if (!isClear(piece.fill)) return piece
+
+  const from = pieces.indexOf(piece)
+  const isOf = ({ in: at }: Piece): boolean =>
+    at === from || (at >= 0 && isOf(pieces[at]!))
+  const [largest] = pieces
+    .filter(each => !each.isHidden && !isClear(each.fill) && isOf(each))
+    .toSorted((one, other) => other.w * other.h - one.w * one.h)
+
+  return largest ?? piece
+}
+
+/** How wide a letter is, about, as a share of the text's size. */
+const LETTER = 0.56
+
+const isClear = (fill: string | undefined) =>
+  fill === undefined || fill === 'transparent' || /,\s*0\)$/.test(fill)
+
+/** How much of a number's square lies on something. */
+const covered = ({ x, y }: { x: number; y: number }, its: Rect): number =>
+  Math.max(
+    0,
+    Math.min(x + REACH, its.left + its.wide) - Math.max(x - REACH, its.left),
+  ) *
+  Math.max(
+    0,
+    Math.min(y + REACH, its.top + its.tall) - Math.max(y - REACH, its.top),
+  )
+
+/**
+ * The numbers, each on the outer corner of its part or right beside it: there
+ * where it lies on the least of what the screen says, and on no other number.
+ */
+function badgesOf(
+  all: { number: number; of: number; its: Rect }[],
+  words: { of: number; ink: Rect }[],
+  { width, height, free }: { width: number; height: number; free: number },
+): Badge[] {
   const placed: Badge[] = []
   const inside = (value: number, most: number) =>
-    Math.min(Math.max(value, 13), most - 13)
+    Math.min(Math.max(value, REACH - free), most + free - REACH)
 
-  for (const { number, x: left, y: top } of all) {
-    let x = inside(left, width)
-    let y = inside(top, height)
-    const isTaken = () =>
-      placed.some(
+  for (const { number, of, its } of all) {
+    const { left, top, wide, tall } = its
+    const right = left + wide
+    const low = top + tall
+    const middle = top + tall / 2
+    const corners = [
+      { x: right, y: top },
+      { x: right + REACH + 4, y: middle },
+      { x: left, y: top },
+      { x: right, y: low },
+      { x: left, y: low },
+      { x: left - REACH - 4, y: middle },
+    ]
+    const places = corners.flatMap(({ x, y }, at) =>
+      // Where another has it, further along the part's edge.
+      [0, ...placed.keys()].map((_, step) => ({
+        x: inside(x + (x > left ? -1 : 1) * step * APART, width),
+        y: inside(y, height),
+        cost: at * 6 + step * 20,
+      })),
+    )
+    const costOf = ({ x, y, cost }: (typeof places)[number]) =>
+      cost +
+      words.reduce(
+        // The corner of a box is clear, and that of a text is a letter.
+        (sum, each) =>
+          sum +
+          (each.of === of && each.ink.tall > REACH * 2.5
+            ? 0
+            : covered({ x, y }, each.ink)),
+        0,
+      ) +
+      placed.filter(
         each => Math.abs(each.x - x) < APART && Math.abs(each.y - y) < APART,
-      )
+      ).length *
+        10_000
+    const { x, y } = places.reduce((best, each) =>
+      costOf(each) < costOf(best) ? each : best,
+    )
 
-    for (let tries = 0; tries < all.length * 4 && isTaken(); tries++) {
-      // Down the edge, or else along the line.
-      if (left <= 13) y = inside(y + APART, height)
-      else x += APART
-      if (x > width - 13) {
-        x = inside(left, width)
-        y = inside(y + APART, height)
-      }
-    }
     placed.push({ number, x, y })
   }
 
@@ -309,12 +416,12 @@ export const sign = (name: Sign) =>
     `<g fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${SIGNS[name]}</g>`,
   )
 
-/** The way from one screen to the next where all are seen. */
-export const longArrow = () =>
+/** The way from one screen to the next where all are seen, so long. */
+export const longArrow = (long: number) =>
   svg(
-    44,
+    long,
     12,
-    `<path d="M1 6h41M37 1l5 5-5 5" fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    `<path d="M1 6h${long - 3}M${long - 7} 1l5 5-5 5" fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   )
 
 /** One small drawing in grey lines, for what a setting can be. */
@@ -377,9 +484,9 @@ export const PICTURES = {
 /** Letters as large or as heavy as a choice makes them. */
 export const letters = (text: string, size: number, weight: number) =>
   svg(
-    22,
-    14,
-    `<text x="11" y="12.5" text-anchor="middle" font-family="system-ui, sans-serif" font-size="${size}" font-weight="${weight}" fill="${GREY}">${escaped(text)}</text>`,
+    21,
+    13,
+    `<text x="10.5" y="12" text-anchor="middle" font-family="system-ui, sans-serif" font-size="${size}" font-weight="${weight}" fill="${GREY}">${escaped(text)}</text>`,
   )
 
 /** A length by itself, as long as it is beside the longest, clear of its name. */
@@ -394,13 +501,13 @@ export const lengthBar = (part: number, width: number) => {
 }
 
 /** How wide a minus and a plus are, whose ink ends at the outer edge. */
-export const STEP = 17
+export const STEP = 15
 
 export const stepper = (is: 'minus' | 'plus', isOff: boolean) =>
   svg(
     STEP,
     28,
-    `<path d="${is === 'minus' ? 'M1 14h9' : 'M7 14h9M11.5 9.5v9'}" fill="none" stroke="${GREY}" stroke-width="1.5" stroke-linecap="round"${isOff ? ' opacity="0.4"' : ''}/>`,
+    `<path d="${is === 'minus' ? 'M1 14h9' : 'M5 14h9M9.5 9.5v9'}" fill="none" stroke="${GREY}" stroke-width="1.5" stroke-linecap="round"${isOff ? ' opacity="0.4"' : ''}/>`,
   )
 
 /** An arrow at the end of a line, or at its start: its ink ends where it does. */

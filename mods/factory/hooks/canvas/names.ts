@@ -17,17 +17,41 @@ export const inWords = (name: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/** A size by its letters, as on a label in clothes: `xl`, `2xl`, `s`. */
+const LABEL = /\b(?:\d*x+[sl]|[sml])\b/g
+
+/** What a value is called; `2xl` is one that is written large. */
+const asValue = (own: string) =>
+  inWords(own.replace(LABEL, size => size.toUpperCase()))
+
+/** A colour by what it is for, and what is written on one by that one. */
+const asColour = (own: string): string =>
+  ROLES[own] ??
+  (isOnColour(own)
+    ? `Text on ${asColour(own.slice(3)).toLowerCase()}`
+    : inWords(own))
+
+/** Whether a colour is for text on another, by its name without its group. */
+export const isOnColour = (own: string) => own.startsWith('on-')
+
 /** What a token is called in the studio, without its group. */
 export function nameOf({ name, group }: Token): string {
   const own = name.slice(group.length + 3)
 
-  return (group === 'color' ? ROLES[own] : undefined) ?? inWords(own)
+  if (group === 'color') return asColour(own)
+
+  // Its number says `Full`; the two stand side by side.
+  return group === 'radius' && own === 'full' ? ROUNDEST : asValue(own)
 }
+
+/** What the roundest corner is called, beside its number. */
+export const ROUNDEST = 'Round'
 
 /** The same where it stands by itself: `Quiet text`, `Space 3`. */
 export const spokenOf = (name: string): string =>
-  ROLES[name.replace(/^--color-/, '')] ??
-  inWords(name.replace(/^--(?:color-)?/, ''))
+  name.startsWith('--color-')
+    ? asColour(name.slice('--color-'.length))
+    : asValue(name.replace(/^--/, ''))
 
 /** The problem in a few words, where the critic gave none of its own. */
 export const PROBLEMS: Record<Finding['area'], string> = {

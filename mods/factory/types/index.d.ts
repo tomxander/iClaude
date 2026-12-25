@@ -48,6 +48,7 @@ export type Finding = {
     | 'flow'
   screen?: string
   title?: string // the problem in a few words
+  part?: string // the words on the part it is about, or its name
   text: string
 }
 export type Critique = {
@@ -243,6 +244,7 @@ export type View = {
   open?: string | null // the setting whose choices are open
   isMore?: boolean // a long list is shown whole
   zoom?: number | null // else as it fits
+  cell?: number // a column in pixels, once that was measured
   job?: number // of the preview, and the step of it
   step?: number
 }

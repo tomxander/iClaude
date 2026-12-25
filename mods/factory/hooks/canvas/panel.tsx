@@ -339,7 +339,8 @@ function variantsPanel(
 
 /** What each kind of fault is called, and what is so where there is none. */
 const FAULTS: Record<Fault['is'], [name: string, none: string]> = {
-  cut: ['Words are cut off', 'No words are cut off'],
+  // Dots that a page ends its words in are its own wish, and not told here.
+  cut: ['Words are cut off', 'No words run out of their box'],
   overlap: ['One lies on another', 'Nothing lies on something else'],
   wide: ['Wider than the screen', 'Every screen fits its width'],
   uneven: ['A row is uneven', 'What is in a row is even'],
@@ -448,6 +449,9 @@ const isIn = (sent: string, screen: string | undefined, text: string) => {
     : sent.includes(` ${screen}: ${words}`)
 }
 
+/** So many are told in full; of more only the one that is looked at. */
+const MOST_TOLD = 3
+
 function checkPanel(
   $: EngineInterface,
   kit: Kit,
@@ -550,6 +554,9 @@ function checkPanel(
       {troubles.map((trouble, at) => {
         const shown = showing(studio, trouble)
         const isOn = view.mark === at
+        const isTold =
+          troubles.length <= MOST_TOLD ||
+          at === (troubles[view.mark ?? 0] ? (view.mark ?? 0) : 0)
         const name =
           trouble.from === 'measure'
             ? FAULTS[trouble.fault.is][0]
@@ -618,20 +625,20 @@ function checkPanel(
               kit,
               <Box flexDirection="column">
                 <Box alignItems="center" justifyContent="space-between" gap={0}>
-                  {shown ? (
-                    <Button
-                      key={`at-${at}`}
-                      plain
-                      label={`${name}, show ${inWords(shown.screen!)}`}
-                      onPress={() =>
-                        void look($, { ...shown, piece: null, mark: at })
-                      }
-                    >
-                      {named}
-                    </Button>
-                  ) : (
-                    named
-                  )}
+                  <Button
+                    key={`at-${at}`}
+                    plain
+                    label={
+                      shown
+                        ? `${name}, show ${inWords(shown.screen!)}`
+                        : `${name}, read it`
+                    }
+                    onPress={() =>
+                      void look($, { ...shown, piece: null, mark: at })
+                    }
+                  >
+                    {named}
+                  </Button>
                   {end}
                 </Box>
                 <Box gap={0}>
@@ -645,7 +652,7 @@ function checkPanel(
                     {within(
                       kit,
                       <Box flexDirection="column">
-                        <Text size="footnote">{says}</Text>
+                        {isTold && <Text size="footnote">{says}</Text>}
                         <Text size="footnote" dimColor>
                           {whereOf(studio, trouble)}
                         </Text>

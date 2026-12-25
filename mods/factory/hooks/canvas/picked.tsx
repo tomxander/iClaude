@@ -17,6 +17,7 @@ import { look } from '../panes/view'
 import { amountOf, putBack, setPiece, stepPiece } from './change'
 import type { Stepped } from './change'
 import {
+  CLEAR,
   ENTER,
   caption,
   cardIn,
@@ -39,15 +40,22 @@ import { PICTURES, letters, arrowOf, colourCard, wayOf } from './drawn'
 import type { Way } from './drawn'
 import { showNow } from './gather'
 import type { Studio } from './gather'
-import { amountSaid, inWords, isRound, nameOf, typedAs } from './names'
+import {
+  ROUNDEST,
+  amountSaid,
+  inWords,
+  isRound,
+  nameOf,
+  typedAs,
+} from './names'
 import { room } from './parts'
 import type { Kit } from './parts'
 
 /** In place of a value that the next picture tells. */
 const COMING = '…'
 
-/** In place of the number where the sides have several. */
-const MIXED = 'Mixed'
+/** In place of the number where the sides have several, as short as that. */
+const MIXED = 'Mix'
 
 /** How many ready values stand beside a number. */
 const MOST_READY = 3
@@ -152,7 +160,7 @@ function cornersOf(tokens: Token[], now: number | undefined): Step[] {
     {
       ...{ value: '999px', length: 999 },
       ...all.find(({ length }) => isRound(length)),
-      name: 'Full',
+      name: ROUNDEST,
     },
   ]
 }
@@ -318,7 +326,7 @@ function lettering(
               caption: amountSaid(step.length),
               isOn,
               picture: letters('A', LETTERS[at]!, 600),
-              wide: 22,
+              wide: 21,
               set: () => change($, studio, { size: step.value }),
             }
           }),
@@ -337,7 +345,7 @@ function lettering(
               caption: String(value),
               isOn,
               picture: letters('Aa', 12, value),
-              wide: 22,
+              wide: 21,
               set: () => change($, studio, { weight: written(value) }),
             }
           }),
@@ -616,6 +624,7 @@ function colourLine(
     kit,
     <Box alignItems="center" gap={0}>
       {named(kit, PAINTED[id])}
+      {room(kit, CLEAR - 2, 1)}
       <Box flexGrow={1} gap={0}>
         {few.map(({ colour, hex, isOn }, at) => [
           at > 0 && room(kit, 3, 1),
@@ -714,11 +723,11 @@ function allColours(
             : 'Easy to read here',
         )}
       {!hasWords && room(kit, 1, 8)}
-      {cards(kit, easy.map(card), wide)}
+      {cards(kit, easy.map(card), wide, true)}
       {faint.length > 0 && room(kit, 1, 8)}
       {faint.length > 0 &&
         caption(kit, id === 'fill' ? 'Too faint on these' : 'Too faint here')}
-      {cards(kit, faint.map(card), wide)}
+      {cards(kit, faint.map(card), wide, true)}
       {room(kit, 1, 14)}
       {section(
         kit,

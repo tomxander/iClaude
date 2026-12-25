@@ -433,7 +433,7 @@ describe('in few rows', () => {
     const ui = await short($, 6)
     await ui.press({ key: 'look-b' })
     await ui.press({ key: 'tab-flows' })
-    expect(await read(ui)).toContain('Choose a variant of home first.')
+    expect(await read(ui)).toContain('Choose a variant of Home first.')
     expect(await read(ui)).not.toContain('Choose one')
   })
 

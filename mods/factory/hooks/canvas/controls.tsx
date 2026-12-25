@@ -19,14 +19,19 @@ export const EDGE = 16
 /** What a list's tile stands out by, for its words to be in line. */
 export const OUT = 8
 export const INNER = SIDE - EDGE * 2
-const NAMES = 51
-const CHOICES = 88
-const APART = 8
-const FIELD = 67
+const NAMES = 72
+/** What is free between a name and the first of the ready values. */
+export const CLEAR = 8
+const CHOICES = 91
+const APART = 5
+const FIELD = 62
 const NUMBERS = FIELD + STEP * 2
 
 /** One of the ready values: three of them stand in their column. */
-const READY = 25
+const READY = 29
+
+/** What is free round what stands in it, inside its line. */
+const AIR = 3
 
 /** How high a line of the panel is, whatever stands in it. */
 const LINE = 40
@@ -327,26 +332,32 @@ function amount(
     )
 
   return (
-    <Box alignItems="center" flexShrink={0} gap={0}>
+    // Where an app has buttons with air of their own, the field gives way.
+    <Box alignItems="center" flexShrink={1} minWidth={0} gap={0}>
       {press('minus', -1)}
-      {bounded(
-        kit,
-        FIELD,
-        <Input
-          // One drawn by a key that was there before keeps its text of then.
-          key={`value-${id}-${fields}-${text}`}
-          value={text}
-          placeholder={hint}
-          submitLabel={ENTER}
-          onSubmit={typed => void set(typed)}
-        />,
-      )}
+      <Box flexDirection="column" flexShrink={1} minWidth={0}>
+        {room(kit, FIELD, 1)}
+        {within(
+          kit,
+          <Input
+            // One drawn by a key that was there before keeps its text of then.
+            key={`value-${id}-${fields}-${text}`}
+            value={text}
+            placeholder={hint}
+            submitLabel={ENTER}
+            onSubmit={typed => void set(typed)}
+          />,
+        )}
+      </Box>
       {press('plus', 1)}
     </Box>
   )
 }
 
-/** The names of the settings, in the first column. */
+/**
+ * The names of the settings, in the first column: each in one line, and what
+ * stands after it clear of its last letter.
+ */
 export const named = (
   kit: Kit,
   name: string,
@@ -356,10 +367,12 @@ export const named = (
     kit,
     NAMES,
     <kit.Box alignItems="center" gap={0}>
-      <kit.Text size="footnote" dimColor>
-        {name}
-      </kit.Text>
-      {after && room(kit, 1, 1)}
+      <kit.Box flexShrink={1} minWidth={0} overflow="hidden">
+        <kit.Text size="footnote" dimColor wrap="truncate-end">
+          {name}
+        </kit.Text>
+      </kit.Box>
+      {after && room(kit, 6, 1)}
       {after}
       {room(kit, 1, LINE)}
     </kit.Box>,
@@ -379,21 +392,27 @@ export function setting(
   after?: RenderElement, // its name
 ): RenderElement {
   const { Box, Text } = kit
+  // It gives way before the field does.
+  const air = (wide: number) => (
+    <Box flexGrow={wide === APART ? 1 : 0} flexShrink={100} minWidth={0}>
+      {room(kit, wide, 1)}
+    </Box>
+  )
 
   return inset(
     kit,
     <Box alignItems="center" gap={0}>
       {named(kit, name, after)}
-      {bounded(
-        kit,
-        CHOICES,
+      {air(CLEAR)}
+      <Box flexDirection="column" flexShrink={0}>
+        {room(kit, CHOICES, 1)}
         <Box justifyContent="space-between" gap={0}>
           {[0, 1, 2].map(at =>
             ready[at] ? choice(kit, ready[at]) : room(kit, READY, 1),
           )}
-        </Box>,
-      )}
-      <Box flexGrow={1}>{room(kit, APART, 1)}</Box>
+        </Box>
+      </Box>
+      {air(APART)}
       {typeof its === 'string'
         ? bounded(
             kit,
@@ -415,7 +434,7 @@ function choice(
 ): RenderElement {
   const { Box, Text, Button, Svg } = kit
   // A number under it takes some of the height a line has.
-  const high = its === undefined ? 18 : 14
+  const high = its === undefined ? 18 : 13
 
   return (
     <Button
@@ -431,7 +450,7 @@ function choice(
         borderColor={isOn ? 'promptBorder' : 'transparent'}
         {...(isOn && { backgroundColor: 'userMessageBackground' as const })}
       >
-        {room(kit, READY - 2, its === undefined ? 7 : 1)}
+        {room(kit, READY - 2, its === undefined ? 7 : AIR)}
         <Svg source={picture} alt="" width={wide ?? high} height={high} />
         {its === undefined ? (
           room(kit, 1, 7)
@@ -533,7 +552,7 @@ export function ringed(
 }
 
 /** How wide a card of a colour is, for three to stand in a row. */
-export const CARD = 78
+export const CARD = 84
 
 /** What a card's ring takes beside it. */
 const RING = 2
@@ -542,7 +561,10 @@ const RING = 2
 export const cardIn = (inner: number) =>
   Math.max(CARD, Math.floor((inner - 7 * 2) / 3))
 
-/** Colours as cards, three to a row, under each other. */
+/**
+ * Colours as cards, three to a row, under each other. Where the names are
+ * long, each is told in as many lines as it takes.
+ */
 export function cards(
   kit: Kit,
   all: {
@@ -554,6 +576,7 @@ export function cards(
     set: () => unknown
   }[],
   wide = CARD,
+  isWhole = false,
 ): RenderElement {
   const { Box, Text, Svg } = kit
   const rows = Array.from({ length: Math.ceil(all.length / 3) }, (_, at) =>
@@ -584,7 +607,7 @@ export function cards(
                         <Text
                           size="caption"
                           dimColor={!its.isOn}
-                          wrap="truncate-end"
+                          wrap={isWhole ? 'wrap' : 'truncate-end'}
                         >
                           {its.name}
                         </Text>,

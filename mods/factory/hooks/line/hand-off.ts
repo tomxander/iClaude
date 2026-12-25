@@ -20,6 +20,9 @@ const NO_LINE =
 /** The longest that a finding's title can be, in letters. */
 const MOST_TITLE = 60
 
+/** The same of the words that name its part. */
+const MOST_PART = 80
+
 /** What Claude is told where there is no line that can be read. */
 const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>) =>
   kept.kind === 'none' ? NO_LINE : DAMAGED[kept.what]
@@ -128,7 +131,7 @@ function critiqueFrom(
         continue
       }
 
-      const { area, screen, title, text } = finding
+      const { area, screen, title, part, text } = finding
 
       if (!isArea(area)) {
         problems.push(`${name}.area must be one of ${AREAS.join(', ')}.`)
@@ -151,6 +154,9 @@ function critiqueFrom(
           // The studio has words of its own where there is none.
           ...(typeof title === 'string' &&
             title.trim() !== '' && { title: title.trim().slice(0, MOST_TITLE) }),
+          // Without it the studio looks for a part in the text.
+          ...(typeof part === 'string' &&
+            part.trim() !== '' && { part: part.trim().slice(0, MOST_PART) }),
           text: text.trim(),
         })
       }

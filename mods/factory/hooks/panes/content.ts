@@ -7,6 +7,7 @@ import type {
   Station,
   Strays,
 } from '../../types'
+import { inWords } from '../canvas/names'
 import { plainly } from '../checks/plainly'
 import { IGNORED } from '../checks/token-ask'
 import { HOW_TO_LOOK } from '../guide/text'
@@ -215,7 +216,7 @@ export function contentOf(...of: Parameters<typeof contentFor>): Content {
     ...rest,
     state: 'choose a variant',
     buttons,
-    why: `Choose a variant of ${picked}, or keep the original. Then you can approve.`,
+    why: `Choose a variant of ${inWords(picked)}, or keep the original. Then you can approve.`,
   }
 }
 

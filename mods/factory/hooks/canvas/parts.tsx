@@ -9,8 +9,8 @@ import type { Icon, Sign } from './drawn'
 export type Kit = ElementTable<'desktop'>
 
 /** The grid that all stands on, in the app's own pixels. */
-export const RAIL = 180
-export const SIDE = 280
+export const RAIL = 176
+export const SIDE = 300
 export const TOP = 52
 export const STRIP = 44
 
@@ -63,6 +63,7 @@ export type Tile = {
   isSmall?: boolean
   isQuiet?: boolean // its words are dim until it is chosen
   isRow?: boolean // of a list: as wide as that, and cut where it is longer
+  isLong?: boolean // it has three lines before it is cut
   sign?: Sign
   number?: number // before its words, in a column of its own
   isBare?: boolean // the sign alone
@@ -86,6 +87,7 @@ export function tile(
     isSmall = false,
     isQuiet = true,
     isRow = false,
+    isLong = false,
     sign: its,
     number,
     isBare = false,
@@ -97,6 +99,8 @@ export function tile(
   const { Box, Text, Button, Svg } = kit
   const size = isSmall ? 'footnote' : 'body'
   const isDim = isQuiet && !isOn
+  // Over and under words that take more than a line.
+  const air = isLong ? 3 : 0
   const side = isRow ? 8 : isSmall ? 8 : 10
   const inner = (
     <Box
@@ -104,7 +108,7 @@ export function tile(
       gap={0}
       justifyContent={isRow ? 'flex-start' : 'center'}
     >
-      {room(kit, side, high - 4)}
+      {room(kit, side, high - 4 - air * 2)}
       {its && <Svg source={sign(its)} alt="" width={16} height={16} />}
       {its && !isBare && room(kit, isRow ? 8 : 6, 16)}
       {number !== undefined && (
@@ -122,7 +126,7 @@ export function tile(
             size={size}
             weight={isOn || isEdged ? 'medium' : 'regular'}
             dimColor={isDim}
-            wrap="truncate-end"
+            {...(isLong ? { maxLines: 3 } : { wrap: 'truncate-end' as const })}
           >
             {label}
           </Text>
@@ -152,9 +156,9 @@ export function tile(
         }
         {...(isOn && { backgroundColor: 'userMessageBackground' as const })}
       >
-        {room(kit, width === undefined ? 1 : width - 2, 1)}
+        {room(kit, width === undefined ? 1 : width - 2, 1 + air)}
         {isRow ? within(kit, inner) : inner}
-        {room(kit, 1, 1)}
+        {room(kit, 1, 1 + air)}
       </Box>
     </Button>
   )

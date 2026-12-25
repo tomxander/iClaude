@@ -190,7 +190,7 @@ describe('an approval with variants undecided', () => {
 
   test('a variant on show holds it back on every tab, with why', async ($, on) => {
     const { ui } = await picked($, on)
-    const why = 'Choose a variant of home, or keep the original. Then you can approve.'
+    const why = 'Choose a variant of Home, or keep the original. Then you can approve.'
 
     expect(await has(ui, 'approve')).toBe(false)
     expect(await read(ui)).toContain(why)

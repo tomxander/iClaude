@@ -76,9 +76,18 @@ export type Trouble =
 /** A part that a word alone could name says too little to be meant. */
 const LEAST_NAME = 4
 
+/** As it is compared: a name that is cut, or in other letters, is the same. */
+const spelled = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .replace(/(?:…|\.\.\.)$/, '')
+    .trim()
+    .toLowerCase()
+
 /**
  * The part something is wrong with: the one that was measured, or the one the
- * critic calls by its name, the longest where there are several.
+ * critic calls by its words, else one that is named in what it says, the
+ * longest where there are several.
  */
 export function partOf(
   trouble: Trouble,
@@ -90,7 +99,19 @@ export function partOf(
     return pieces.find(({ at }) => at === trouble.fault.at)
   }
 
-  const { text } = trouble.finding
+  const { text, part } = trouble.finding
+  const called = part === undefined ? '' : spelled(part)
+
+  if (called !== '') {
+    const all = pieces.filter(({ isHidden }) => !isHidden)
+    const own =
+      all.find(({ name }) => spelled(name) === called) ??
+      (called.length >= LEAST_NAME
+        ? all.find(({ name }) => spelled(name).startsWith(called))
+        : undefined)
+
+    if (own) return own
+  }
 
   return pieces
     .filter(
@@ -152,8 +173,7 @@ export type Studio = {
 
 /** The picked part as it last was seen, while a new picture of it comes. */
 let held:
-  | { of: string; number: number; piece: Piece; isUnsure?: true }
-  | undefined
+  { of: string; number: number; piece: Piece; isUnsure?: true } | undefined
 
 /** The file that the last picture of what is on show was taken of. */
 let pictured: { of: string; html: string } | undefined
@@ -260,7 +280,11 @@ type Place = Omit<Stop, 'drawn' | 'words'> & { text: string }
  */
 function placesOf(
   job: Flow | undefined,
-  { screens, has, isWalking }: {
+  {
+    screens,
+    has,
+    isWalking,
+  }: {
     screens: string[]
     has: Studio['has']
     isWalking: boolean
@@ -313,13 +337,14 @@ function wordsOn(
   to: string | undefined,
 ): string | undefined {
   const names = new Set(
-    pieces.flatMap(each => (each.to === to && !each.isHidden ? [each.name] : [])),
+    pieces.flatMap(each =>
+      each.to === to && !each.isHidden ? [each.name] : [],
+    ),
   )
   const [name] = names
   const told = /(?:^|[;,.]\s*)((?:tap|press) [^;,.]+)$/i.exec(text.trim())?.[1]
   const said = [names.size === 1 ? name : undefined, told, text].find(
-    each =>
-      each !== undefined && each !== '' && [...each].length <= MOST_WORDS,
+    each => each !== undefined && each !== '' && [...each].length <= MOST_WORDS,
   )
 
   return said && said.charAt(0).toUpperCase() + said.slice(1)
@@ -450,7 +475,9 @@ export async function gather(
     })),
   )
   const wanted: Omit<Drawn, keyof Picture>[] = [
-    ...(screen === undefined ? [] : [{ screen, state, pick: 'original' as const }]),
+    ...(screen === undefined
+      ? []
+      : [{ screen, state, pick: 'original' as const }]),
     ...picks.map(pick => ({ screen: screen!, state: stateIn(pick), pick })),
     ...places
       .filter((_, index) => view.isAll || Math.abs(index - here) <= NEAR)
@@ -506,7 +533,9 @@ export async function gather(
   }))
   const shownAt = drawn.findIndex(
     each =>
-      each.screen === screen && each.state === state && each.pick === 'original',
+      each.screen === screen &&
+      each.state === state &&
+      each.pick === 'original',
   )
   const html =
     screen === undefined
@@ -550,13 +579,14 @@ export async function gather(
       ...each,
       drawn: its,
       // To another state of its own nothing is pressed.
-      ...(each.isLeading && places[index + 1]?.screen !== each.screen && {
-        words: wordsOn(
-          its?.capture?.pieces ?? [],
-          text,
-          places[index + 1]?.screen,
-        ),
-      }),
+      ...(each.isLeading &&
+        places[index + 1]?.screen !== each.screen && {
+          words: wordsOn(
+            its?.capture?.pieces ?? [],
+            text,
+            places[index + 1]?.screen,
+          ),
+        }),
     }
   })
   const options: Option[] = []
@@ -567,7 +597,8 @@ export async function gather(
       const its = drawn.find(each => each.pick === pick)
       const note = variantNote(notes.get(pick) ?? '')
 
-      if (its) options.push({ pick, drawn: its, bets: note.bets, why: note.pick })
+      if (its)
+        options.push({ pick, drawn: its, bets: note.bets, why: note.pick })
     }
   }
 
@@ -595,16 +626,14 @@ export async function gather(
   const shownAs = `${home} ${screen} ${state} ${view.width}`
   const pieces = main ? piecesNow(shownAs, main, html) : []
   const picked =
-    mode === 'design' && main ? pieceIn(view, shownAs, main, pieces, html) : undefined
+    mode === 'design' && main
+      ? pieceIn(view, shownAs, main, pieces, html)
+      : undefined
   // What was pressed for stands there at once, and its file follows.
   const time = await $.clock.now()
   const piece = picked && {
     ...picked.piece,
-    ...aimedOf(
-      `${home}/design/screens/${screen}.html`,
-      picked.piece.at,
-      time,
-    ),
+    ...aimedOf(`${home}/design/screens/${screen}.html`, picked.piece.at, time),
   }
   const like =
     piece && screen !== undefined
@@ -692,11 +721,7 @@ export async function gather(
     system: {
       ...system,
       tokens: system.tokens.map(token => {
-        const value = aimedToken(
-          `${home}/design/tokens.css`,
-          token.name,
-          time,
-        )
+        const value = aimedToken(`${home}/design/tokens.css`, token.name, time)
 
         return value === undefined ? token : { ...token, value }
       }),
@@ -785,4 +810,3 @@ function measured(drawn: Drawn[]): Trouble[] {
 
 /** The desktop app, where a picture can be pressed. */
 export const isDesktop = (surface: RenderSurface) => surface === 'desktop'
-

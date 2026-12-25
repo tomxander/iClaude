@@ -40,6 +40,11 @@ export const TOOL_INPUT = {
                 type: 'string',
                 description: 'The problem in at most five words.',
               },
+              part: {
+                type: 'string',
+                description:
+                  'The words on the part it is about, as the mockup has them.',
+              },
               text: { type: 'string' },
             },
             required: ['area', 'text'],

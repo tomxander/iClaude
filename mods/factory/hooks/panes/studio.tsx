@@ -19,6 +19,7 @@ import type { Sums } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
 import { IGNORED } from '../checks/token-ask'
+import { inWords } from '../canvas/names'
 import { canvasStudio } from '../canvas/studio'
 import { answerIn, contentOf } from './content'
 import type { Content, Shown } from './content'
@@ -766,7 +767,7 @@ export async function studio(
                 {isShort && why !== undefined && isFree
                   ? onShown
                     ? CHOOSE_FIRST
-                    : `Choose a variant of ${shown.picked} first.`
+                    : `Choose a variant of ${inWords(shown.picked!)} first.`
                   : (how ?? '')}
               </Text>
             ))}

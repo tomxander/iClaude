@@ -36,28 +36,47 @@ Made for a window of 1440 by 900. Bars, edges and gaps are in pixels, and stay
 where they are from mode to mode and from state to state.
 
 - **Top bar** (52). Back and the app's name; Design, Preview, Variants, Check, in
-  line with the first screen; undo, redo and Approve at the right.
-- **Rail** (180, from 128 columns). Screens in the order of the jobs, with See
+  line with the first screen; undo, redo and Approve at the right. Approve looks
+  the same in every mode, and says why where it can't be done yet.
+- **Rail** (176, from 128 columns). Screens in the order of the jobs, with See
   all, and the parts of the one on show; parts called alike are one row with
-  their count. In Preview the jobs and the screens of one.
-- **Strip** (44). Phone or laptop, the states the screen has, zoom. Narrower
-  than the rail, a stepper through the screens at its right.
-- **Canvas.** Three screens side by side, then two, then one: they are left out,
-  not shrunk. Always 20 apart, the group in the middle, its name line and the
-  ask field with its left and right edge. What leads on stands at the right end
+  their count. In Preview the jobs, in up to three lines each, and the screens
+  of one.
+- **Strip** (44). Phone or laptop, the states the screen has, zoom. The zoom
+  says the size the screens have, once the panel has measured how wide a column
+  is (Fit until then), and goes by tenths from there; a zoomed screen is shown
+  whole and the page scrolls. Narrower than the rail, a stepper through the
+  screens at its right.
+- **Canvas.** Three screens side by side (four from about 172 columns), then two,
+  then one: they are left out, not shrunk. Always 16 apart, the first on the
+  toolbar's left line in every mode and width, the name line and the ask field
+  with the group's left and right edge. The ground goes down as far as the panel
+  does, with the ask field at its foot. What leads on stands at the right end
   of a name, only where the pages say it. The foot a page holds in place stands
   at the foot of its window. A screen without a picture says so in its place.
-- **Ask field**, under the group. Under it one line, empty unless something goes
-  on or is wrong.
-- **Panel** (280, 16 at both sides). Nothing picked: the app's look. A part
+  See all has phones of 152 from the canvas's left line to its right, with the
+  words of an arrow in one line over it, or after the name, over the gap, where
+  they are too long.
+- **Ask field**, under the group and as wide, on the panels' ground, its button
+  as high as it is. Under it one line, empty unless something goes on or is
+  wrong.
+- **Panel** (300, 16 at both sides). Nothing picked: the app's look. A part
   picked: words, colour, lettering, space and corners, then Hide it and Put back
   level with the ask field. One column for the names, three for the ready
   values, one for the numbers.
 - **Preview.** What the step should show, what can be pressed and where it goes,
   what does nothing yet, what comes next.
-- **Variants.** Now, A, B, C, each with what it bets on and Use; no panel.
-- **Check.** Numbered pins on the parts and the same numbers in the list, each
-  with Fix. Every state of every screen is measured before anything is in order.
+- **Variants.** Now, A, B, C, each with what it bets on and Use; no panel. They
+  stand from the canvas's left line to its right, what is left over in the gaps
+  (up to 160). Beside each other they give way to two lines of words under them;
+  in two rows they take the width there is.
+- **Check.** Numbered pins on the parts, where they cover the least of what is
+  said there, or after the screen's name where no one part is meant, and the same
+  numbers in the list, each with Fix. Every state of every screen is measured
+  before anything is in order. Up to three are told in full; of more, the one
+  that is looked at, the first to begin with. Words that a page itself ends in
+  dots are not measured as cut, so the list says only that none run out of
+  their box.
 
 Every value can be any number: size, weight, line height, space inside, around
 and between, corners, each side and corner by itself, and all of tokens.css. A

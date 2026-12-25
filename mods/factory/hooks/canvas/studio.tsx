@@ -20,11 +20,13 @@ import { thumbOf, tryAgain } from '../panes/pictures'
 import { press } from '../panes/press'
 import { look, viewOf } from '../panes/view'
 import {
+  PIN_ROOM,
   RING,
   blank,
   framed,
   lookFor,
   longArrow,
+  numbered,
   looksAt,
   placeIn,
   screenOf,
@@ -70,12 +72,15 @@ const UNDER_NAME = 8
 
 /** What is free over the names, under the screens, and under the field. */
 const OVER = 24
-const FOOT = 32
-const LAST = 24
+const FOOT = 40
+
+/** So much of that is the panels' ground, on which the field stands. */
+const GROUND = 12
+const LAST = 20
 const FIELD = 40
 
 /** What is free between screens, and between variants. */
-const GAP = 20
+const GAP = 16
 const WIDE_GAP = 32
 
 /** A screen is as large as it is on the phone at the most. */
@@ -90,9 +95,13 @@ type Room = {
   hasPanel: boolean
   side: number // free at the canvas's sides
   width: number // of the canvas in them
-  sure: number // the same at the least
+  sure: number // the same at the least, or as it is once that is measured
+  isMeasured: boolean
   high: number // of a screen
 }
+
+/** What is free at the canvas's sides, as at those of the panel. */
+const MARGIN = 16
 
 /** A column is 7 to 9 pixels in the app, and a row 16 to 20. */
 const COLUMN = 8
@@ -113,9 +122,9 @@ function roomIn(
   const hasRail = columns >= WITH_RAIL
   const isBeside = columns >= 70
   const hasPanel = !studio.view.isAll && !isPicking(studio)
-  const side = hasRail ? 20 : 16
+  const { cell } = studio.view
   const taken =
-    side * 2 + (hasRail ? RAIL : 0) + (hasPanel && isBeside ? SIDE + 1 : 0)
+    MARGIN * 2 + (hasRail ? RAIL : 0) + (hasPanel && isBeside ? SIDE + 1 : 0)
   const rest = TOP + STRIP + OVER + NAME + UNDER_NAME + FOOT + FIELD + LAST
 
   return {
@@ -123,12 +132,17 @@ function roomIn(
     isRoomy: columns >= ROOMY,
     isBeside,
     hasPanel,
-    side,
+    side: MARGIN,
     width: Math.max(160, columns * COLUMN - taken),
-    sure: Math.max(140, columns * LEAST_COLUMN - taken),
+    sure: Math.max(140, columns * (cell ?? LEAST_COLUMN) - taken),
+    isMeasured: cell !== undefined,
     high: Math.min(MOST_HIGH, Math.max(LEAST_HIGH, (rows || 50) * ROW - rest)),
   }
 }
+
+/** What there is for several to stand in, none of them squeezed. */
+const surelyIn = ({ width, sure, isMeasured }: Room) =>
+  isMeasured ? Math.min(width, sure) : width
 
 /** Whether what stands on the canvas has no room for whole sentences. */
 const isNarrow = (wide: number) => wide < 360
@@ -144,12 +158,17 @@ const MOST_ZOOM = 1.2
 const mostZoom = ({ sure }: Room, across: number) =>
   Math.min(MOST_ZOOM, Math.floor((sure / across) * 100) / 100)
 
+const inHundredths = (size: number) => Math.round(size * 100) / 100
+
 /** How many stand in a row, and how large each is there at the most. */
 type Row = {
   count: number
   scale: number
   down: number // so much of its window is on show, in the screen's pixels
 }
+
+/** What each of four has at the least. */
+const FOURTH = 248
 
 /**
  * As many screens as there is room for at a size they can be read at: a
@@ -162,30 +181,39 @@ function rowIn(room: Room, { view }: Pick<Studio, 'view'>): Row {
       ? Math.min(view.zoom, mostZoom(room, across))
       : undefined
   const scale = zoom ?? room.high / down
+  // One that is made larger keeps its foot: the page goes on.
   const least = zoom ? across * zoom : view.width === 390 ? 232 : 560
-  const count = Math.floor(
-    ((zoom ? room.sure : room.width) + GAP) / (least + GAP),
-  )
+  const wide = zoom || room.isMeasured ? room.sure : room.width
+  const count = Math.floor((wide + GAP) / (least + GAP))
+  // A fourth comes in once the others need not give way much for it.
+  const most = (wide - 3 * GAP) / 4 >= Math.max(least, FOURTH) ? 4 : 3
 
   return {
-    count: Math.min(3, Math.max(1, count)),
+    count: Math.min(most, Math.max(1, count)),
     scale,
-    // One that is larger is cut at the foot, for all else to stay.
-    down: Math.min(down, room.high / scale),
+    down,
   }
 }
 
-/** About how large that is, for the first step from there. */
-const aboutIn = (room: Room, { count, scale }: Row, across: number) =>
-  Math.min(scale, (room.width - (count - 1) * GAP) / count / across)
-
-/** About how wide so many of them are, side by side. */
-const togetherIn = (
+/**
+ * How large that is on the canvas: at the least and at the most, which are one
+ * as soon as the canvas is measured.
+ */
+function drawnIn(
   room: Room,
-  { scale }: Row,
-  across: number,
-  count: number,
-) => Math.min(room.width, count * across * scale + (count - 1) * GAP)
+  { count, scale }: Row,
+  { view, stops }: Pick<Studio, 'view' | 'stops'>,
+): { least: number; most: number } {
+  if (view.zoom && room.isRoomy) return { least: scale, most: scale }
+
+  const shown = Math.min(count, Math.max(stops.length, 1))
+  const fitted = Math.min(
+    scale,
+    (room.sure - (shown - 1) * GAP) / shown / windowOf(view.width).across,
+  )
+
+  return { least: fitted, most: room.isMeasured ? fitted : scale }
+}
 
 /** The name over a screen, at one height in every mode. */
 function named(
@@ -194,6 +222,7 @@ function named(
   isOn: boolean,
   end?: RenderElement | false,
   under = UNDER_NAME,
+  after?: RenderElement | false,
 ): RenderElement {
   const { Box, Text } = kit
 
@@ -202,20 +231,29 @@ function named(
       {within(
         kit,
         <Box alignItems="center" gap={0}>
-          <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
-            <Text
-              weight={isOn ? 'semibold' : 'medium'}
-              dimColor={!isOn}
-              wrap="truncate-end"
-            >
-              {name}
-            </Text>
+          <Box
+            alignItems="center"
+            flexGrow={1}
+            flexShrink={1}
+            minWidth={0}
+            gap={0}
+          >
+            <Box flexShrink={1} minWidth={0} overflow="hidden">
+              <Text
+                weight={isOn ? 'semibold' : 'medium'}
+                dimColor={!isOn}
+                wrap="truncate-end"
+              >
+                {name}
+              </Text>
+            </Box>
+            {after}
           </Box>
           {end}
           {space(kit, 1, NAME)}
         </Box>,
       )}
-      {space(kit, 1, under)}
+      {under > 0 && space(kit, 1, under)}
     </Box>
   )
 }
@@ -249,18 +287,23 @@ type Board = {
   isOn: boolean
   end?: RenderElement | false // of the line with its name
   foot?: RenderElement | false
+  after?: RenderElement | false // the name
   isWalk?: boolean
   spots: Spot[]
 }
 
 /** Has what stands over and under a screen begin and end where that does. */
-const inRing = (kit: Kit, children: RenderElement): RenderElement => (
+const inRing = (
+  kit: Kit,
+  children: RenderElement,
+  free: number,
+): RenderElement => (
   <kit.Box gap={0}>
-    {space(kit, RING, 1)}
+    {space(kit, free, 1)}
     <kit.Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
       {children}
     </kit.Box>
-    {space(kit, RING, 1)}
+    {space(kit, free, 1)}
   </kit.Box>
 )
 
@@ -268,29 +311,39 @@ const inRing = (kit: Kit, children: RenderElement): RenderElement => (
 function board(
   $: EngineInterface,
   kit: Kit,
-  { key, name, drawn, page, isOn, end, foot, isWalk = false, spots }: Board,
+  {
+    key,
+    name,
+    drawn,
+    page,
+    isOn,
+    end,
+    foot,
+    after,
+    isWalk = false,
+    spots,
+  }: Board,
   lying: Lying,
 ): RenderElement {
   const { Box, Text, Button, Svg, Client } = kit
   const window = windowOf(page)
   const { across, round } = window
-  const { scale, picked, down = window.down, isRinged = false } = lying
+  const { scale, picked, down = window.down, free = 0 } = lying
   const { capture, failure } = drawn ?? {}
-  const free = isRinged ? RING * 2 : 0
   const source = capture
     ? screenOf(capture, lying).source
     : blank(
-        Math.round(across * scale) + free,
-        Math.round(down * scale) + free,
+        Math.round(across * scale) + free * 2,
+        Math.round(down * scale) + free * 2,
         round * scale,
-        free / 2,
+        free,
       )
   const at = picked
     ? spots.findIndex(({ post }) => (post as { at?: number }).at === picked.at)
     : -1
   const says =
     isOn && drawn?.isOld && drawn.isComing ? ', drawing it again' : ''
-  const over = named(kit, `${name}${says}`, isOn, end, UNDER_NAME - free / 2)
+  const over = named(kit, `${name}${says}`, isOn, end, UNDER_NAME - free, after)
 
   return (
     <Box
@@ -299,7 +352,7 @@ function board(
       flexShrink={1}
       minWidth={0}
     >
-      {isRinged ? inRing(kit, over) : over}
+      {free > 0 ? inRing(kit, over, free) : over}
       {/* As large as it says, or as there is room for: it has no width of its
           own to keep. */}
       <Box position="relative" flexDirection="column" minWidth={0}>
@@ -340,9 +393,34 @@ function board(
           )
         )}
       </Box>
-      {foot && isRinged ? inRing(kit, foot) : foot}
+      {foot && free > 0 ? inRing(kit, foot, free) : foot}
     </Box>
   )
+}
+
+/** Spots on a screen, as shares of its drawing with the room round that. */
+const inRoom = (
+  spots: Spot[],
+  { scale, down, free = 0 }: Lying,
+  page: 390 | 1440,
+): Spot[] => {
+  if (free === 0) return spots
+
+  const window = windowOf(page)
+  const wide = Math.round(window.across * scale)
+  const tall = Math.round((down ?? window.down) * scale)
+  const across = wide + free * 2
+  const high = tall + free * 2
+
+  return spots.map(({ box: [x, y, w, h], post }) => ({
+    post,
+    box: [
+      (x * wide + free) / across,
+      (y * tall + free) / high,
+      (w * wide) / across,
+      (h * tall) / high,
+    ],
+  }))
 }
 
 /** The parts of a screen that can be pressed, as shares of its window. */
@@ -381,7 +459,10 @@ function spotsOf(
 const whole = (post: unknown): Spot[] => [{ box: [0, 0, 1, 1], post }]
 
 /** What the check found on a screen, as numbers on its parts. */
-const pinsOf = ({ troubles }: Studio, drawn: Drawn | undefined): Pin[] =>
+const pinsOf = (
+  { troubles }: Studio,
+  drawn: Drawn | undefined,
+): (Omit<Pin, 'piece'> & { piece: Piece | undefined })[] =>
   troubles.flatMap((trouble, at) => {
     if (!drawn || trouble.screen !== drawn.screen) return []
 
@@ -398,11 +479,45 @@ const pinSpots = (drawn: Drawn, lying: Lying): Spot[] => {
   if (!drawn.capture || !lying.pins?.length) return []
 
   const { width, height, badges } = screenOf(drawn.capture, lying)
+  const { free = 0 } = lying
 
   return badges.map(({ number, x, y }) => ({
     post: { mark: number - 1, screen: drawn.screen },
-    box: [(x - 12) / width, (y - 12) / height, 24 / width, 24 / height],
+    box: [
+      (x + free - 12) / (width + free * 2),
+      (y + free - 12) / (height + free * 2),
+      24 / (width + free * 2),
+      24 / (height + free * 2),
+    ],
   }))
+}
+
+/** The numbers of what is no one part's, after the screen's name. */
+function looseOf(
+  $: EngineInterface,
+  kit: Kit,
+  numbers: number[],
+  screen: string,
+): RenderElement | false {
+  const { Box, Button, Svg } = kit
+
+  return (
+    numbers.length > 0 && (
+      <Box alignItems="center" flexShrink={0} gap={0}>
+        {numbers.map(number => [
+          space(kit, 6, 1),
+          <Button
+            key={`pin-${number}`}
+            plain
+            label={`Number ${number}, on the whole screen`}
+            onPress={() => pressedOn($, { mark: number - 1, screen })}
+          >
+            <Svg source={numbered(number)} alt="" width={24} height={24} />
+          </Button>,
+        ])}
+      </Box>
+    )
+  )
 }
 
 /** Goes on to see a long screen, in the air under it. */
@@ -410,6 +525,7 @@ function lookOn(
   $: EngineInterface,
   kit: Kit,
   { main, view, down }: Studio,
+  free = 0, // under the screen, in its own drawing
 ): RenderElement | false {
   const { Box, Text, Button } = kit
   const looks = main?.capture ? looksAt(main.capture, down) : 1
@@ -422,7 +538,7 @@ function lookOn(
       onPress={() => void look($, { section: to })}
     >
       <Box alignItems="center" gap={0}>
-        {space(kit, 1, FOOT)}
+        {space(kit, 1, FOOT - GROUND - free)}
         <Text size="footnote" dimColor>
           {label}
         </Text>
@@ -473,9 +589,11 @@ function flow(
       (stop.screen !== stops[here]?.screen &&
         shown.find(each => stops[each]!.screen === stop.screen) === at)
     const drawn = isMain ? main : stop.drawn
+    const all = isCheck && isFirst ? pinsOf(studio, drawn) : []
     const lying: Lying = {
       scale,
       down,
+      ...(isCheck && { free: PIN_ROOM }),
       ...(isMain && { look: view.section }),
       ...(isMain && piece && { picked: piece }),
       ...(mark &&
@@ -484,26 +602,32 @@ function flow(
           picked: partOf(mark, drawn?.capture),
         }),
       isDim: isPreview && !isMain,
-      ...(isCheck && isFirst && { pins: pinsOf(studio, drawn) }),
+      pins: all.flatMap(({ number, piece: its }) =>
+        its ? [{ number, piece: its }] : [],
+      ),
     }
     const spots =
       !drawn || (isMain && drawn.isOld)
         ? // While a new picture comes, the old one's parts may have moved.
           []
         : [
-            ...(isMain
-              ? spotsOf(drawn, lying, ({ at: its, to }) =>
-                  isPreview
-                    ? to === undefined
-                      ? undefined
-                      : { to }
-                    : { at: its },
-                )
-              : whole(
-                  isPreview && stop.step !== undefined
-                    ? { step: stop.step }
-                    : { screen: stop.screen, state: stop.state },
-                )),
+            ...inRoom(
+              isMain
+                ? spotsOf(drawn, lying, ({ at: its, to }) =>
+                    isPreview
+                      ? to === undefined
+                        ? undefined
+                        : { to }
+                      : { at: its },
+                  )
+                : whole(
+                    isPreview && stop.step !== undefined
+                      ? { step: stop.step }
+                      : { screen: stop.screen, state: stop.state },
+                  ),
+              lying,
+              view.width,
+            ),
             ...pinSpots(drawn, lying),
           ]
 
@@ -518,7 +642,13 @@ function flow(
         page: view.width,
         isOn: isMain,
         end: leading(kit, stop),
-        foot: isMain && lookOn($, kit, studio),
+        after: looseOf(
+          $,
+          kit,
+          all.flatMap(({ number, piece: its }) => (its ? [] : [number])),
+          stop.screen,
+        ),
+        foot: isMain && lookOn($, kit, studio, lying.free),
         isWalk: isPreview,
         spots,
       },
@@ -526,24 +656,45 @@ function flow(
     )
   })
 
-  return row(kit, boards, GAP)
+  return row(kit, boards, isCheck ? GAP - PIN_ROOM * 2 : GAP)
 }
 
-/** Side by side, so far apart whatever is free beside them. */
-const row = (kit: Kit, all: RenderElement[], gap: number): RenderElement => (
-  <kit.Box alignItems="flex-start" gap={0}>
+/**
+ * Side by side, so far apart whatever is free beside them; or spread, with what
+ * is free between them.
+ */
+const row = (
+  kit: Kit,
+  all: RenderElement[],
+  gap: number,
+  isSpread = false,
+): RenderElement => (
+  <kit.Box
+    alignItems="flex-start"
+    justifyContent={isSpread ? 'space-between' : 'flex-start'}
+    gap={0}
+  >
     {all.flatMap((each, at) =>
-      at === 0 ? [each] : [space(kit, gap, 1), each],
+      at === 0 || gap === 0 ? [each] : [space(kit, gap, 1), each],
     )}
   </kit.Box>
 )
 
-/** What a small letter takes, about. */
+/** What a small letter takes at the most, and what one does in a sentence. */
 const LETTER = 6.4
+const LETTER_SAID = 5.6
 
 /** What is said of a variant under it. */
-const saidOf = ({ pick, bets, why }: Option): string =>
-  pick === 'original' ? 'The screen as it is.' : (why ?? bets ?? '')
+const saidOf = ({ pick, bets, why }: Option): string => {
+  if (pick === 'original') return 'The screen as it is.'
+
+  // What it bets on is told as `On the whole list: ...`.
+  const said = why ?? (bets ?? '').trim().replace(/^on /i, '')
+  // What is before a colon stands beside its letter already.
+  const [, rest = said] = /^[^.,;:]{1,30}:\s+(\S.*)$/s.exec(said) ?? []
+
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}
 
 /** What a variant bets on in a few words, to stand beside its letter. */
 function shortOf({ bets, why }: Option): string {
@@ -558,6 +709,49 @@ function shortOf({ bets, why }: Option): string {
 const asSentence = (text: string) =>
   text === '' || /[.!?…]$/.test(text) ? text : `${text}.`
 
+/** How the variants stand. */
+type Beside = {
+  count: number // side by side
+  gap: number // between them, at the least
+  scale: number
+  isSpread: boolean // from one side of the canvas to the other
+}
+
+/** From here on what is left over between two would tear them apart. */
+const MOST_BETWEEN = 160
+
+/** As many side by side as have room to be compared. */
+function besideIn({ options, view }: Studio, room: Room): Beside {
+  const { across, down } = windowOf(view.width)
+  const least = view.width === 390 ? 192 : 360
+  const free = surelyIn(room)
+  const fits = Math.floor((free + GAP) / (least + GAP))
+  const count =
+    fits >= options.length ? options.length : Math.min(2, Math.max(1, fits))
+  const gap =
+    (free - (count - 1) * WIDE_GAP) / count >= least ? WIDE_GAP : GAP
+  const wide = (free - (count - 1) * gap) / count
+  const lines = Math.max(
+    2,
+    ...options.map(option => {
+      const its = option.why === undefined ? '' : 'Recommended. '
+
+      return Math.ceil(((its + saidOf(option)).length * LETTER_SAID) / wide)
+    }),
+  )
+  // In more rows than one the page goes on, and none gives way to its words.
+  const isOneRow = count >= options.length
+  const scale = (room.high - (isOneRow ? lines * 18 + 4 : 0)) / down
+  const left = free - count * Math.round(across * scale)
+
+  return {
+    count,
+    gap,
+    scale,
+    isSpread: count > 1 && left / (count - 1) <= MOST_BETWEEN,
+  }
+}
+
 /** The variants side by side, each with what it bets on under it. */
 function variants(
   $: EngineInterface,
@@ -567,22 +761,8 @@ function variants(
 ): RenderElement {
   const { Box, Text, Button } = kit
   const { options, view, prints, seen, screen, state, isOpen } = studio
-  const { across, down } = windowOf(view.width)
-  const isPhone = view.width === 390
-  const least = isPhone ? 192 : 360
-  const fits = Math.floor((room.width + GAP) / (least + GAP))
-  const count =
-    fits >= options.length ? options.length : Math.min(2, Math.max(1, fits))
-  const gap =
-    (room.width - (count - 1) * WIDE_GAP) / count >= least ? WIDE_GAP : GAP
-  const wide = (room.width - (count - 1) * gap) / count
-  const lines = Math.max(
-    2,
-    ...options.map(option =>
-      Math.ceil((`Recommended. ${saidOf(option)}`.length * LETTER) / wide),
-    ),
-  )
-  const scale = (room.high - lines * 18) / down
+  const { across } = windowOf(view.width)
+  const { count, gap, scale, isSpread } = besideIn(studio, room)
   const picked =
     options.find(each => each.pick === view.pick)?.pick ?? 'original'
   const use = (pick: Option['pick']) => {
@@ -656,7 +836,7 @@ function variants(
         ),
         spots: whole({ pick }),
       },
-      { scale, isPicked: isOn, isRinged: true },
+      { scale, isPicked: isOn, free: RING },
     )
   })
   const rows = Array.from(
@@ -683,6 +863,7 @@ function variants(
               )),
             ],
             gap - RING * 2,
+            isSpread,
           )}
         </Box>
       ))}
@@ -694,44 +875,38 @@ function variants(
 type Small = {
   count: number // side by side
   wide: number
-  between: number
-  isWhole: boolean // they are all in sight at once
+  between: number // them, at the least
 }
 
-/** The least and the most a small screen is wide, and what is between them. */
+/** How wide a small screen is, and what is between two at the least. */
 const SMALL = {
-  390: { least: 104, most: 152, between: 72 },
-  1440: { least: 200, most: 300, between: 72 },
+  390: { wide: 152, least: 40 },
+  1440: { wide: 260, least: 40 },
 } as const
 
 /**
- * As large as all of them have room at once, where that is enough to tell
- * them by; otherwise larger, and the page goes on.
+ * As many as there is room for from one side of the canvas to the other, each
+ * large enough to tell it by; the page goes on for the rest.
  */
-function smallIn({ stops, view }: Studio, room: Room): Small {
-  const { across, down } = windowOf(view.width)
-  const { least, most, between } = SMALL[view.width]
-  const wideFor = (count: number) =>
-    (room.width - (count - 1) * between) / count
-
-  for (let rows = 1; rows <= 4; rows++) {
-    const count = Math.ceil(stops.length / rows)
-    const over = rows * (NAME + UNDER_NAME) + (rows - 1) * OVER
-    const tall = (NAME + UNDER_NAME + room.high - over) / rows
-    const wide = Math.floor(
-      Math.min(most, wideFor(count), (tall * across) / down),
-    )
-
-    if (wide >= least) return { count, wide, between, isWhole: true }
-  }
-
-  const wide = most - 24
+function smallIn({ view }: Studio, room: Room): Small {
+  const { wide, least } = SMALL[view.width]
+  const count = Math.max(2, Math.floor((surelyIn(room) + least) / (wide + least)))
 
   return {
-    count: Math.max(2, Math.floor((room.width + between) / (wide + between))),
-    ...{ wide, between, isWhole: false },
+    count,
+    wide,
+    between: Math.max(
+      LEAST_BETWEEN,
+      Math.floor((room.sure - count * wide) / (count - 1)),
+    ),
   }
 }
+
+/** For an arrow, where the canvas is as narrow as it gets. */
+const LEAST_BETWEEN = 24
+
+/** How long the arrow between two of them is at the most. */
+const MOST_ARROW = 84
 
 /** Every screen there is, small, in the order they are come to. */
 function everything(
@@ -742,17 +917,55 @@ function everything(
   const { Box, Text, Svg, Client } = kit
   const { across, down, round } = windowOf(view.width)
   const tall = Math.round((wide * down) / across)
+  const long = Math.min(MOST_ARROW, between - 8)
+  // Words are in one line over their arrow, or else on the line of the names.
+  const isOver = ({ words = '' }: Stop) => words.length * LETTER <= between - 8
   // Each takes the width there is for it, up to its own.
   const place = (key: string, children: RenderElement) => (
     <Box key={key} flexDirection="column" flexShrink={1} minWidth={0}>
       {children}
     </Box>
   )
-  const small = ({ screen, state, drawn }: Stop, at: number) =>
-    place(
+  const small = (stop: Stop, at: number) => {
+    const { screen, state, drawn, isLeading, words } = stop
+    // At the end of a row there is no gap to go on over.
+    const isLast = at % count === count - 1
+
+    return place(
       `board-all-${at}`,
       <Box flexDirection="column" minWidth={0}>
-        {named(kit, titleOf(screen, state), at === here)}
+        {isLeading && words !== undefined && !isOver(stop) ? (
+          // The line goes on over the gap, up to the next of them.
+          <Box position="relative" flexDirection="column">
+            {space(kit, 1, NAME + UNDER_NAME)}
+            <Box position="absolute" top={0} left={0}>
+              <Box flexDirection="column" flexShrink={0}>
+                {within(
+                  kit,
+                  <Box alignItems="center" gap={0}>
+                    <Box flexShrink={0}>
+                      <Text
+                        weight={at === here ? 'semibold' : 'medium'}
+                        dimColor={at !== here}
+                      >
+                        {titleOf(screen, state)}
+                      </Text>
+                    </Box>
+                    {space(kit, 8, NAME)}
+                    <Box flexShrink={1} minWidth={0} overflow="hidden">
+                      <Text size="footnote" dimColor wrap="truncate-end">
+                        {words}
+                      </Text>
+                    </Box>
+                  </Box>,
+                )}
+                {space(kit, wide + (isLast ? 0 : between - 8), 1)}
+              </Box>
+            </Box>
+          </Box>
+        ) : (
+          named(kit, titleOf(screen, state), at === here)
+        )}
         <Box position="relative" flexDirection="column" minWidth={0}>
           <Svg
             source={
@@ -784,29 +997,30 @@ function everything(
         </Box>
       </Box>,
     )
+  }
   // Between two of them, what leads from the one to the other.
   const on = (stop: Stop | undefined) => (
-    <Box flexDirection="column" flexShrink={0}>
-      {space(kit, between, 1)}
-      {stop?.isLeading &&
-        stop.words !== undefined &&
-        within(
-          kit,
-          <Box flexDirection="column" alignItems="center">
-            {space(kit, 1, NAME + UNDER_NAME + Math.round(tall / 2) - 44)}
-            <Box alignItems="flex-end" justifyContent="center" gap={0}>
-              {space(kit, 6, 34)}
-              <Box flexShrink={1} minWidth={0}>
-                <Text size="footnote" dimColor maxLines={2}>
-                  {stop.words}
-                </Text>
-              </Box>
-              {space(kit, 6, 1)}
-            </Box>
-            {space(kit, 1, 4)}
-            <Svg source={longArrow()} alt="leads on" width={44} height={12} />
-          </Box>,
-        )}
+    <Box flexDirection="column" flexGrow={1} flexShrink={0} width={0}>
+      {space(kit, LEAST_BETWEEN, 1)}
+      {stop?.isLeading && stop.words !== undefined && (
+        <Box flexDirection="column" alignItems="center">
+          {space(kit, 1, NAME + UNDER_NAME + Math.round(tall / 2) - 26)}
+          <Box alignItems="center" justifyContent="center" gap={0}>
+            {space(kit, 1, 20)}
+            {isOver(stop) && (
+              <Text size="footnote" dimColor wrap="truncate-end">
+                {stop.words}
+              </Text>
+            )}
+          </Box>
+          <Svg
+            source={longArrow(long)}
+            alt="leads on"
+            width={long}
+            height={12}
+          />
+        </Box>
+      )}
     </Box>
   )
 
@@ -878,29 +1092,39 @@ function canvas(
   room: Room,
   row: Row,
 ): RenderElement {
-  const { Box } = kit
-  const { high } = room
+  const { Box, Svg } = kit
   const { view, stops } = studio
+  const { across } = windowOf(view.width)
   const message = instead($, kit, studio)
   const small = view.isAll ? smallIn(studio, room) : undefined
-  // Round those to pick there is room for a ring, inside what is free.
-  const isRinged = !small && isPicking(studio)
-  const side = room.side - (isRinged ? RING : 0)
+  const isRinged = !small && !message && isPicking(studio)
+  // Round the screens is room for a ring or for numbers, inside what is free.
+  const free = isRinged
+    ? RING
+    : !small && !message && studio.mode === 'check'
+      ? PIN_ROOM
+      : 0
+  const side = room.side - free
+  const { count, gap, scale, isSpread } = isRinged
+    ? besideIn(studio, room)
+    : {
+        ...row,
+        count: Math.min(row.count, stops.length),
+        gap: GAP,
+        isSpread: false,
+      }
+  // From the one side to the other, or as wide as what is there.
+  const isWhole = small !== undefined || isSpread
+  // What is over the field and the field share their edges.
+  const group =
+    isWhole || message
+      ? undefined
+      : count * Math.round(across * scale) + (count - 1) * gap + free * 2
   const wide =
-    small || isRinged || message
-      ? room.width
-      : togetherIn(
-          room,
-          row,
-          windowOf(view.width).across,
-          Math.min(row.count, stops.length),
-        )
-  const asked = asking($, kit, studio, wide, room.hasRail)
-  const field = asked && (isRinged ? inRing(kit, asked) : asked)
+    group === undefined ? room.width : Math.min(room.width, group - free * 2)
+  const field = asking($, kit, studio, wide, room.hasRail)
   // The field stands at one height, whatever is over it.
-  const least = NAME + UNDER_NAME + high + FOOT
-  // Of more screens than are in sight at once it stands over them.
-  const isOver = small !== undefined && !small.isWhole
+  const least = NAME + UNDER_NAME + room.high + FOOT - GROUND
   const content = small
     ? everything(kit, studio, small)
     : isRinged
@@ -908,54 +1132,63 @@ function canvas(
       : flow($, kit, studio, row)
 
   return (
-    <Box
-      key="canvas"
-      flexDirection="column"
-      flexGrow={1}
-      backgroundColor="userMessageBackground"
-    >
-      {space(kit, 1, OVER)}
-      <Box gap={0}>
-        {space(kit, side, message ? least : 1)}
-        <Box
-          flexGrow={1}
-          flexShrink={1}
-          minWidth={0}
-          alignItems={message ? 'center' : 'flex-start'}
-          justifyContent="center"
-          gap={0}
-        >
-          {message ? (
-            message
-          ) : (
-            // What is over the field and the field share their edges.
-            <Box flexDirection="column" flexShrink={1} minWidth={0}>
-              {isOver && field && within(kit, field)}
-              {isOver && space(kit, 1, OVER)}
-              <Box gap={0}>
-                <Box width={0} flexShrink={0}>
-                  {space(kit, 1, least)}
-                </Box>
-                <Box flexDirection="column" flexShrink={1} minWidth={0}>
-                  {content}
-                  {isRinged && !room.hasRail && space(kit, 1, FOOT / 2)}
-                </Box>
-              </Box>
-              {!isOver && field && within(kit, field)}
-            </Box>
-          )}
-        </Box>
-        {space(kit, side, 1)}
-      </Box>
-      {message && field && (
+    <Box key="canvas" flexDirection="column" flexGrow={1}>
+      {/* It goes down as far as the panel does. */}
+      <Box
+        flexDirection="column"
+        flexGrow={1}
+        backgroundColor="userMessageBackground"
+      >
+        {space(kit, 1, OVER)}
         <Box gap={0}>
-          {space(kit, side, 1)}
-          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            {field}
+          {space(kit, side, least)}
+          <Box
+            flexGrow={1}
+            flexShrink={1}
+            minWidth={0}
+            alignItems={message ? 'center' : 'flex-start'}
+            justifyContent={message ? 'center' : 'flex-start'}
+            gap={0}
+          >
+            {message || (
+              <Box
+                flexDirection="column"
+                {...(isWhole && { flexGrow: 1 })}
+                flexShrink={1}
+                minWidth={0}
+              >
+                {content}
+                {(isRinged || small) && space(kit, 1, GROUND)}
+              </Box>
+            )}
           </Box>
           {space(kit, side, 1)}
         </Box>
-      )}
+      </Box>
+      {/* On the ground that the panels have, as wide as what is over it. */}
+      <Box gap={0}>
+        {space(kit, side, GROUND)}
+        <Box flexGrow={1} flexShrink={1} minWidth={0} gap={0}>
+          <Box
+            flexDirection="column"
+            {...(group === undefined && { flexGrow: 1 })}
+            flexShrink={1}
+            minWidth={0}
+          >
+            {group === undefined ? (
+              space(kit, 1, GROUND)
+            ) : (
+              // It gives way as the screens do.
+              <Box flexDirection="column" minWidth={0}>
+                <Svg source={strut(group, 1)} alt="" height={1} />
+                {space(kit, 1, GROUND - 1)}
+              </Box>
+            )}
+            {field && within(kit, free > 0 ? inRing(kit, field, free) : field)}
+          </Box>
+        </Box>
+        {space(kit, side, 1)}
+      </Box>
       <Box gap={0}>
         {space(kit, room.side, LAST)}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -1032,6 +1265,9 @@ function alikeIn(pieces: Piece[], parts: Piece[]): [string, Piece[]][] {
 /** What has room in a line of the list, in letters: of a screen, of a part. */
 const MOST_NAME = 20
 const MOST_PART = 19
+
+/** A job has three lines of it. */
+const MOST_JOB = 52
 
 /** What brings another screen or state along, where a walk has led to one. */
 const hereOf = ({ screen, state, view }: Studio): Partial<View> => ({
@@ -1159,11 +1395,12 @@ function rail(
             kit,
             {
               id: `job-${at}`,
-              label: shortened(oneLine(each.job, 80), MOST_NAME),
+              label: shortened(oneLine(each.job, 80), MOST_JOB),
               whole: oneLine(each.job, 80),
               isOn: each === job,
               isQuiet: false,
               isRow: true,
+              isLong: true,
               width,
             },
             () => look($, { job: at, step: 0, open: null }),
@@ -1324,15 +1561,11 @@ function strip(
   const { across } = windowOf(view.width)
   // Where all are to be seen beside each other their size is given.
   const hasZoom = isRoomy && !isPicking(studio) && view.isAll !== true
-  const now = view.zoom ? row.scale : aboutIn(room, row, across)
-  const most = mostZoom(room, across)
-  const zoomTo = (step: number) =>
-    look($, {
-      zoom: Math.min(
-        most,
-        Math.max(LEAST_ZOOM, Math.round((now + step) * 100) / 100),
-      ),
-    })
+  const now = drawnIn(room, row, studio)
+  const isKnown = now.least === now.most
+  // A step is one from the size that is seen, which may not be known well.
+  const larger = inHundredths(Math.min(mostZoom(room, across), now.most + 0.1))
+  const smaller = inHundredths(Math.max(LEAST_ZOOM, now.least - 0.1))
   const between = (
     <Box alignItems="center" gap={0}>
       {space(kit, 12, 16)}
@@ -1414,8 +1647,8 @@ function strip(
                 'zoom-out',
                 'minus',
                 'Smaller view',
-                now > LEAST_ZOOM,
-                () => zoomTo(-0.1),
+                smaller < now.least,
+                () => look($, { zoom: smaller }),
               )}
               <Button
                 key="zoom-fit"
@@ -1426,13 +1659,18 @@ function strip(
                 <Box flexDirection="column" alignItems="center">
                   {space(kit, 36, 1)}
                   <Text size="footnote" dimColor tabular>
-                    {`${Math.round(now * 100)}%`}
+                    {isKnown ? `${Math.round(now.most * 100)}%` : 'Fit'}
                   </Text>
                   {space(kit, 36, 1)}
                 </Box>
               </Button>
-              {tool(kit, 'zoom-in', 'plus', 'Larger view', now < most, () =>
-                zoomTo(0.1),
+              {tool(
+                kit,
+                'zoom-in',
+                'plus',
+                'Larger view',
+                larger > now.most,
+                () => look($, { zoom: larger }),
               )}
             </Box>
           )}
@@ -1497,21 +1735,40 @@ function drawThree($: EngineInterface, studio: Studio) {
     : $.ui.toast(notNow)
 }
 
-/** Approving, always at the same place, and said there while it can't be. */
+/**
+ * Approving, always at the same place and looking the same. While it can't be,
+ * a press on it says why.
+ */
 function mainButton(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
 ): RenderElement {
-  const { Box, Text } = kit
-  const { content, shown, isOpen } = studio
+  const { Box, Text, Button } = kit
+  const { content, shown, isOpen, canvas: own, notNow } = studio
   const at = content.buttons.findIndex(each => each.press === 'approve')
 
-  if (at >= 0 && studio.canvas?.is !== 'checking') {
+  if (at >= 0 && own?.is !== 'checking') {
     const { undecided } = studio
     const note = undecided.length > 0 ? notChosen(undecided) : ''
 
     return <Box>{buttons($, kit, shown, content, at, at + 1, note)}</Box>
+  }
+
+  if (isOpen) {
+    const why =
+      own?.is !== 'checking' && content.why !== undefined ? content.why : notNow
+
+    return (
+      <Box>
+        <Button
+          key="approve"
+          label="Approve the design"
+          variant="primary"
+          onPress={() => $.ui.toast(why)}
+        />
+      </Box>
+    )
   }
 
   return (
@@ -1522,7 +1779,7 @@ function mainButton(
       gap={0}
     >
       {space(kit, 11, 28)}
-      <Text dimColor>{isOpen ? 'Approve the design' : 'Approved'}</Text>
+      <Text dimColor>Approved</Text>
       {space(kit, 11, 28)}
     </Box>
   )
@@ -1702,7 +1959,7 @@ function asking(
   width: number, // that it has, about
   hasRail: boolean,
 ): RenderElement | false {
-  const { Box, Button, Input } = kit
+  const { Box, Text, Button, Input } = kit
   const { piece, screen, state, view, seen, mode, options, words, mayAsk } =
     studio
 
@@ -1777,42 +2034,70 @@ function asking(
 
   return (
     <Box key="asking" alignItems="center" gap={0}>
-      {space(kit, 1, FIELD)}
-      <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-        <Input
-          key={`ask-${screen}`}
-          placeholder={
-            isMixing
-              ? width < 480
-                ? 'Ask for a mix of A and B'
-                : 'Ask for a mix, like the top of A with the list of B'
-              : piece
-                ? // The panel has its name; there is no room for it here.
-                  isSlim
-                  ? 'Ask to change this part'
-                  : `Ask Claude to change ${oneLine(piece.name, 28)}`
-                : mode === 'preview'
-                  ? isSlim
-                    ? 'Say what should happen'
-                    : 'Tell Claude what should happen here'
-                  : `${isSlim ? 'Ask to change' : 'Ask Claude to change'} ${inWords(screen)}`
-          }
-          submitLabel="send"
-          {...(words && { value: words })}
-          onInput={(text: string) => {
-            typed = { of: screen, text }
-          }}
-          onSubmit={(text: string) => void ask(text)}
-        />
+      <Box width={0} flexShrink={0}>
+        {space(kit, 1, FIELD)}
       </Box>
-      {hasRail && !isSlim && space(kit, 8, 1)}
-      {hasRail && !isSlim && (
-        <Button
-          key="ask-now"
-          label="Ask"
-          onPress={() => ask(typed?.of === screen ? typed.text : (words ?? ''))}
-        />
-      )}
+      {/* The field and its button are as high as each other. */}
+      <Box
+        alignItems="stretch"
+        flexGrow={1}
+        flexShrink={1}
+        minWidth={0}
+        gap={0}
+      >
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Input
+            key={`ask-${screen}`}
+            placeholder={
+              isMixing
+                ? width < 480
+                  ? 'Ask for a mix of A and B'
+                  : 'Ask for a mix, like the top of A with the list of B'
+                : piece
+                  ? // The panel has its name; there is no room for it here.
+                    isSlim
+                    ? 'Change this part'
+                    : `Ask Claude to change ${oneLine(piece.name, 28)}`
+                  : mode === 'preview'
+                    ? isSlim
+                      ? 'Say what happens'
+                      : 'Tell Claude what should happen here'
+                    : isSlim
+                      ? 'Ask Claude'
+                      : `Ask Claude to change ${inWords(screen)}`
+            }
+            submitLabel="send"
+            {...(words && { value: words })}
+            onInput={(text: string) => {
+              typed = { of: screen, text }
+            }}
+            onSubmit={(text: string) => void ask(text)}
+          />
+        </Box>
+        {hasRail && !isSlim && space(kit, 8, 1)}
+        {hasRail && !isSlim && (
+          <Button
+            key="ask-now"
+            plain
+            label="Ask"
+            onPress={() =>
+              ask(typed?.of === screen ? typed.text : (words ?? ''))
+            }
+          >
+            <Box
+              borderStyle="round"
+              borderColor="promptBorder"
+              alignItems="center"
+              height="100%"
+              gap={0}
+            >
+              {space(kit, 19, 28)}
+              <Text weight="medium">Ask</Text>
+              {space(kit, 19, 28)}
+            </Box>
+          </Button>
+        )}
+      </Box>
     </Box>
   )
 }
@@ -1946,8 +2231,15 @@ export async function canvasStudio(
   const { Box } = kit
   const { bodyColumns: columns, scroll } = e.props
   const gathered = await gather($, home, kept, view)
-  const room = roomIn(columns, scroll.bodyRows, gathered)
-  const row = rowIn(room, gathered)
+  const fits = roomIn(columns, scroll.bodyRows, gathered)
+  const row = rowIn(fits, gathered)
+  const isZoomed =
+    view.zoom != null && fits.isRoomy && !view.isAll && !isPicking(gathered)
+  // A screen that is made larger than the window is as high as it is.
+  const room: Room = {
+    ...fits,
+    high: isZoomed ? Math.max(fits.high, row.down * row.scale) : fits.high,
+  }
   const studio: Studio = {
     ...gathered,
     inner: room.isBeside
@@ -1998,6 +2290,27 @@ export async function canvasStudio(
   )
 }
 
+/** What gives the panel its width, and tells how many columns that is. */
+const measured = ({ Box, Svg, Client }: Kit, { view }: Studio) => (
+  <Box position="relative" flexDirection="column">
+    <Svg
+      source={strut(SIDE, OVER_PANEL)}
+      alt=""
+      width={SIDE}
+      height={OVER_PANEL}
+    />
+    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+      <Client
+        key="ruler"
+        module="./ruler.tsx"
+        props={{ wide: SIDE, cell: view.cell ?? 0 }}
+        width="100%"
+        height="100%"
+      />
+    </Box>
+  </Box>
+)
+
 /** What stands over the panel's first line, for it to be in line with the list's. */
 const OVER_PANEL = 9
 
@@ -2025,19 +2338,19 @@ function inspector(
       {...(!isBeside && { flexGrow: 1, flexShrink: 1, minWidth: 0 })}
     >
       {/* The line at its side goes on beside both, and keeps the first high. */}
-      <Box gap={0}>
+      <Box flexGrow={1} gap={0}>
         {isBeside && rule(kit, true, least)}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          {space(kit, isBeside ? SIDE : 1, OVER_PANEL)}
+          {isBeside ? measured(kit, studio) : space(kit, 1, OVER_PANEL)}
           {within(kit, panel($, kit, studio, hasRail))}
         </Box>
       </Box>
-      <Box flexGrow={1} gap={0}>
+      <Box gap={0}>
         {isBeside && rule(kit, true)}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           {space(kit, 1, its ? (FIELD - 32) / 2 : 16)}
           {its && within(kit, its)}
-          {its && space(kit, 1, LAST)}
+          {its && space(kit, 1, LAST + (FIELD - 32) / 2)}
         </Box>
       </Box>
     </Box>
@@ -2052,10 +2365,12 @@ export async function pressedOn(
   $: EngineInterface,
   data: unknown,
 ): Promise<void> {
-  const { screen, state, at, to, pick, step, mark, none } = (data ??
+  const { screen, state, at, to, pick, step, mark, none, cell } = (data ??
     {}) as Record<string, unknown>
 
-  if (none === true) {
+  if (typeof cell === 'number') {
+    if (cell > 4 && cell < 20) await look($, { cell })
+  } else if (none === true) {
     await look($, { piece: null, open: null, mark: null })
   } else if (typeof mark === 'number') {
     const { screen: before } = await viewOf($)

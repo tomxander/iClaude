@@ -37,7 +37,7 @@ import {
 } from './controls'
 import { PICTURES, colourCard, lengthBar, specimen, windowOf } from './drawn'
 import type { Studio } from './gather'
-import { amountSaid, isRound, nameOf, typedAs } from './names'
+import { amountSaid, isOnColour, isRound, nameOf, typedAs } from './names'
 import { room, tile } from './parts'
 import type { Kit } from './parts'
 import { shadesOf } from './shades'
@@ -110,14 +110,36 @@ async function move(
 const sorted = (all: ColourToken[]) =>
   all.toSorted(
     (one, other) =>
-      Number(one.name.startsWith('on-')) - Number(other.name.startsWith('on-')),
+      Number(isOnColour(one.name)) - Number(isOnColour(other.name)),
   )
 
+/** The colours, and in a group of its own what is written on one of them. */
 function colourCards(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
   all: ColourToken[],
+): RenderElement {
+  const { Box } = kit
+  const own = all.filter(({ name }) => !isOnColour(name))
+  const on = all.filter(({ name }) => isOnColour(name))
+
+  return (
+    <Box flexDirection="column">
+      {own.length > 0 && cardsOf($, kit, studio, own)}
+      {on.length > 0 && own.length > 0 && room(kit, 1, 10)}
+      {on.length > 0 && caption(kit, 'Text on a colour')}
+      {on.length > 0 && cardsOf($, kit, studio, on, true)}
+    </Box>
+  )
+}
+
+function cardsOf(
+  $: EngineInterface,
+  kit: Kit,
+  studio: Studio,
+  all: ColourToken[],
+  isWhole = false, // their names, which are long
 ): RenderElement {
   const wide = cardIn(studio.inner)
 
@@ -132,6 +154,7 @@ function colourCards(
       set: () => openToChange($, studio, token.name),
     })),
     wide,
+    isWhole,
   )
 }
 

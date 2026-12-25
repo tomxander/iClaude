@@ -61,6 +61,7 @@ function critiqueFrom(value: unknown): Critique | undefined {
         isArea(each.area) &&
         typeof each.text === 'string' &&
         (each.title === undefined || typeof each.title === 'string') &&
+        (each.part === undefined || typeof each.part === 'string') &&
         (each.screen === undefined || typeof each.screen === 'string'),
     ) &&
     typeof systemVersion === 'number' &&
