@@ -329,6 +329,13 @@ describe('redraw: what a page may not bring along', () => {
     expect(new Set(ids).size).toBe(2)
   })
 
+  test('a drawing within one that may paint past its edge still does', () => {
+    const inner = '<svg x="50%" y="50%" overflow="visible"><path d="M-9 0L9 9"/></svg>'
+
+    expect(drawn(icon(inner))).toContain(inner)
+    expect(drawn(icon(inner.replace('visible', 'scroll')))).not.toContain('overflow')
+  })
+
   test('drawings that repeat others without end are not drawn', () => {
     const bomb = (name: string, reference: string) =>
       Array.from(

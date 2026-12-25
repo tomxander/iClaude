@@ -264,7 +264,9 @@ describe('paintOf: a page as Chrome laid it out', () => {
 
   test('a drawing has what it borrows, where it paints and its words', async () => {
     const page = await drawnUp()
-    const ring = page.paint.find((each): each is Svg => each.k === 'svg')!
+    const ring = page.paint.find(
+      (each): each is Svg => each.k === 'svg' && each.inner.includes('lent'),
+    )!
 
     expect(ring.inner).toMatch(/^<defs><linearGradient id="lent">.*rgb\(19, 20, 21\)/)
     expect(ring.labels).toMatchObject([{ s: 'In', size: 9, color: 'rgb(170, 187, 204)' }])
@@ -273,6 +275,16 @@ describe('paintOf: a page as Chrome laid it out', () => {
     const at = (x: number, y: number) =>
       marks[Math.floor(y / cell) * across + Math.floor(x / cell)]
     expect([at(30, 30), at(4, 30), at(30, 56)]).toEqual(['0', '1', '1'])
+  })
+
+  test('a drawing within one says where it may paint past its edge', async () => {
+    const page = await drawnUp()
+    const map = page.paint.find(
+      (each): each is Svg => each.k === 'svg' && each.inner.includes('50%'),
+    )!
+
+    expect(map.inner).toMatch(/^<svg x="50%" y="50%" overflow="visible"><path [^>]*><\/path><\/svg><svg x="2"[^>]*><path/)
+    expect(map.inner.match(/overflow/g)).toHaveLength(1)
   })
 
   test('words filled with a gradient, and words that run down', async () => {

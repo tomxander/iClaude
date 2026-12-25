@@ -70,6 +70,7 @@ const FORMS = new Map<string, (value: string) => string | undefined>([
     .split(' ')
     .map(name => [name, matching(/^[\d\s.,a-z()+-]*$/i)] as const),
   ['id', matching(/^[\w.-]+$/)],
+  ['overflow', matching(/^visible$/)],
   ['font-family', value => value.replace(/[^\p{L}\p{N}\s,"'._-]/gu, '')],
 ])
 
@@ -185,7 +186,7 @@ export function cleanDrawing(
   const own = prefixed(
     cleanAttributes(
       Object.entries(attrs ?? {})
-        .filter(([name]) => !/^(x|y|width|height|viewBox|id)$/.test(name))
+        .filter(([name]) => !/^(x|y|width|height|viewBox|id|overflow)$/.test(name))
         .map(([name, value]) => [name, String(value)]),
     ),
     prefix,

@@ -176,6 +176,15 @@ export function drawings() {
       }
     }
 
+    // One within another cuts off what paints past it, unless it says so. The
+    // outermost is left to do so: what is around it is not its own.
+    if (
+      name === 'svg' &&
+      of(element, 'ownerSVGElement') &&
+      css.overflow === 'visible'
+    )
+      kept.overflow = 'visible'
+
     let inner = ''
 
     if (name === 'use') {
