@@ -57,10 +57,11 @@ import {
   asItWas,
   backTo,
   isApprovable,
+  readyAgain,
   startLine,
   waysBack,
 } from './moves'
-import type { Moved } from './moves'
+import type { Approvable, Moved } from './moves'
 import { placeOf } from './place'
 import { TOO_SOON, isJustReady, noteReadyByApprove } from './readied'
 
@@ -430,6 +431,53 @@ const DESIGN_BEGINS: Record<Found | 'nothing', string> = {
   made: 'Claude asks what should change in the design you have.',
 }
 
+/** The files a station is made of, as the person is told of them. */
+const filesOf = (station: Approvable) =>
+  station === 'brief' ? 'The brief’s file' : 'The design’s files'
+
+/**
+ * Hands over once more a station whose files are no longer those it became
+ * ready with, for what the person approves to be what they were shown: checked
+ * as it is now, a design at its next version, and the approval refused this
+ * once. Whoever changed them, Claude without "revise" or anyone by hand.
+ */
+async function handOverAgain(
+  $: EngineInterface,
+  place: Place,
+  before: Line,
+  station: Approvable,
+): Promise<Outcome> {
+  const { home } = place
+  const changed = `${filesOf(station)} changed after it was handed over`
+  const print = await fingerprint($, home, station)
+  const { problems, unchecked } = await checkStation($, home, station)
+
+  if (problems.length > 0) {
+    return {
+      is: 'unfit',
+      text: `${changed}. ${cantYet(TITLES[station])}. Ask Claude to fix this:\n${numbered(problems)}${unchecked ? `\n${unchecked}` : ''}`,
+      problems,
+    }
+  }
+
+  const moved = await moveLine($, place, withoutLine, line =>
+    isUnseen(line, before) || line.station !== station
+      ? { refused: movedOn(line) }
+      : readyAgain(line, print),
+  )
+
+  if ('refused' in moved) return refused(moved.refused)
+
+  await noteUnchecked($, moved.line.systemVersion, unchecked)
+
+  const version =
+    station === 'design' ? ` and is version ${moved.line.systemVersion} now` : ''
+
+  return refused(
+    `${changed}, so it is not what was checked then. It is checked again${version}: look at it as it is now, then approve it.`,
+  )
+}
+
 async function approve(
   $: EngineInterface,
   place: Place,
@@ -464,6 +512,10 @@ async function approve(
   if (seen?.print !== undefined && seen.print !== print) {
     return refused(CHANGED_SINCE)
   }
+  // A line of an older factory, and an approval that lapsed, have none.
+  if (before.readyPrint !== undefined && before.readyPrint !== print) {
+    return handOverAgain($, place, before, station)
+  }
 
   const { problems, unchecked } = await checkStation($, home, station)
 
@@ -488,10 +540,22 @@ async function approve(
       ? await checkStation($, home, 'design')
       : undefined
   const isWhole = design?.problems.length === 0
+  // The checks take a while, and read the files after the print was taken.
+  const isSame = async () => (await fingerprint($, home, station)) === print
+
+  if (!(await isSame())) return handOverAgain($, place, before, station)
+
   let isDone = false
+  let isChanged = false
   const moved = await moveLine($, place, withoutLine, async (line, now) => {
     if (isUnseen(line, before) || line.status[station] !== 'ready') {
       return { refused: movedOn(line) }
+    }
+    // Once more, as near to the record as can be.
+    if (!(await isSame())) {
+      isChanged = true
+
+      return { refused: '' }
     }
 
     const next = approveStation(line)
@@ -513,7 +577,19 @@ async function approve(
     return { line: isDone ? asItWas(approved) : approved }
   })
 
+  if (isChanged) return handOverAgain($, place, before, station)
   if ('refused' in moved) return refused(moved.refused)
+
+  // A file changed in the very moment of the record has the approval lapse at
+  // once: then nothing is to say that it holds, and Claude is not sent on.
+  const after = await readLine($, place)
+
+  if (after.kind !== 'line') return refused(withoutLine(after))
+  if (after.lapse === 'changed' && isApprovable(after.line.station)) {
+    return refused(
+      `${filesOf(after.line.station)} changed just as you approved it, so the approval does not hold. Look at it as it is now, then approve it again.`,
+    )
+  }
 
   if (isDone) {
     await noteUnchecked($, moved.line.systemVersion, design?.unchecked)

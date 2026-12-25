@@ -487,6 +487,31 @@ describe('the line pane: approving', () => {
     expect(await read(ui)).not.toContain('can’t be approved yet')
   })
 
+  test('a design changed after it was handed over is not approved by the first press', async ($, on) => {
+    const { files, line, prompts, clock } = await atTable(on, atDesign())
+    await station($, { action: 'ready' })
+    await clock.advance(5000)
+    const ui = await mounted($)
+    files['/work/.factory/design/system.md'] = '# System\nCooler.\n'
+
+    await ui.press({ key: 'approve' })
+    await pressDone()
+
+    expect(line()).toMatchObject({ station: 'design', systemVersion: 2 })
+    expect(prompts).toEqual([])
+    expect(await read(ui)).toContain('The design is not approved yet')
+    expect(await read(ui)).toContain(
+      'The design’s files changed after it was handed over, so it is not what was checked then. It is checked again and is version 2 now: look at it as it is now, then approve it.',
+    )
+    expect(await read(ui)).toContain('system v2')
+    expect(await read(ui)).not.toMatch(/Design approved|starts building/)
+
+    await clock.advance(5000)
+    await ui.press({ key: 'approve' })
+    await pressDone()
+    expect(line()?.station).toBe('build')
+  })
+
   test('strays found by the press are said once', async ($, on) => {
     const { files, line } = await atTable(on, designReady())
     await $.session.start({ cwd: '/work', surface: null, isInteractive: false })

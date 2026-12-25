@@ -3,6 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import {
   approveStation,
   backTo,
+  readyAgain,
   readyStation,
   reviseStation,
   startLine,
@@ -150,5 +151,32 @@ describe('line moves', () => {
     reviseStation(line)
 
     expect(JSON.stringify([line, working])).toBe(before)
+  })
+
+  test('a station keeps the print it became ready with, until it is ready no more', () => {
+    const print = 'ab'.repeat(32)
+    const ready = lineOf(readyStation(atDesign(), print))
+
+    expect(ready.readyPrint).toBe(print)
+    // At work again it says nothing, and the next ready replaces it.
+    expect(lineOf(readyStation(lineOf(reviseStation(ready)))).readyPrint).toBeUndefined()
+    expect(lineOf(approveStation(ready)).readyPrint).toBeUndefined()
+    expect(lineOf(backTo(ready, 'brief')).readyPrint).toBeUndefined()
+  })
+
+  test('handed over again, a design is a version on, with its new print', () => {
+    const other = 'cd'.repeat(32)
+    const ready = lineOf(readyStation(atDesign(), 'ab'.repeat(32)))
+
+    expect(lineOf(readyAgain(ready, other))).toEqual({
+      ...ready,
+      systemVersion: 2,
+      readyPrint: other,
+    })
+    expect(lineOf(readyAgain(lineOf(readyStation(atBrief())), other))).toMatchObject({
+      systemVersion: 0,
+      readyPrint: other,
+    })
+    expect(reasonOf(readyAgain(atDesign(), other))).toBe('Design is not ready.')
   })
 })

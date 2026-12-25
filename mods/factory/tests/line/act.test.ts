@@ -12,6 +12,7 @@ import {
 import type { Line } from '../../types'
 import { act, actOnPress, isUnseen } from '../../hooks/line/act'
 import { BRIEF, GOOD } from '../fixtures/design'
+import { fingerprint } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
 import {
   LINE_FILE,
@@ -603,18 +604,121 @@ describe('/factory approve: the same checks as ready', () => {
 
   test('files changed after the check are not what is approved', async ($, on) => {
     let isChecked = false
-    const { files } = await atTable(on, designReady(), {
+    const table = await atTable(on, designReady(), {
       misses: key => {
         if (key === 'approvals:/work' && !isChecked) {
           isChecked = true
-          files['/work/.factory/design/system.md'] = 'Other.'
+          table.files['/work/.factory/design/system.md'] = 'Other.'
         }
         return false
       },
     })
 
-    await factory($, 'approve')
+    // Nothing says that it is approved and that Claude builds: it is not so.
+    const { prompts } = table
+    const answer = await factory($, 'approve')
+
+    expect(answer).toBe(
+      'The design’s files changed just as you approved it, so the approval does not hold. Look at it as it is now, then approve it again.',
+    )
+    expect(prompts).toEqual([])
     expect(await factory($)).toMatch(/at Design.*changed after you approved/)
+  })
+})
+
+describe('/factory approve: a station changed after it was handed over', () => {
+  const SYSTEM = '/work/.factory/design/system.md'
+  const BRIEF_FILE = '/work/.factory/brief.md'
+  const again = (version: number) =>
+    `The design’s files changed after it was handed over, so it is not what was checked then. It is checked again and is version ${version} now: look at it as it is now, then approve it.`
+
+  test('the station keeps the print it became ready with', async ($, on) => {
+    const { line, files } = await atTable(on, atDesign())
+
+    await station($, { action: 'ready' })
+    expect(line()?.readyPrint).toBe(
+      await fingerprint(engineOver(files), '/work', 'design'),
+    )
+  })
+
+  test('a design: refused once, handed over at the next version, then approved', async ($, on) => {
+    const { line, files, prompts } = await atTable(on, atDesign())
+
+    await station($, { action: 'ready' })
+    files[SYSTEM] = '# System\nCooler.\n'
+
+    expect(await factory($, 'approve')).toBe(again(2))
+    expect(line()).toMatchObject({
+      station: 'design',
+      systemVersion: 2,
+      status: { design: 'ready' },
+      readyPrint: await fingerprint(engineOver(files), '/work', 'design'),
+    })
+    expect(prompts).toEqual([])
+    expect(await factory($, 'approve')).toMatch(/Design is approved/)
+    expect(line()?.station).toBe('build')
+    expect(line()?.readyPrint).toBeUndefined()
+  })
+
+  test('a brief the same', async ($, on) => {
+    const { line, files } = await atTable(on, atBrief())
+
+    await station($, { action: 'ready' })
+    files[BRIEF_FILE] = BRIEF.replace('Calm.', 'Loud.')
+
+    expect(await factory($, 'approve')).toBe(
+      'The brief’s file changed after it was handed over, so it is not what was checked then. It is checked again: look at it as it is now, then approve it.',
+    )
+    expect(line()?.status.brief).toBe('ready')
+    expect(await factory($, 'approve')).toMatch(/Brief is approved/)
+  })
+
+  test('changed into something unfit, it says both', async ($, on) => {
+    const { line, files } = await atTable(on, atDesign())
+
+    await station($, { action: 'ready' })
+    files[SYSTEM] = ''
+
+    expect(await factory($, 'approve')).toMatch(
+      /^The design’s files changed after it was handed over\. Design can’t be approved yet\. Ask Claude to fix this:\n1\. system\.md is empty/,
+    )
+    expect(line()).toMatchObject({ systemVersion: 1, status: { design: 'ready' } })
+  })
+
+  test('files changed while Approve checks: refused, and handed over again', async ($, on) => {
+    let isChanged = false
+    const table = await atTable(on, atDesign(), {
+      misses: key => {
+        // The files are listed for strays once the checks are through.
+        if (key.startsWith('baseline:') && isReady && !isChanged) {
+          isChanged = true
+          table.files[SYSTEM] = '# System\nCooler.\n'
+        }
+        return false
+      },
+    })
+    let isReady = false
+
+    await station($, { action: 'ready' })
+    await factory($, 'accept')
+    isReady = true
+    for (const key of [...table.kept.keys()]) {
+      if (key.startsWith('baseline:')) table.kept.delete(key)
+    }
+
+    expect(await factory($, 'approve')).toBe(again(2))
+    expect(isChanged).toBe(true)
+    expect(table.prompts).toEqual([])
+    expect(table.line()).toMatchObject({ station: 'design', systemVersion: 2 })
+  })
+
+  test('a change the factory made for the person is handed over by itself', async ($, on) => {
+    const { line, files } = await atTable(on, designReady())
+
+    files[SYSTEM] = '# System\nCooler.\n'
+    // A line from before the print was kept has none to compare with.
+    expect(line()?.readyPrint).toBeUndefined()
+    expect(await factory($, 'approve')).toMatch(/Design is approved/)
   })
 })
 
@@ -639,7 +743,7 @@ describe('/factory approve: one sent before there was anything to see', () => {
       expect(await factory($, 'approve', { kind })).toBe(
         'It became ready just now. Have a look first, then type /factory approve again.',
       )
-      expect(line()).toEqual(designReady())
+      expect(line()).toMatchObject(designReady())
       await clock.advance(200)
       expect(await factory($, 'approve', { kind })).toMatch(/Design is approved/)
     })
@@ -876,7 +980,7 @@ describe('what a pane needs', () => {
     const { shownLine, line } = await atTable(on, atBrief())
 
     await station($, { action: 'ready' })
-    expect(shownLine()).toEqual(briefReady())
+    expect(shownLine()).toMatchObject(briefReady())
     await factory($, 'approve')
     expect(shownLine()).toEqual(line())
     await factory($, 'end')

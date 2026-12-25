@@ -48,10 +48,10 @@ describe('the station tool', () => {
       expect(await station($, { action }), String(action)).toMatch(
         /Only the person approves/,
       )
-      expect(line()).toEqual(designReady())
+      expect(line()).toMatchObject(designReady())
     }
     await station($, { action: 'ready', status: 'approved', station: 'build' })
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
   })
 
   test('without a line it says so', async ($, on) => {
@@ -75,7 +75,7 @@ describe('the station tool: ready', () => {
     expect(await station($, { action: 'ready' })).toMatch(
       /Brief is ready.*Stop here.*\/factory approve/s,
     )
-    expect(line()).toEqual(briefReady())
+    expect(line()).toMatchObject(briefReady())
   })
 
   test('a brief that is missing or out of form stays at work', async ($, on) => {
@@ -98,7 +98,7 @@ describe('the station tool: ready', () => {
     expect(await station($, { action: 'ready' })).toMatch(
       /Design is ready.*Stop here/s,
     )
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
   })
 
   test('a missing mockup is told, and Design stays at work', async ($, on) => {
@@ -132,7 +132,7 @@ describe('the station tool: ready', () => {
     expect(await station($, { action: 'ready' })).toMatch(
       /already ready.*revise/s,
     )
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
   })
 
   test('Build is not handed over', async ($, on) => {
@@ -171,7 +171,7 @@ describe('the station tool: what is left over', () => {
     })
 
     await station($, { action: 'ready' })
-    expect(line()).toEqual(briefReady())
+    expect(line()).toMatchObject(briefReady())
     expect(reads.filter(path => path.endsWith('/brief.md'))).toHaveLength(1)
   })
 

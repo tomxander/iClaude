@@ -75,22 +75,50 @@ export function startLine(idea: string): Moved {
   }
 }
 
-/** Every time Design becomes ready its system is a new version. */
-export function readyStation(line: Line): Moved {
+/**
+ * Every time Design becomes ready its system is a new version. `print` is of
+ * the station's files as they were checked for it.
+ */
+export function readyStation(line: Line, print?: string): Moved {
   const { station } = line
 
   if (line.status[station] !== 'working') {
     return { refused: `${TITLES[station]} is not being worked on.` }
   }
 
-  const ready = withStatus(line, station, 'ready')
+  return { line: asReady(line, print) }
+}
 
-  return {
-    line:
-      station === 'design'
-        ? { ...ready, systemVersion: line.systemVersion + 1 }
-        : ready,
+/** The line without the print of a station that is ready no more. */
+function unreadied({ readyPrint: _, ...line }: Line): Line {
+  return line
+}
+
+function asReady(line: Line, print: string | undefined): Line {
+  const { station } = line
+  const ready = {
+    ...unreadied(withStatus(line, station, 'ready')),
+    ...(print !== undefined && { readyPrint: print }),
   }
+
+  return station === 'design'
+    ? { ...ready, systemVersion: line.systemVersion + 1 }
+    : ready
+}
+
+/**
+ * Hands over once more a station that is ready, whose files are no longer
+ * those it became ready with: as they are now, and a design at its next
+ * version.
+ */
+export function readyAgain(line: Line, print: string): Moved {
+  const { station } = line
+
+  if (line.status[station] !== 'ready') {
+    return { refused: `${TITLES[station]} is not ready.` }
+  }
+
+  return { line: asReady(line, print) }
 }
 
 export function approveStation(line: Line): Moved {
@@ -100,7 +128,7 @@ export function approveStation(line: Line): Moved {
     return { refused: `${TITLES[station]} is not ready to approve.` }
   }
 
-  const approved = withStatus(line, station, 'approved')
+  const approved = unreadied(withStatus(line, station, 'approved'))
   const next = STATIONS[STATIONS.indexOf(station) + 1]
 
   return {
@@ -146,7 +174,7 @@ export function backTo(line: Line, station: string): Moved {
   const status = { ...line.status, [station]: 'working' as const }
   for (const later of STATIONS.slice(target + 1)) status[later] = 'waiting'
 
-  return { line: { ...line, station, status } }
+  return { line: { ...unreadied(line), station, status } }
 }
 
 export function reviseStation(line: Line): Moved {

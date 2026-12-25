@@ -359,6 +359,15 @@ describe('the shape of line.json', () => {
     }
   })
 
+  test('so is the print a station became ready with', () => {
+    const readyPrint = 'b2'.repeat(32)
+
+    expect(lineFrom(textOf({ readyPrint }))).toEqual({ ...atBrief(), readyPrint })
+    for (const broken of [null, 7, '', 'abc', {}]) {
+      expect(lineFrom(textOf({ readyPrint: broken }))).toEqual(atBrief())
+    }
+  })
+
   test('a wrong shape is refused', () => {
     const { ship: _ship, ...short } = atBrief().status
     const wrong = [

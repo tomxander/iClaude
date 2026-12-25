@@ -187,13 +187,15 @@ export async function makeReady(
   | (Checked & { is: 'ready'; line: Line })
   | { is: 'refused'; text: string; isTaken?: boolean }
 > {
+  // Taken first: an approval is of the files as they were checked here.
+  const print = await fingerprint($, place.home, station)
   const checked = await checkStation($, place.home, station, ask)
 
   if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
 
   const moved = await moveLine($, place, without, line =>
     line.station === station && isStill(line)
-      ? readyStation(line)
+      ? readyStation(line, print)
       : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
   )
 

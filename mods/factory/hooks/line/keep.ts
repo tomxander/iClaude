@@ -139,8 +139,16 @@ export function lineFrom(text: string): Line | null {
 
   if (!isRecord(value)) return null
 
-  const { version, name, idea, station, status, systemVersion, briefPrint } =
-    value
+  const {
+    version,
+    name,
+    idea,
+    station,
+    status,
+    systemVersion,
+    briefPrint,
+    readyPrint,
+  } = value
   const current = STATIONS.indexOf(station as Station)
 
   if (
@@ -183,6 +191,7 @@ export function lineFrom(text: string): Line | null {
     ) as Line['status'],
     systemVersion: systemVersion as number,
     ...(isPrint(briefPrint) && { briefPrint }),
+    ...(isPrint(readyPrint) && { readyPrint }),
   }
 }
 

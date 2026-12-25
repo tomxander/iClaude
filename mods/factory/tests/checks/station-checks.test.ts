@@ -38,7 +38,7 @@ describe('the drawn check: ready', () => {
     const { shots, at, line } = await drawn(on, atDesign(), () => picture())
 
     expect(await station($, ready)).toMatch(/Design is ready/)
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
     expect(
       shots
         .map(({ screen, state, width }) => `${screen} ${state} ${width}`)
@@ -94,7 +94,7 @@ describe('the drawn check: ready', () => {
       /contrast.*could not be checked.*no Chrome, Chromium or Edge/is,
     )
     expect(text).not.toMatch(/download|install/i)
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
   })
 
   test('pictures that fail hold nothing back, and what was seen still counts', async ($, on) => {
@@ -269,9 +269,12 @@ describe('the drawn check: what was seen is kept', () => {
     shots.length = 0
     files[`${SCREENS}/split.html`] += '<!-- moved -->'
     await clock.advance(5000)
-    expect(await factory($, 'approve')).toMatch(/Design is approved/)
+    // Changed since it was handed over: checked as it is now, and not approved yet.
+    expect(await factory($, 'approve')).toMatch(/checked again and is version 2 now/)
     expect(shots).toHaveLength(4)
     expect(shots.every(({ screen }) => screen === 'split')).toBe(true)
+    expect(await factory($, 'approve')).toMatch(/Design is approved/)
+    expect(shots).toHaveLength(4)
   })
 
   test('new tokens, or another file a mockup may load, mean looking at all', async ($, on) => {
@@ -306,7 +309,7 @@ describe('the drawn check: what was seen is kept', () => {
     await clock.advance(5000)
     expect(await factory($, 'approve')).toMatch(/can’t be approved yet.*Pale/s)
     expect(shots).toHaveLength(8)
-    expect(line()).toEqual(designReady())
+    expect(line()).toMatchObject(designReady())
   })
 })
 

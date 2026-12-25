@@ -11,6 +11,10 @@ export type Line = {
   // no record whether it is still the one the design was made from. A claim to
   // compare with, never an approval.
   briefPrint?: string
+  // SHA-256 of the files of the station the line is at, as they were checked
+  // when it last became ready; it says something only while that is ready.
+  // What the person approves is compared with it: a claim, never an approval.
+  readyPrint?: string
 }
 export type Approvals = { brief?: string; design?: string } // SHA-256 of the approved files
 export type Strays = {
