@@ -547,14 +547,26 @@ describe('register: an approved file that a command changes', () => {
     ])
   })
 
-  test('put back by Write, the next command says that it holds', async ($, on) => {
-    const { files } = await session(on, { line: atBuild(), shell: format })
+  test('put back by Write, that call’s own result says that it holds', async ($, on) => {
+    await session(on, {
+      line: atBuild(),
+      shell: format,
+      writes: (path, files) => {
+        files[path] = '# Brief\n'
+      },
+    })
 
     await bash($, `format ${BRIEF}`)
-    // The mock's Write changes no file, so the file is put back by hand.
-    expect((await write($, BRIEF)).result).toBe('ran')
-    files[BRIEF] = '# Brief\n'
-    expect((await bash($, 'ls')).context).toEqual([HOLDS])
+    expect((await write($, BRIEF)).context).toEqual([HOLDS])
+    // Said once, and app code goes on.
+    expect((await bash($, 'ls')).context).toBe(undefined)
+    expect((await write($, '/work/src/b.ts')).result).toBe('ran')
+  })
+
+  test('a write there that puts nothing back says nothing', async ($, on) => {
+    await session(on, { line: atDesign(), shell: format })
+
+    expect((await write($, '/work/.factory/design/flows.md')).context).toBe(undefined)
   })
 
   test('a file added to or taken from the approved design is named too', async ($, on) => {

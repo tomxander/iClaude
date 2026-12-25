@@ -3,7 +3,7 @@ import type { EngineInterface, On } from 'claude-code'
 import { moveWithLine } from './guard/move'
 import { refusedWrite } from './guard/paths'
 import { refusedCommand } from './guard/shell'
-import { prepare, watchCommand, watchTurn } from './guard/watch'
+import { prepare, watchCommand, watchTurn, watchWrite } from './guard/watch'
 import { standingText } from './guide/text'
 import { NOT_READ, runFactory } from './line/command'
 import { besidePrompt, noteHeard } from './line/begin'
@@ -26,6 +26,9 @@ const UNCHECKED =
 /** Whether it is a file of the factory's design, as Claude writes them. */
 const isDesignFile = (path: string) =>
   /\.factory[\\/]design[\\/]/i.test(path)
+
+/** Whether it may be one of the factory's own files, the brief too. */
+const isKept = (path: string) => /\.factory[\\/]/i.test(path)
 
 /** Whether a path may be of the design, however it is spelled. */
 const isOfDesign = (path: string) => /\bdesign[\\/]/i.test(path)
@@ -50,7 +53,9 @@ export function register(on: On) {
 
     if (refusal !== undefined) return { deny: refusal }
 
-    const done = await next(e)
+    const done = isKept(String(e.file_path))
+      ? await watchWrite($, () => next(e))
+      : await next(e)
 
     if (isDesignFile(String(e.file_path))) {
       await noteHand($).catch(() => undefined)

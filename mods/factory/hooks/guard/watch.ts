@@ -500,6 +500,27 @@ export async function watchCommand(
 }
 
 /**
+ * Runs an editing tool on one of the factory's own files, and tells Claude
+ * with its result where that put an approved file back as it was: the
+ * approval holds from then on, and it need not ask whether it does.
+ */
+export async function watchWrite(
+  $: EngineInterface,
+  run: () => Promise<Ran>,
+): Promise<Ran> {
+  const ran = await run()
+
+  // One that was not made put nothing back.
+  if (ran.deny !== undefined) return ran
+
+  const lapsed = await frozenAt($)
+
+  return lapsed?.isBack
+    ? { ...ran, context: [...(ran.context ?? []), lapsed.note] }
+    : ran
+}
+
+/**
  * Looks once more as a turn ends, for what no command's result showed: a
  * command still running behind, or another tool that writes files.
  */

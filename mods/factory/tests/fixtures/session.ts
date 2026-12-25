@@ -33,6 +33,8 @@ export type World = {
   asItMoves?: () => Promise<unknown>
   /** What a command does to the files. */
   shell?: (command: string, files: Files) => unknown
+  /** What an editing tool does to them, which else it leaves as they are. */
+  writes?: (path: string, files: Files) => unknown
 }
 
 /** A session in `/work` whose tools answer `ran` and write only by `shell`. */
@@ -54,6 +56,7 @@ export async function session(
     isLocked,
     asItMoves,
     shell,
+    writes,
   }: World = {},
 ) {
   const project = line ? await projectAt(line) : { files: {}, store: {} }
@@ -120,6 +123,9 @@ export async function session(
     if (e.tool === 'ExitWorktree') at = root
     if (e.tool === 'Bash' || e.tool === 'PowerShell' || e.tool === 'Monitor') {
       await shell?.(String(e.command), all)
+    }
+    if (e.tool === 'Write' || e.tool === 'Edit') {
+      await writes?.(String(e.file_path), all)
     }
 
     return { result: 'ran' }
