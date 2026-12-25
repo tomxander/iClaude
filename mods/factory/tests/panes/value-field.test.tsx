@@ -849,7 +849,7 @@ describe('a value that makes text hard to read', () => {
 })
 
 describe('the System tab around a change', () => {
-  const top = 'Press a value to change it · contrast on the background'
+  const top = 'Press a value to change it · Aa: contrast of text'
 
   for (const seat of [wide, { placement: 'inline' as const, bodyColumns: 56, bodyRows: 12 }]) {
     test(`its top row and its list stay as they are in ${seat.bodyRows} rows`, async ($, on) => {

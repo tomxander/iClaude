@@ -47,11 +47,22 @@ describe('the System tab', () => {
   test('each colour with its value and what it comes to on the background', async ($, on) => {
     await atStudio(on)
     const text = await read(await atSystem($))
-    for (const each of ['ink', '#111', '18.88:1', 'line', '#ccc', '1.60:1', 'contrast on the background']) {
+    for (const each of ['ink', '#111', '18.88:1', 'line', '#ccc', 'Aa: contrast of text']) {
       expect(text).toContain(each)
     }
-    // A line is no text, so it is not judged as one.
+    // A line is no text, so it is neither judged as one nor given a ratio,
+    // which beside "4.5:1 or more is easy to read" would look like a fault.
     expect(text).not.toContain('fails AA')
+    expect(text).not.toContain('1.60:1')
+    expect(text).not.toMatch(/\b[1-3]\.\d\d:1/)
+  })
+
+  test('with no colour for text there is no word on contrast', async ($, on) => {
+    await atStudio(on, designReady(), withTokens(':root{--color-bg:#fff;--color-line:#ccc;--color-accent:#a00}'))
+    const text = await read(await atSystem($))
+    expect(text).toContain('line')
+    expect(text).not.toContain('contrast')
+    expect(text).not.toContain(':1')
   })
 
   test('editing a colour writes the file and says that it fails', async ($, on) => {
@@ -394,5 +405,7 @@ describe('/studio system', () => {
     for (const each of ['--color-ink: #111', '18.88:1 on --color-bg', '--space-1: 4px', 'Components']) {
       expect(text).toContain(each)
     }
+    expect(text).toContain('--color-line: #ccc\n')
+    expect(text).not.toContain('1.60:1')
   })
 })

@@ -71,6 +71,9 @@ const NO_SCREENS =
 /** With fewer rows they stand close, and what can be left out is. */
 const SHORT = 16
 
+/** How to ask for a change with no field for it, the longer where it fits. */
+const ASK_CLAUDE = ['To change it, tell Claude.', 'Changes? Tell Claude.']
+
 /** The rows a screen has at the least, whatever else there is to say. */
 const LEAST_SCREEN = 2
 
@@ -719,17 +722,15 @@ export async function studio(
   const notes = isShort
     ? []
     : [why, content.hint].filter(text => text !== undefined)
-  const ending: Part = {
-    rows:
-      (atWork
-        ? 1
-        : hasButtons
-          ? rowsOfButtons(own)
-          : 0) +
-      (atWork
-        ? 0
-        : notes.reduce((sum, text) => sum + rowsOf(text, columns), 0)),
-    drawn: (
+  // Where the field for a change has no room: that one can be asked for all
+  // the same, in the words that fit beside the buttons, or not at all.
+  const toldHow = (isFieldGone: boolean) =>
+    isFieldGone && !atWork
+      ? ASK_CLAUDE.find(
+          text => rowsOfButtons({ widths: [...own.widths, text.length] }) <= 1,
+        )
+      : undefined
+  const ended = (how: string | undefined) => (
       <Box flexDirection="column">
         {!atWork && why !== undefined && !isShort && <Text>{why}</Text>}
         <Box justifyContent="space-between" columnGap={BUTTON_GAP}>
@@ -743,14 +744,15 @@ export async function studio(
               >
                 {buttons($, kit, shown, content, 0, content.buttons.length)}
                 {own.drawn}
+                {how !== undefined && <Text dimColor>{how}</Text>}
               </Box>
             ) : (
-              <Text wrap="end">
+              <Text wrap="end" dimColor={how !== undefined}>
                 {isShort && why !== undefined && isFree
                   ? onShown
                     ? CHOOSE_FIRST
                     : `Choose a variant of ${shown.picked} first.`
-                  : ''}
+                  : (how ?? '')}
               </Text>
             ))}
           {toLine($, kit)}
@@ -759,7 +761,18 @@ export async function studio(
           <Text dimColor>{content.hint}</Text>
         )}
       </Box>
-    ),
+  )
+  const ending: Part = {
+    rows:
+      (atWork
+        ? 1
+        : hasButtons
+          ? rowsOfButtons(own)
+          : 0) +
+      (atWork
+        ? 0
+        : notes.reduce((sum, text) => sum + rowsOf(text, columns), 0)),
+    drawn: ended(undefined),
   }
   // A row with nothing but the way to the line is one too.
   ending.rows = Math.max(1, ending.rows)
@@ -903,7 +916,11 @@ export async function studio(
       </Box>
       {block(asked)}
       {block(beside)}
-      {block([ending])}
+      {block([
+        asking.length > asked.length
+          ? { ...ending, drawn: ended(toldHow(true)) }
+          : ending,
+      ])}
     </Box>
   )
 }

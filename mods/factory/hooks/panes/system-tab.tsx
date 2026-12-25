@@ -59,7 +59,8 @@ const NO_COMPONENTS =
   'No components are listed yet. To have them here, tell Claude: list the components in system.md'
 const HOW_TO_EDIT = 'Press a value to change it'
 const NOT_NOW = 'Values can be changed once Claude is done'
-const MEASURED = 'contrast on the background'
+/** Only a colour for text has a ratio, and its sample says that it is one. */
+const MEASURED = 'Aa: contrast of text'
 const ENOUGH_FOR = `${ENOUGH}:1 or more is easy to read`
 const STILL_CHECKING = 'Not set yet: still checking. Press Enter again soon.'
 const ENTER_TO_SET = 'Press Enter to set this one.'
@@ -94,9 +95,13 @@ export async function readSystem(
 
 const shortOf = ({ name, group }: Token) => name.slice(group.length + 3)
 
-/** What a colour comes to, in a few characters. */
-const measured = ({ name, ratio, solid }: ColourToken) =>
-  name === 'bg'
+/**
+ * What a colour comes to, in a few characters: its contrast, where it is one
+ * that text is written in. A line or a surface has none to meet, and a low
+ * figure beside it would read as a fault.
+ */
+const measured = ({ name, ratio, solid, isText }: ColourToken) =>
+  name === 'bg' || !isText
     ? ''
     : ratio === undefined
       ? solid && !name.startsWith('on-')
@@ -780,7 +785,7 @@ export function systemTab(
 
   const isMeasured =
     part === 'colour' &&
-    system.colours.some(({ ratio }) => ratio !== undefined)
+    system.colours.some(({ ratio, isText }) => isText && ratio !== undefined)
   // It stays where it is while a value is checked, for no row to jump; with an
   // answer in the fewest rows the values themselves go first.
   // An open field has a row more than a value, its Cancel.
@@ -855,11 +860,11 @@ export function systemInText({
 
   const notes = new Map(
     colours.map(each => {
-      const { token, ratio, on, fails } = each
+      const { token, ratio, on, fails, isText } = each
 
       return [
         token.name,
-        ratio === undefined
+        ratio === undefined || !isText
           ? ''
           : ` (${ratioText(ratio)} on --color-${on}${fails ? ', hard to read, fails AA' : ''})`,
       ]

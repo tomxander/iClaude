@@ -19,7 +19,7 @@ import { readBrief, screenNames } from '../docs/files'
 import { variantsOf } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import type { Sums } from '../line/keep'
-import { rowsWrapped } from './fold'
+import { rowsOf, rowsWrapped } from './fold'
 import { canOpen, isAtMachine, openFile } from './open-file'
 import { drawingOf, pictureOf, shotPrint, sizeOf, tryAgain } from './pictures'
 import type { Drawing, Picture } from './pictures'
@@ -262,10 +262,14 @@ const KEYED = [
   { label: 'Next', hotkey: 'n' },
 ] as const
 
+/** Prev where its word has no room: the key it was learnt by still goes back. */
+const KEY_ALONE = { label: '‹', hotkey: 'p' } as const
+
 /**
  * Whether Prev fits beside the tabs in the one row of a short pane. Next goes
- * round through all of them, so it is Prev that gives way; for every screen or
- * for none, for Next to stay where it is.
+ * round through all of them, so it is Prev that gives way, down to its key and
+ * a sign: a key that did nothing would be typed into the chat. For every screen
+ * or for none, for Next to stay where it is.
  */
 export const hasRoomForPrev = ({ of }: Pick<OnShow, 'of'>, columns: number) =>
   // `p Prev  n Next`, the name, and which of how many.
@@ -307,11 +311,11 @@ export function screenRow(
     look($, { screen: of[(at + step + of.length) % of.length]! })
   const steps = of.length > 1 && (
     <Box columnGap={2} flexShrink={0}>
-      {hasPrev && (
+      {(hasPrev || hasKeys) && (
         <Button
           key="prev"
           plain
-          {...(hasKeys ? KEYED[0] : { label: STEPS[0] })}
+          {...(!hasPrev ? KEY_ALONE : hasKeys ? KEYED[0] : { label: STEPS[0] })}
           onPress={to(-1)}
         />
       )}
@@ -503,21 +507,46 @@ export async function isCutIn(
 const asText = (words: Told[]) => words.map(({ text }) => text).join('\n')
 
 /**
+ * The last line that stands whole in the rows there are, where more follow it
+ * out of sight: nothing else in few rows says that there is more to scroll to.
+ */
+function lastInSight(words: Told[], { columns, rows }: Room): number | undefined {
+  const rowsFor = ({ text }: Told) => rowsOf(text, Math.max(columns - 2, 1))
+  let used = 0
+
+  for (const [at, line] of words.entries()) {
+    const next = words[at + 1]
+
+    used += rowsFor(line)
+    if (next === undefined) return undefined
+    if (used + rowsFor(next) > rows) return at
+  }
+
+  return undefined
+}
+
+/**
  * The screen in words, to be read and not only glanced at. Its buttons stand
  * behind a rule, for no one to take them for the pane's own.
  */
-function inWords({ Box, Text }: Kit, { words }: OnShow, most = Infinity) {
+function inWords(
+  { Box, Text }: Kit,
+  { words }: OnShow,
+  most = Infinity,
+  fold?: Room,
+) {
   const more = words.length - most
+  const last = fold ? lastInSight(words, fold) : undefined
 
   return (
     <Box flexDirection="column">
       {words.length === 0 && <Text dimColor>This state is empty.</Text>}
-      {(more > 1 ? words.slice(0, most) : words).map(({ is, text }) => (
+      {(more > 1 ? words.slice(0, most) : words).map(({ is, text }, at) => (
         <Box columnGap={1}>
           <Box flexShrink={0}>
             <Text dimColor>│</Text>
           </Box>
-          <Box flexShrink={1}>
+          <Box flexShrink={1} flexGrow={1}>
             <Text
               weight={is === 'heading' ? 'bold' : 'regular'}
               {...(is === 'control' && { dimColor: true })}
@@ -525,6 +554,11 @@ function inWords({ Box, Text }: Kit, { words }: OnShow, most = Infinity) {
               {text}
             </Text>
           </Box>
+          {at === last && (
+            <Box flexShrink={0}>
+              <Text dimColor>{`↓ ${words.length - at - 1} more`}</Text>
+            </Box>
+          )}
         </Box>
       ))}
       {more > 1 && <Text dimColor>{`and ${more} more lines`}</Text>}
@@ -727,7 +761,7 @@ export async function screenView(
   if (!picture) {
     return (
       <Box flexDirection="column" rowGap={isShort ? 0 : 1}>
-        {inWords(kit, shown, most)}
+        {inWords(kit, shown, most, isShort && surface === 'terminal' ? room : undefined)}
         <Box flexDirection="column">
           {!isShort && <Text dimColor>{NO_PICTURES}</Text>}
           {elsewhere($, kit, shown, home, isShort)}

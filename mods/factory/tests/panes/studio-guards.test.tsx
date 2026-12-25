@@ -8,7 +8,7 @@ import { GOOD } from '../fixtures/design'
 import { atDesign, designReady } from '../fixtures/lines'
 import { has, read, type Mounted } from '../fixtures/pane'
 import { factory, station, studio } from '../fixtures/person'
-import { TOKENS, at, atStudio, drawn, enter, mounted, settled } from '../fixtures/studio'
+import { TOKENS, VARIANTS, at, atStudio, drawn, enter, mounted, settled } from '../fixtures/studio'
 
 const wide = { bodyColumns: 80, bodyRows: 40 }
 const CSS = String(GOOD[TOKENS])
@@ -149,15 +149,68 @@ test('text for a colour says which it is measured on', async ($, on) => {
   expect(await read(await open($, 'system'))).toContain('on accent')
 })
 
-test('in a narrow short pane it is Prev that gives way', async ($, on) => {
+test('in a narrow short pane Prev gives up its word, and keeps its key', async ($, on) => {
   const table = await atStudio(on)
-  for (const [bodyColumns, hasPrev] of [[44, false], [100, true]] as const) {
+  for (const [bodyColumns, label] of [[44, '‹'], [100, 'Prev']] as const) {
     const ui = await mounted($, 'terminal', { placement: 'inline', bodyColumns, bodyRows: 10 })
     await drawn(table)
     expect(await has(ui, 'next')).toBe(true)
-    expect(await has(ui, 'prev')).toBe(hasPrev)
+    expect((await ui.find({ type: 'Button', key: 'prev' }))?.props).toMatchObject({
+      hotkey: 'p',
+      label,
+    })
+    await ui.press({ key: 'prev' })
+    await drawn(table)
+    expect(await read(ui)).toContain('3 of 3')
+    await ui.press({ key: 'next' })
     await ui.unmount()
   }
+})
+
+test('where the field for a change has no room, it says how to ask for one', async ($, on) => {
+  // With variants to choose from there is no button to try some, as on a
+  // screen that leaves no room for one.
+  const table = await atStudio(on, designReady(), { files: VARIANTS })
+  const few = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 60, bodyRows: 5 })
+  await drawn(table)
+  expect(await few.find({ type: 'Input', key: 'change' })).toBeUndefined()
+  expect(await has(few, 'approve')).toBe(true)
+  expect(await read(few)).toContain('Changes? Tell Claude.')
+  await few.unmount()
+
+  const roomy = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 60, bodyRows: 12 })
+  await drawn(table)
+  expect(await roomy.find({ type: 'Input', key: 'change' })).toBeDefined()
+  expect(await read(roomy)).not.toContain('Tell Claude.')
+  await roomy.unmount()
+
+  // Too narrow for the words beside the button: none, rather than half of them.
+  const narrow = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 44, bodyRows: 5 })
+  await drawn(table)
+  expect(await read(narrow)).not.toContain('Tell Claude')
+  await narrow.unmount()
+})
+
+test('words that go on below the few rows there are say how many more', async ($, on) => {
+  const lines = Array.from({ length: 9 }, (_, at) => `<p>Line ${at + 1}</p>`).join('')
+  const table = await atStudio(on, designReady(), {
+    files: { [at('home')]: `<link rel="stylesheet" href="../tokens.css"><section data-state="default">${lines}</section>` },
+    // A terminal that draws no pictures shows the screen in words.
+    env: { TERM_PROGRAM: 'Apple_Terminal' },
+  })
+  const few = await mounted($, 'terminal', { placement: 'inline', bodyColumns: 60, bodyRows: 5 })
+  await drawn(table)
+  const text = await read(few)
+  const shown = /↓ (\d) more/.exec(text)
+  expect(shown).not.toBeNull()
+  // It stands by the last line in sight, and counts those after it.
+  expect(text).toContain(`Line ${9 - Number(shown![1])}\n↓ ${shown![1]} more`)
+  await few.unmount()
+
+  const roomy = await mounted($, 'terminal', { placement: 'dock', bodyColumns: 60, bodyRows: 40 })
+  await drawn(table)
+  expect(await read(roomy)).not.toMatch(/↓ \d more/)
+  await roomy.unmount()
 })
 
 test('Claude is told that a critique alone changes nothing', () => {
