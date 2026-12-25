@@ -536,6 +536,33 @@ describe('the file on screen in the browser', () => {
     expect(opened).toEqual([])
   })
 
+  test('not one that holds code, which it says in place of the way there', async ($, on) => {
+    const { table, ui, opened } = await sitting($, on)
+    const told =
+      'This page holds code that would run in a browser, so it is not opened there. Ask Claude to take it out.'
+    expect(await read(ui)).not.toContain(told)
+    // Changed after it was drawn: the press reads the file as it is.
+    table.files[at('home')] += '<script>fetch("http://localhost:3000")</script>'
+    await ui.press({ key: 'open' })
+    expect(opened).toEqual([])
+    await ui.press({ key: 'next' })
+    await ui.press({ key: 'prev' })
+    await drawn(table)
+    expect(await has(ui, 'open')).toBe(false)
+    expect(await read(ui)).toContain(told)
+    expect(await read(ui)).not.toContain('.factory/design/screens/home.html')
+  })
+
+  test('nor a variant that does', async ($, on) => {
+    const { table, ui, opened } = await sitting($, on)
+    table.files[variantAt('home-b')] += '<p onclick="go()">x</p>'
+    await ui.press({ key: 'look-b' })
+    await drawn(table)
+    expect(await has(ui, 'open')).toBe(false)
+    expect(await read(ui)).toContain('This page holds code')
+    expect(opened).toEqual([])
+  })
+
   for (const [why, given, env] of [
     ['a hosted session', { isHosted: true }, {}],
     ['a session over SSH', {}, { SSH_CONNECTION: '1' }],

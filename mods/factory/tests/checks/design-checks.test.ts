@@ -207,20 +207,36 @@ describe('the gate on "design ready"', () => {
     ])
   })
 
-  test('a script is skipped whole', () => {
-    const script =
-      '<script>const a = "<svg><!--"; b = "<p style=gap:9px>"</script>'
+  test('a script is refused, and what stands after it is still read', () => {
+    const script = '<script>b = "<p style=gap:9px>"</script>'
+    const refused =
+      'has a <script> element. A mockup runs no code: take it out, also from a comment, and show each look as its own <section data-state>.'
 
-    expect(rawValues(`${script}<p style="gap:3px">`)).toEqual(['3px'])
+    expect(rawValues(`${script}<p style="gap:3px">`)).toEqual(['9px', '3px'])
+    expect(
+      rawValues('<style>/* <script> */ a{gap:9px}</style><p style="gap:3px">'),
+    ).toEqual(['9px', '3px'])
     expect(
       problems({
         screens: {
           ...SCREENS,
-          pantry: `<link href="../tokens.css"><script>"<section data-state='default'>"</script>`,
+          pantry: `<link href="../tokens.css"><script src="https://x.example/x.js"></script><section data-state="default"><a href="javascript:go()">x</a></section>`,
         },
       }),
     ).toEqual([
-      'screens/pantry.html has no <section data-state="default">, which every screen needs.',
+      `screens/pantry.html ${refused}`,
+      'screens/pantry.html has a "javascript:" address in href on <a>. Link to "#" or to another screen\'s file instead.',
+    ])
+  })
+
+  test('a mockup that nothing names is asked about code all the same', () => {
+    expect(
+      problems({
+        screens: { ...SCREENS, 'old-app': '<body onload="go()">' },
+      }),
+    ).toEqual([
+      'screens/old-app.html sets onload on <body>. A mockup runs no code: take the attribute out.',
+      'screens/old-app.html is in neither brief.md nor flows.md; delete it, or give it a step.',
     ])
   })
 

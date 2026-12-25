@@ -12,6 +12,7 @@ import type { Letter, Place, StateName, View } from '../../types'
 import { NO_BROWSER, NO_REASON } from '../browser/capture'
 import { outline } from '../browser/outline'
 import type { Told } from '../browser/outline'
+import { activeIn } from '../checks/active'
 import { statesOf } from '../checks/design-checks'
 import { SCREEN_NAME, parseBrief } from '../docs/brief'
 import { readBrief, screenNames } from '../docs/files'
@@ -67,6 +68,7 @@ export type OnShow = {
   words: Told[] // the outline
   picture: Picture | undefined // none where the terminal draws no pictures
   canOpen: boolean // whether a press can open it in the person's browser
+  isActive: boolean // it holds what a browser would run, so none is to open it
 }
 
 /** The screens there are, those of the brief first and in its order. */
@@ -189,6 +191,7 @@ export async function onShow(
         ? undefined
         : pictureOf($, { home, folder, name, width, state }, print),
     canOpen: html !== undefined && (await canOpen($, surface)),
+    isActive: activeIn(html ?? '').length > 0,
   }
 }
 
@@ -531,14 +534,20 @@ function inWords({ Box, Text }: Kit, { words }: OnShow, most = Infinity) {
 
 const ALL_STATES = 'The page shows all states, one below the other.'
 
+/** Said in place of the way to a page that would run code in their browser. */
+const HOLDS_CODE =
+  'This page holds code that would run in a browser, so it is not opened there. Ask Claude to take it out.'
+
 /** The way to the screen in the person's own browser: a press, or its path. */
 function elsewhere(
   $: EngineInterface,
   { Box, Text, Button }: Kit,
-  { path, states, canOpen: isOpenable }: OnShow,
+  { path, states, canOpen: isOpenable, isActive }: OnShow,
   home: string,
   isShort: boolean,
 ) {
+  if (isActive) return <Text color="warning">{HOLDS_CODE}</Text>
+
   const way = (
     <Box columnGap={2} flexWrap="wrap">
       {isOpenable ? (

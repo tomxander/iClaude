@@ -1,5 +1,6 @@
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
+import { activeIn } from '../checks/active'
 import { areOwn } from '../line/design-acts'
 import { isChildSession } from '../line/command'
 
@@ -71,7 +72,8 @@ export async function canOpen(
 
 /**
  * Opens a mockup in the browser, for the person's press alone. `path` is from
- * `.factory/`, and only a file that is in the design itself is opened.
+ * `.factory/`, and only a file that is in the design itself is opened, and
+ * only one that is a still page as it is now: their browser would run its code.
  */
 export async function openFile(
   $: EngineInterface,
@@ -88,8 +90,10 @@ export async function openFile(
     return
   }
 
+  const file = `${home}/.factory/${path}`
+
+  if (activeIn(await $.fs.read(file)).length > 0) return
+
   // The path stands beside the button for where nothing comes of it.
-  await $.process
-    .run([opener, `${home}/.factory/${path}`], { timeoutMs: 10_000 })
-    .catch(() => undefined)
+  await $.process.run([opener, file], { timeoutMs: 10_000 }).catch(() => undefined)
 }

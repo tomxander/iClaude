@@ -2,6 +2,7 @@ import type { StateName } from '../../types'
 import { NAME_FORM, SCREEN_NAME, parseBrief } from '../docs/brief'
 import { STATES, parseFlows } from '../docs/flows'
 import { parseTokens } from '../docs/tokens'
+import { activeIn } from './active'
 import { NAMED_COLOURS } from './colour-names'
 
 const NAMED = [...NAMED_COLOURS.keys()].join('|')
@@ -29,12 +30,11 @@ const isAllowed = (literal: string) => {
   return size === 0 || (size === 1 && length[2]!.toLowerCase() === 'px')
 }
 
-/** A mockup without its comments and scripts, which are not markup. */
-const markupOf = (html: string) =>
-  html.replace(
-    /<!--[\s\S]*?(?:-->|$)|<script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/script\s*>|$)/gi,
-    '',
-  )
+/**
+ * A mockup without its comments, which are not markup. A script is no longer
+ * cut out: it is refused, so what stands after one is read like the rest.
+ */
+const markupOf = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
 
 /** A tag's `style`, quoted or not. */
 function styleOf(tag: string) {
@@ -148,7 +148,7 @@ function undeclaredIn(markup: string, declared: Set<string>) {
 const readIn = (css: string) =>
   [...css.matchAll(/\bvar\(\s*(--[^\s,)]+)/gi)].map(found => found[1]!)
 
-type Mockup = { markup: string; states: Set<string> }
+type Mockup = { html: string; markup: string; states: Set<string> }
 
 function screenProblems(
   name: string,
@@ -219,7 +219,7 @@ export function designProblems(files: {
     Object.entries(files.screens).map(([name, html]) => {
       const markup = markupOf(html)
 
-      return [name, { markup, states: statesIn(markup) }]
+      return [name, { html, markup, states: statesIn(markup) }]
     }),
   )
   const listed = new Set(brief.screens.map(screen => screen.name))
@@ -282,6 +282,11 @@ export function designProblems(files: {
   const isListWhole = brief.problems.length + flows.problems.length === 0
 
   for (const [name, mockup] of mockups) {
+    // Asked of the file as it is, and of every one: any can be opened.
+    for (const reason of activeIn(mockup.html)) {
+      problems.push(`screens/${name}.html ${reason}`)
+    }
+
     if (isListWhole && SCREEN_NAME.test(name) && !named.has(name)) {
       problems.push(
         `screens/${name}.html is in neither brief.md nor flows.md; delete it, or give it a step.`,
