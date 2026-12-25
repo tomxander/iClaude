@@ -3,27 +3,162 @@
 /* @jsxFrag Fragment */
 import type { ElementTable, RenderElement } from 'claude-code'
 
-import { ENDS, icon } from './drawn'
-import type { Icon } from './drawn'
+import { icon, sign, strut } from './drawn'
+import type { Icon, Sign } from './drawn'
 
 export type Kit = ElementTable<'desktop'>
 
-/** The columns of the panel and of the rail. */
-export const SIDE = 28
-export const RAIL = 22
+/** The grid that all stands on, in the app's own pixels. */
+export const RAIL = 180
+export const SIDE = 280
+export const TOP = 52
+export const STRIP = 44
 
-/** The rows of a line of the panel, and of a heading's first. */
-const LINE = 2
-const MINOR = 1.75
-const CHOICE = 1.7
+/** Room of so many pixels, which a cell is not. */
+export const room = ({ Svg }: Kit, width: number, height: number) => (
+  <Svg source={strut(width, height)} alt="" width={width} height={height} />
+)
 
-/** The one look of what is chosen among several: a quiet fill, and no edge. */
-export const fillOf = (isOn: boolean) =>
-  ({
-    borderStyle: 'round',
-    borderColor: isOn ? 'userMessageBackground' : 'transparent',
-    ...(isOn && { backgroundColor: 'userMessageBackground' }),
-  }) as const
+/** A line of one pixel along what it stands beside, and at least so long. */
+export const rule = (kit: Kit, isUp = false, least = 1): RenderElement => (
+  <kit.Box
+    flexShrink={0}
+    flexDirection={isUp ? 'column' : 'row'}
+    backgroundColor="promptBorder"
+  >
+    {room(kit, 1, least)}
+  </kit.Box>
+)
+
+/** As wide as that, whatever it holds: what is longer is cut or wrapped. */
+export const bounded = (
+  kit: Kit,
+  width: number,
+  children: RenderElement,
+): RenderElement => (
+  <kit.Box flexDirection="column" flexShrink={0}>
+    {room(kit, width, 1)}
+    {within(kit, children)}
+  </kit.Box>
+)
+
+/** What takes the width of what holds it, and never makes that wider. */
+export const within = (
+  { Box }: Kit,
+  children: RenderElement,
+): RenderElement => (
+  <Box flexDirection="column" width={0} minWidth="100%">
+    {children}
+  </Box>
+)
+
+/** What is one of several to press: words, a sign, or both. */
+export type Tile = {
+  id: string
+  label: string
+  whole?: string // where the label is short for it
+  isOn: boolean
+  width?: number // pixels, for what follows to stay as another is chosen
+  high?: number
+  isSmall?: boolean
+  isQuiet?: boolean // its words are dim until it is chosen
+  isRow?: boolean // of a list: as wide as that, and cut where it is longer
+  sign?: Sign
+  number?: number // before its words, in a column of its own
+  isBare?: boolean // the sign alone
+  isEdged?: boolean // it asks to be pressed
+  isIdle?: boolean // it has nothing to do now
+}
+
+/**
+ * The one look of what is chosen among several, on the bar, over the canvas
+ * and in the lists: a quiet fill in a line of one pixel.
+ */
+export function tile(
+  kit: Kit,
+  {
+    id,
+    label,
+    whole = label,
+    isOn,
+    width,
+    high = 32,
+    isSmall = false,
+    isQuiet = true,
+    isRow = false,
+    sign: its,
+    number,
+    isBare = false,
+    isEdged = false,
+    isIdle = false,
+  }: Tile,
+  onPress: () => unknown,
+): RenderElement {
+  const { Box, Text, Button, Svg } = kit
+  const size = isSmall ? 'footnote' : 'body'
+  const isDim = isQuiet && !isOn
+  const side = isRow ? 8 : isSmall ? 8 : 10
+  const inner = (
+    <Box
+      alignItems="center"
+      gap={0}
+      justifyContent={isRow ? 'flex-start' : 'center'}
+    >
+      {room(kit, side, high - 4)}
+      {its && <Svg source={sign(its)} alt="" width={16} height={16} />}
+      {its && !isBare && room(kit, isRow ? 8 : 6, 16)}
+      {number !== undefined && (
+        <Box flexDirection="column" flexShrink={0}>
+          {room(kit, 24, 1)}
+          <Text size={size} dimColor={isDim} tabular>
+            {String(number)}
+          </Text>
+          {room(kit, 24, 1)}
+        </Box>
+      )}
+      {!isBare && (
+        <Box flexShrink={isRow ? 1 : 0} minWidth={0} overflow="hidden">
+          <Text
+            size={size}
+            weight={isOn || isEdged ? 'medium' : 'regular'}
+            dimColor={isDim}
+            wrap="truncate-end"
+          >
+            {label}
+          </Text>
+        </Box>
+      )}
+      {room(kit, side, high - 4)}
+    </Box>
+  )
+
+  return (
+    <Button
+      key={id}
+      plain
+      label={`${whole}${isOn ? ', chosen' : ''}`}
+      onPress={() => void onPress()}
+    >
+      <Box
+        flexDirection="column"
+        flexShrink={0}
+        borderStyle="round"
+        borderColor={
+          isOn || (isEdged && !isIdle)
+            ? 'promptBorder'
+            : isEdged
+              ? 'userMessageBackground'
+              : 'transparent'
+        }
+        {...(isOn && { backgroundColor: 'userMessageBackground' as const })}
+      >
+        {room(kit, width === undefined ? 1 : width - 2, 1)}
+        {isRow ? within(kit, inner) : inner}
+        {room(kit, 1, 1)}
+      </Box>
+    </Button>
+  )
+}
 
 export function tool(
   { Button, Svg }: Kit,
@@ -35,7 +170,12 @@ export function tool(
   width = 28,
 ): RenderElement {
   return (
-    <Button key={id} plain label={label} onPress={() => void (isOn && onPress())}>
+    <Button
+      key={id}
+      plain
+      label={label}
+      onPress={() => void (isOn && onPress())}
+    >
       <Svg
         source={icon(name, !isOn, width)}
         alt={label}
@@ -43,155 +183,5 @@ export function tool(
         height={28}
       />
     </Button>
-  )
-}
-
-export function choice(
-  { Box, Text, Button }: Kit,
-  id: string,
-  label: string,
-  isOn: boolean,
-  onPress: () => unknown,
-): RenderElement {
-  return (
-    <Button
-      key={id}
-      plain
-      label={`${label}${isOn ? ', chosen' : ''}`}
-      onPress={() => void onPress()}
-    >
-      <Box paddingX={1} height={CHOICE} alignItems="center" {...fillOf(isOn)}>
-        <Text weight="medium" dimColor={!isOn}>
-          {label}
-        </Text>
-      </Box>
-    </Button>
-  )
-}
-
-/** A line of the panel: its name at the left edge, its control at the right. */
-export function line(
-  { Box }: Kit,
-  name: RenderElement,
-  control: RenderElement | false,
-  high = LINE,
-): RenderElement {
-  return (
-    <Box
-      width="100%"
-      height={high}
-      alignItems="center"
-      justifyContent="space-between"
-      gap="sm"
-    >
-      <Box flexShrink={1} overflow="hidden" alignItems="center" gap="sm">
-        {name}
-      </Box>
-      {control}
-    </Box>
-  )
-}
-
-/** A panel's title, one line whatever it says: what is under it never moves. */
-export function heading(
-  { Box, Text }: Kit,
-  title: string,
-  hint: string,
-  end?: RenderElement | false,
-): RenderElement {
-  return (
-    <Box flexDirection="column" width="100%" paddingBottom={0.5}>
-      <Box
-        height={CHOICE}
-        alignItems="center"
-        justifyContent="space-between"
-        gap="sm"
-      >
-        <Box flexShrink={1} overflow="hidden">
-          <Text weight="medium" wrap="truncate-end">
-            {title}
-          </Text>
-        </Box>
-        {end}
-      </Box>
-      <Text size="footnote" dimColor wrap="truncate-end">
-        {hint}
-      </Text>
-    </Box>
-  )
-}
-
-/** One of the values a setting can have. */
-export type Choice = {
-  id: string
-  label: string
-  isOn: boolean
-  set: () => unknown
-}
-
-/** Its value beside the name of a setting, which opens what it can be. */
-export type Setting = {
-  id: string
-  name: string
-  value: string
-  end?: RenderElement // what closes the line in place of the arrow
-  isMinor?: boolean // one of a group's, under the group's own line
-  isOpen: boolean
-  toggle: () => unknown
-}
-
-/**
- * A line that says a value; pressed, it opens what there is to choose from,
- * right under it. One look for all, whatever is set.
- */
-export function setting(
-  kit: Kit,
-  { id, name, value, end, isMinor = false, isOpen, toggle }: Setting,
-  within: RenderElement | false,
-): RenderElement {
-  const { Box, Text, Button, Svg } = kit
-
-  return (
-    <Box flexDirection="column" width="100%">
-      <Button
-        key={`set-${id}`}
-        plain
-        label={`${name}, ${value}`}
-        onPress={() => void toggle()}
-      >
-        {line(
-          kit,
-          <Text wrap="truncate-end">{name}</Text>,
-          <Box gap="sm" alignItems="center" flexShrink={0}>
-            <Text dimColor tabular>
-              {value}
-            </Text>
-            {end ?? (
-              <Svg
-                source={icon(isOpen ? 'down' : 'go', false, ENDS.go)}
-                alt=""
-                width={ENDS.go}
-                height={28}
-              />
-            )}
-          </Box>,
-          isMinor ? MINOR : LINE,
-        )}
-      </Button>
-      {isOpen && within}
-    </Box>
-  )
-}
-
-/** The values as words, in as many rows as they take. */
-export function chips(kit: Kit, of: string, all: Choice[]): RenderElement {
-  const { Box } = kit
-
-  return (
-    <Box width="100%" flexWrap="wrap" gap="xs" paddingBottom={0.5}>
-      {all.map(({ id, label, isOn, set }) =>
-        choice(kit, `${of}-${id}`, label, isOn, set),
-      )}
-    </Box>
   )
 }

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import {
   coloursIn,
   hexOf,
+  lengthAt,
   lengthIn,
   resolved,
   shadowIn,
@@ -91,6 +92,21 @@ describe('lengths and shadows', () => {
     expect(lengthIn('0', tokens)).toBe(0)
     for (const value of ['50%', '10', 'calc(1px + 2px)', '1px 2px', '2em', '']) {
       expect(lengthIn(value, tokens)).toBeUndefined()
+    }
+  })
+
+  test('as they are now, where the window says how long', () => {
+    const phone = { across: 390, down: 844 }
+    const tokens = tokensOf('--space-1: 8px')
+    for (const [value, length] of Object.entries({
+      '12px': 12, '1.5rem': 24, '10vw': 39, 'clamp(1rem, 10vw, 2rem)': 32,
+      'clamp(1rem, 2vw + 1rem, 2rem)': 23.8, 'min(100vw, 400px)': 390,
+      'max(1px, 2px, 3px)': 3, 'calc(2 * var(--space-1) - 4px / 2)': 14, '-4px': -4,
+    })) {
+      near(lengthAt(value, tokens, phone), length, 0.001)
+    }
+    for (const value of ['auto', '50%', '10px 4px', 'calc(', 'clamp(1px, 2px)', '']) {
+      expect(lengthAt(value, tokens, phone), value).toBeUndefined()
     }
   })
 

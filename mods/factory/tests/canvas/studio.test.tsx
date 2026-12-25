@@ -28,6 +28,25 @@ const TAG = /<(h1|a|button)(?=[\s>])[^>]*>([^<]*)/g
 
 const KINDS = { h1: 'Heading', a: 'Link', button: 'Button' } as const
 
+const SPACES: Record<string, number> = { 1: 4, 2: 8, 3: 16, 4: 32 }
+
+/** The space inside that a look by hand gives, else 8 on each side. */
+function paddingIn(tag: string): [number, number, number, number] {
+  const px = (text: string) =>
+    /^var\(--space-(\d)\)$/.test(text)
+      ? SPACES[text.at(-2)!]!
+      : parseFloat(text)
+  const four: [number, number, number, number] = [8, 8, 8, 8]
+
+  for (const [, side, value] of tag.matchAll(
+    /padding-(top|right|bottom|left): ([^;"]+)/g,
+  )) {
+    four[['top', 'right', 'bottom', 'left'].indexOf(side!)] = px(value!.trim())
+  }
+
+  return four
+}
+
 /** What a browser would find in these small pages: one part under the other. */
 function piecesIn(html: string): Piece[] {
   return [...html.matchAll(TAG)].map((found, place) => {
@@ -52,8 +71,8 @@ function piecesIn(html: string): Piece[] {
       size: 16,
       weight: 400,
       align: 'left',
-      padding: [8, 8, 8, 8],
-      radius: 8,
+      padding: paddingIn(whole),
+      radius: Number(/border-radius: (\d+)px/.exec(whole)?.[1] ?? 8),
     }
   })
 }
@@ -81,15 +100,25 @@ async function atCanvas(
     columns = 160,
     faults = [] as string[],
     isApproved = false,
+    failing = '', // the screen there is no picture of
   } = {},
 ) {
   let files: Record<string, string> = {}
   const table = await atStudio(
     on,
     line,
-    { ...world, files: { [at('home')]: HOME, [`${DESIGN}/flows.md`]: FLOWS, ...world.files } },
+    {
+      ...world,
+      files: {
+        [at('home')]: HOME,
+        [`${DESIGN}/flows.md`]: FLOWS,
+        ...world.files,
+      },
+    },
     async (shot: Shot) => {
       await browserHeld
+      if (shot.screen === failing) return ''
+
       const folder = /\/(screens|variants)\//.exec(shot.argv.join(' '))![1]
       const html = files[`${DESIGN}/${folder}/${shot.screen}.html`] ?? ''
 
@@ -128,12 +157,7 @@ async function pick(ui: Mounted, table: Table, screen: string, part: string) {
   await post(ui, table, { screen, at: place }, screen)
 }
 
-async function post(
-  ui: Mounted,
-  table: Table,
-  data: unknown,
-  screen = 'home',
-) {
+async function post(ui: Mounted, table: Table, data: unknown, screen = 'home') {
   await (
     ui as unknown as {
       post: (data: unknown, target: { in: string }) => Promise<unknown>
@@ -165,7 +189,6 @@ describe('the canvas', () => {
     expect(await label(ui, 'screen-home')).toBe('Home, chosen')
     expect(await label(ui, 'screen-split')).toBe('Split')
     expect(await has(ui, 'approve')).toBe(true)
-    expect(await read(ui)).toContain('Ready for your approval.')
     // Of the canvas none is taken with a PNG, which nothing there draws.
     expect(table.shots.every(({ png }) => !png)).toBe(true)
     expect(new Set(table.shots.map(({ screen }) => screen))).toEqual(
@@ -187,16 +210,19 @@ describe('the canvas', () => {
   test('the phone or the laptop, and what the screen shows', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
     await ui.press({ key: 'screen-split' })
-    await ui.press({ key: 'set-state' })
     await ui.press({ key: 'state-empty' })
-    await ui.press({ key: 'set-width' })
     await ui.press({ key: 'width-1440' })
     await drawn(table)
 
     expect(await isShown(ui, 'Split, empty')).toBe(true)
-    expect(table.shots.some(each =>
-      each.screen === 'split' && each.state === 'empty' && each.width === 1440,
-    )).toBe(true)
+    expect(
+      table.shots.some(
+        each =>
+          each.screen === 'split' &&
+          each.state === 'empty' &&
+          each.width === 1440,
+      ),
+    ).toBe(true)
   })
 
   test('with no browser it says so, and the design can still be approved', async ($, on) => {
@@ -212,7 +238,9 @@ describe('the canvas', () => {
 
   test('approving is recorded as anywhere else', async ($, on) => {
     const { ui, table } = await atCanvas($, on, {
-      files: { [`${DESIGN}/flows.md`]: '## Split the bill\n1. [home] Type it\n' },
+      files: {
+        [`${DESIGN}/flows.md`]: '## Split the bill\n1. [home] Type it\n',
+      },
     })
     await ui.press({ key: 'approve' })
     await settled(table)
@@ -221,7 +249,12 @@ describe('the canvas', () => {
   })
 
   test('at Build it is looked at and not changed', async ($, on) => {
-    const { ui, table } = await atCanvas($, on, {}, { line: atBuild(), isApproved: true })
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      {},
+      { line: atBuild(), isApproved: true },
+    )
     await pick(ui, table, 'home', 'Split it')
     const before = fileOf(table, 'home')
     await ui.press({ key: 'hide' })
@@ -232,11 +265,21 @@ describe('the canvas', () => {
   })
 })
 
+/** The fields there are, each by its key with what is in it. */
+const texts = async (ui: Mounted) =>
+  (await ui.findAll({ type: 'Input' })).map(
+    ({ key, props }) =>
+      [
+        String(key),
+        String((props as { value?: string }).value ?? ''),
+      ] as const,
+  )
+
 describe('a part of a screen', () => {
   test('picked, it says what it is; a press on nothing lets it go', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
     await pick(ui, table, 'home', 'Split it')
-    expect(await read(ui)).toContain('Button, 350 × 44')
+    expect(await read(ui)).toContain('Button on Home')
     expect(await label(ui, 'set-fill')).toBeDefined()
 
     await post(ui, table, { none: true })
@@ -247,7 +290,14 @@ describe('a part of a screen', () => {
   test('what a page could have posted is not taken', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
 
-    for (const data of [null, 7, 'home', { screen: '../x' }, { to: 5 }, { pick: 'z' }]) {
+    for (const data of [
+      null,
+      7,
+      'home',
+      { screen: '../x' },
+      { to: 5 },
+      { pick: 'z' },
+    ]) {
       await post(ui, table, data)
       expect(await label(ui, 'screen-home')).toBe('Home, chosen')
     }
@@ -267,8 +317,10 @@ describe('a part of a screen', () => {
     await settled(table)
     await drawn(table)
 
-    expect(fileOf(table, 'home')).toMatch(/<button[^>]*style="[^"]*var\(--color-/)
-    expect(await read(ui)).toContain('Button, 350 × 44')
+    expect(fileOf(table, 'home')).toMatch(
+      /<button[^>]*style="[^"]*var\(--color-/,
+    )
+    expect(await read(ui)).toContain('Button on Home')
 
     await ui.press({ key: 'take-back' })
     await until(table, () => fileOf(table, 'home') === before)
@@ -286,6 +338,25 @@ describe('a part of a screen', () => {
     await settled(table)
 
     expect(fileOf(table, 'home')).toContain('>Share it &lt;now')
+  })
+
+  test('without words it is as it was, and says what to do', async ($, on) => {
+    const said: string[] = []
+    on('ui.toast', (_$, e) => {
+      said.push(String((e as { text: string }).text))
+
+      return { value: undefined } as never
+    })
+    const { ui, table } = await atCanvas($, on)
+    await pick(ui, table, 'home', 'Split it')
+    const [key] = (await texts(ui)).find(([each]) => each.startsWith('words-'))!
+    await enter(ui, 'words-', '  ')
+    await settled(table)
+
+    expect(said).toEqual(['Type some words, or hide the part.'])
+    expect(fileOf(table, 'home')).toBe(HOME)
+    // Drawn by another key, for its own words to be there again.
+    expect((await texts(ui)).some(([each]) => each === key)).toBe(false)
   })
 
   test('hidden from the canvas, it is gone from the screen and not the file', async ($, on) => {
@@ -323,7 +394,244 @@ describe('a part of a screen', () => {
   })
 })
 
+describe('a value of a part', () => {
+  const styleOf = (table: Table) =>
+    /<button style="([^"]*)">Split it/.exec(fileOf(table, 'home'))?.[1] ?? ''
+
+  const shownIn = async (ui: Mounted, id: string) =>
+    (await texts(ui)).find(([key]) => key.startsWith(`value-${id}-`))?.[1]
+
+  const chosen = async (ui: Mounted, id: string) =>
+    (await ui.findAll({ type: 'Button' }))
+      .filter(
+        ({ key, props }) =>
+          String(key).startsWith(`${id}-`) &&
+          /, chosen$/.test(String(props.label)),
+      )
+      .map(({ key }) => String(key))
+
+  /** The screen with a look by hand, which its picture would tell. */
+  async function picked($: Engine, on: Parameters<typeof atStudio>[0]) {
+    const its = await atCanvas($, on)
+    await pick(its.ui, its.table, 'home', 'Split it')
+
+    return its
+  }
+
+  test('each has the number that is so now', async ($, on) => {
+    const { ui } = await picked($, on)
+
+    expect(await shownIn(ui, 'size')).toBe('16')
+    expect(await shownIn(ui, 'weight')).toBe('400')
+    expect(await shownIn(ui, 'padding-across')).toBe('8')
+    expect(await shownIn(ui, 'padding-down')).toBe('8')
+    expect(await shownIn(ui, 'radius')).toBe('8')
+    expect(await chosen(ui, 'weight')).toEqual(['weight-400'])
+  })
+
+  test('typed, a plain number is px, and no ready value looks chosen', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await enter(ui, 'value-radius', '13')
+    await settled(table)
+
+    expect(styleOf(table)).toContain('border-radius: 13px')
+    expect(await shownIn(ui, 'radius')).toBe('13')
+    expect(await chosen(ui, 'radius')).toEqual([])
+  })
+
+  test('typed with its unit, and as a share for a corner', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await enter(ui, 'value-size', '1.3rem')
+    await settled(table)
+    expect(styleOf(table)).toContain('font-size: 1.3rem')
+    await enter(ui, 'value-radius', '50%')
+    await settled(table)
+    expect(styleOf(table)).toContain('border-radius: 50%')
+  })
+
+  test('as round as it gets is said and typed as Full', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await enter(ui, 'value-radius', 'full')
+    await settled(table)
+    expect(styleOf(table)).toContain('border-radius: 999px')
+  })
+
+  test('one that can not be is refused, and the field has what is so', async ($, on) => {
+    const said: string[] = []
+    on('ui.toast', (_$, e) => {
+      said.push(String((e as { text: string }).text))
+
+      return { value: undefined } as never
+    })
+    const { ui, table } = await picked($, on)
+    const before = fileOf(table, 'home')
+    const key = (await texts(ui)).find(([each]) =>
+      each.startsWith('value-padding-across'),
+    )![0]
+    await enter(ui, 'value-padding-across', 'wide')
+    await settled(table)
+
+    expect(said).toHaveLength(1)
+    expect(fileOf(table, 'home')).toBe(before)
+    expect(await shownIn(ui, 'padding-across')).toBe('8')
+    // Drawn by another key, for the typed text not to stay.
+    expect((await texts(ui)).map(([each]) => each)).not.toContain(key)
+  })
+
+  test('plus and minus go by one, and one pair of sides alone', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await ui.press({ key: 'plus-padding-across' })
+    await ui.press({ key: 'plus-padding-across' })
+    await ui.press({ key: 'plus-padding-across' })
+    await settled(table)
+
+    expect(await shownIn(ui, 'padding-across')).toBe('11')
+    expect(await shownIn(ui, 'padding-down')).toBe('8')
+    expect(styleOf(table)).toContain('11px')
+    await ui.press({ key: 'minus-padding-across' })
+    await settled(table)
+    expect(await shownIn(ui, 'padding-across')).toBe('10')
+  })
+
+  test('presses of plus in a row are one step of undo', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await Promise.all([1, 2, 3].map(() => ui.press({ key: 'plus-radius' })))
+    await settled(table)
+    expect(styleOf(table)).toContain('border-radius: 11px')
+    await ui.press({ key: 'take-back' })
+    await until(table, () => fileOf(table, 'home') === HOME)
+
+    expect(fileOf(table, 'home')).toBe(HOME)
+  })
+
+  test('the weight goes by a hundred', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await ui.press({ key: 'plus-weight' })
+    await settled(table)
+
+    expect(await shownIn(ui, 'weight')).toBe('500')
+    expect(await chosen(ui, 'weight')).toEqual(['weight-500'])
+  })
+
+  test('one corner and one side alone, once they are opened', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await ui.press({ key: 'set-sides' })
+    const ids = (await texts(ui)).map(([key]) => key)
+    for (const id of [
+      'padding-top',
+      'padding-right',
+      'padding-bottom',
+      'padding-left',
+      'radius-',
+    ]) {
+      expect(ids.some(key => key.startsWith(`value-${id}`))).toBe(true)
+    }
+    expect(ids.filter(key => key.startsWith('value-radius-'))).toHaveLength(4)
+
+    await enter(ui, 'value-padding-top', '20')
+    await settled(table)
+    expect(await shownIn(ui, 'padding-top')).toBe('20')
+    expect(await shownIn(ui, 'padding-bottom')).toBe('8')
+
+    await ui.press({ key: 'open-back' })
+    // Its two sides differ, so there is no number for both.
+    expect(await shownIn(ui, 'padding-down')).toBe('')
+    expect(await chosen(ui, 'padding-down')).toEqual([])
+  })
+
+  test('a ready value goes in as the token it is', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    const its = (await ui.findAll({ type: 'Button' })).find(
+      ({ key, props }) =>
+        /^padding-down---/.test(String(key)) &&
+        !/chosen/.test(String(props.label)),
+    )!
+    await ui.press({ key: String(its.key) })
+    await settled(table)
+
+    expect(styleOf(table)).toContain(
+      `var(${String(its.key).slice('padding-down-'.length)})`,
+    )
+    expect(await chosen(ui, 'padding-down')).toEqual([String(its.key)])
+  })
+
+  test('Put back has nothing to do before a change, and takes all of them', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await ui.press({ key: 'as-it-was' })
+    await settled(table)
+    expect(fileOf(table, 'home')).toBe(HOME)
+
+    await enter(ui, 'value-radius', '13')
+    await settled(table)
+    await ui.press({ key: 'plus-size' })
+    await settled(table)
+    await drawn(table)
+    await ui.press({ key: 'as-it-was' })
+    await settled(table)
+    expect(styleOf(table)).toBe('')
+  })
+
+  test('a colour is typed where all of them are', async ($, on) => {
+    const { ui, table } = await picked($, on)
+    await ui.press({ key: 'set-ink' })
+    await enter(ui, 'value-ink', 'teal')
+    await settled(table)
+
+    expect(styleOf(table)).toMatch(/color: (teal|#008080)/i)
+  })
+})
+
+/** An app with sizes and corners too, one of them worked out. */
+const SIZED: World = {
+  files: {
+    [`${DESIGN}/tokens.css`]: `:root {
+  --font-body: serif;
+  --color-bg: #fff; --color-ink: #111; --color-accent: #a00;
+  --text-body: 1rem; --text-large: clamp(1rem, 5vw, 2rem);
+  --space-1: 4px; --space-2: 8px;
+  --radius-card: 8px;
+}
+`,
+  },
+}
+
 describe('the values of the app', () => {
+  const tokensOf = (table: Table) =>
+    String((table.files as Record<string, string>)[`${DESIGN}/tokens.css`])
+
+  for (const part of ['type', 'space', 'shape'] as const) {
+    test(`each of a kind has its number: ${part}`, async ($, on) => {
+      const { ui, table } = await atCanvas($, on, SIZED)
+      const before = tokensOf(table)
+      await ui.press({ key: `part-${part}` })
+      const its = (await ui.findAll({ type: 'Button' })).find(({ key }) =>
+        String(key).startsWith('plus---'),
+      )!
+      await ui.press({ key: String(its.key) })
+      await settled(table)
+      expect(tokensOf(table)).not.toBe(before)
+
+      await ui.press({ key: 'take-back' })
+      await settled(table)
+      expect(tokensOf(table)).toBe(before)
+
+      const name = String(its.key).slice('plus-'.length)
+      await enter(ui, `value-${name}-`, '19')
+      await settled(table)
+      expect(tokensOf(table)).toMatch(new RegExp(`${name}: (19px|1\\.1875rem)`))
+    })
+  }
+
+  test('one that is worked out is changed as it is written', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, SIZED)
+    await ui.press({ key: 'part-type' })
+    expect(await has(ui, 'plus---text-large')).toBe(false)
+    await enter(ui, 'value---text-large-', 'clamp(2rem, 8vw, 3rem)')
+    await settled(table)
+
+    expect(tokensOf(table)).toContain('--text-large: clamp(2rem, 8vw, 3rem)')
+  })
+
   test('a colour is tried from its shades, on every screen', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
     const tokens = `${DESIGN}/tokens.css`
@@ -332,10 +640,12 @@ describe('the values of the app', () => {
       String(key).startsWith('set---color-accent'),
     )!
     await ui.press({ key: String(accent.key) })
-    await ui.press({ key: `${String(accent.key).slice(4)}-1` })
+    await ui.press({ key: 'hue-3' })
     await settled(table)
 
-    expect(String((table.files as Record<string, string>)[tokens])).not.toBe(before)
+    expect(String((table.files as Record<string, string>)[tokens])).not.toBe(
+      before,
+    )
     await ui.press({ key: 'take-back' })
     await settled(table)
     expect(String((table.files as Record<string, string>)[tokens])).toBe(before)
@@ -348,8 +658,8 @@ describe('the preview', () => {
     await ui.press({ key: 'mode-preview' })
     await drawn(table)
     expect(await isShown(ui, 'Home')).toBe(true)
-    expect(await label(ui, 'step-0')).toBe('1. Home. Type it, chosen')
-    expect(await label(ui, 'step-2')).toBe('3. Split, error, not drawn yet')
+    expect(await label(ui, 'step-0')).toBe('Home, chosen')
+    expect(await label(ui, 'step-2')).toBe('Split, error, not drawn yet')
 
     await ui.press({ key: 'next' })
     await drawn(table)
@@ -359,7 +669,65 @@ describe('the preview', () => {
     await ui.press({ key: 'next' })
     await drawn(table)
     await post(ui, table, { screen: 'home', to: 'split' })
-    expect(await label(ui, 'step-1')).toBe('2. Split. See who owes what, chosen')
+    expect(await label(ui, 'step-1')).toBe('Split, chosen')
+  })
+})
+
+describe('the canvas as a whole', () => {
+  test('all screens at once, each opened by a press', async ($, on) => {
+    const { ui, table } = await atCanvas($, on)
+    await ui.press({ key: 'see-all' })
+    await drawn(table)
+    expect(await isShown(ui, 'Split, empty')).toBe(true)
+    expect(await label(ui, 'see-all')).toBe('Back to one screen')
+
+    await post(ui, table, { screen: 'split', state: 'empty' }, 'all-3')
+    expect(await label(ui, 'screen-split')).toBe('Split, chosen')
+    expect(await label(ui, 'state-empty')).toBe('Empty, chosen')
+    expect(await label(ui, 'see-all')).toBe('See all screens')
+  })
+
+  test('what the next screen is come to by is what its link is called', async ($, on) => {
+    const { ui } = await atCanvas($, on)
+    const [first] = (await read(ui))
+      .split('Ask')
+      .map(text => text.split('%')[1]!)
+
+    expect(first!.trim().split('\n').slice(0, 3)).toEqual([
+      'Home',
+      'Go on',
+      'Split',
+    ])
+  })
+
+  test('one screen without a picture says so in its own place', async ($, on) => {
+    const { ui } = await atCanvas($, on, {}, { failing: 'split' })
+    const text = await read(ui)
+    expect(text).toContain('There is no picture of Split')
+    expect(text).not.toContain('There is no picture of Home')
+    expect(await has(ui, 'try-again-split')).toBe(true)
+    const spots = (await ui.findAll({ type: 'Client' as never })).map(({ key }) => key)
+    expect(spots).toContain('canvas-home')
+  })
+
+  test('without a job to walk there are the screens to look at', async ($, on) => {
+    const { ui } = await atCanvas($, on, { files: { [`${DESIGN}/flows.md`]: '' } })
+    await ui.press({ key: 'mode-preview' })
+    const text = await read(ui)
+    expect(text).toContain('Screens')
+    expect(text).not.toContain('Jobs')
+    expect(await label(ui, 'screen-home')).toBe('Home, chosen')
+  })
+
+  test('with less room there are fewer screens, and one is gone to the next', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, {}, { columns: 72 })
+    expect(await isShown(ui, 'Split')).toBe(false)
+    expect(await label(ui, 'see-all')).toBe('See all screens')
+
+    await ui.press({ key: 'screen-next' })
+    await drawn(table)
+    expect(await isShown(ui, 'Split')).toBe(true)
+    expect(await isShown(ui, 'Home')).toBe(false)
   })
 })
 
@@ -377,23 +745,22 @@ describe('the variants', () => {
     const { ui, table } = await atCanvas($, on, {
       files: {
         ...VARIANTS,
-        [variantAt('home-b')]: `<head><meta name="description" content="One big number."><meta name="factory-pick" content="It reads at a glance.">${VARIANTS[variantAt('home-b')]}`,
+        [variantAt('home-b')]:
+          `<head><meta name="description" content="One big number."><meta name="factory-pick" content="It reads at a glance.">${VARIANTS[variantAt('home-b')]}`,
       },
     })
     await ui.press({ key: 'mode-variants' })
     await drawn(table)
     expect(await isShown(ui, 'Now')).toBe(true)
-    expect(await isShown(ui, 'B, recommended')).toBe(true)
-    expect(await label(ui, 'pick-b')).toBe(
-      'B, recommended. One big number. It reads at a glance.',
-    )
+    expect(await isShown(ui, 'B  One big number')).toBe(true)
+    expect(await read(ui)).toContain('It reads at a glance.')
     // The one there is can be kept as well, which takes the others away.
-    expect(await label(ui, 'use')).toBe('Keep this one')
+    expect(await label(ui, 'use-original')).toBe('Drop the others')
     expect(await has(ui, 'approve')).toBe(false)
 
     await post(ui, table, { pick: 'b' }, 'pick-b')
     expect(await has(ui, 'approve')).toBe(false)
-    await ui.press({ key: 'use' })
+    await ui.press({ key: 'use-b' })
     await settled(table)
     expect(fileOf(table, 'home')).toContain('Bill B')
   })
@@ -405,23 +772,31 @@ describe('what is seen is what counts', () => {
     await ui.press({ key: 'mode-variants' })
     await drawn(table)
     await post(ui, table, { pick: 'b' }, 'pick-b')
-    expect(await label(ui, 'use')).toBe('Use B')
+    expect(await label(ui, 'use-b')).toBe('Use B')
     ;(table.files as Record<string, string>)[variantAt('home-b')] =
       '<section data-state="default"><h1>Never seen</h1></section>'
-    await ui.press({ key: 'set-width' })
+    await ui.press({ key: 'width-1440' })
+    await ui.press({ key: 'use-b' })
+    await settled(table)
 
-    expect(await has(ui, 'use')).toBe(false)
+    expect(fileOf(table, 'home')).toBe(HOME)
+    expect(
+      Object.keys(table.files).filter(path => /variants\/home-/.test(path)),
+    ).toHaveLength(3)
   })
 
   test('used, it can be undone: the screen and the variants are back', async ($, on) => {
     const said: string[] = []
-    on('ui.toast', (_$, e) => { said.push(JSON.stringify(e)); return { value: undefined } as never })
+    on('ui.toast', (_$, e) => {
+      said.push(JSON.stringify(e))
+      return { value: undefined } as never
+    })
     const { ui, table } = await atCanvas($, on, { files: VARIANTS })
     const files = table.files as Record<string, string>
     await ui.press({ key: 'mode-variants' })
     await drawn(table)
     await post(ui, table, { pick: 'b' }, 'pick-b')
-    await ui.press({ key: 'use' })
+    await ui.press({ key: 'use-b' })
     await until(table, () => files[variantAt('home-b')] === undefined)
     expect(fileOf(table, 'home')).toContain('Bill B')
 
@@ -436,24 +811,28 @@ describe('what is seen is what counts', () => {
     await ui.press({ key: 'put-back' })
     await until(table, () => files[variantAt('home-b')] === undefined)
     expect(fileOf(table, 'home')).toContain('Bill B')
-    expect(Object.keys(files).some(path => /variants\/home-/.test(path))).toBe(false)
+    expect(Object.keys(files).some(path => /variants\/home-/.test(path))).toBe(
+      false,
+    )
   })
 
   test('the one there is, kept, leaves no variants', async ($, on) => {
     const { ui, table } = await atCanvas($, on, { files: VARIANTS })
     await ui.press({ key: 'mode-variants' })
     await drawn(table)
-    await ui.press({ key: 'use' })
+    await ui.press({ key: 'use-original' })
     await settled(table)
 
     expect(fileOf(table, 'home')).toBe(HOME)
-    expect(Object.keys(table.files).some(path => /variants\/home-/.test(path))).toBe(false)
+    expect(
+      Object.keys(table.files).some(path => /variants\/home-/.test(path)),
+    ).toBe(false)
   })
 
   test('a changed page is not taken again for a pane that is gone', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
     ;(table.files as Record<string, string>)[at('home')] = `${HOME} `
-    await ui.press({ key: 'set-width' })
+    await ui.press({ key: 'width-1440' })
     await ui.unmount()
     ;(table.files as Record<string, string>)[at('home')] = `${HOME}  `
     await drawn(table)
@@ -479,17 +858,36 @@ describe('what can not be done now says why', () => {
 
   test('a setting at Build', async ($, on) => {
     const said = toasts(on)
-    const { ui, table } = await atCanvas($, on, {}, { line: atBuild(), isApproved: true })
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      {},
+      { line: atBuild(), isApproved: true },
+    )
     await pick(ui, table, 'home', 'Split it')
     await ui.press({ key: 'set-fill' })
 
     expect(said.at(-1)).toContain('The design is approved')
-    expect((await ui.findAll({ type: 'Button' })).some(({ key }) => /^fill-/.test(String(key)))).toBe(false)
-    expect((await ui.findAll({ type: 'Input' })).some(({ key }) => /^ask-/.test(String(key)))).toBe(false)
+    expect(await has(ui, 'open-back')).toBe(false)
+    const before = fileOf(table, 'home')
+    await ui.press({ key: 'plus-radius' })
+    await enter(ui, 'value-size', '20')
+    expect(said.at(-1)).toContain('The design is approved')
+    expect(fileOf(table, 'home')).toBe(before)
+    expect(
+      (await ui.findAll({ type: 'Input' })).some(({ key }) =>
+        /^ask-/.test(String(key)),
+      ),
+    ).toBe(false)
   })
 
   test('and the design can be opened again from there', async ($, on) => {
-    const { ui, table } = await atCanvas($, on, {}, { line: atBuild(), isApproved: true })
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      {},
+      { line: atBuild(), isApproved: true },
+    )
     await ui.press({ key: 'reopen' })
     await until(table, () => table.line()?.station === 'design')
 
@@ -526,11 +924,11 @@ describe('a change is seen, and is of what it says', () => {
       files: { [at('home')]: HOME.replace('<a ', '<button>Add</button><a ') },
     })
     await pick(ui, table, 'home', 'Split it')
-    await ui.press({ key: 'set-reach' })
+    expect(await label(ui, 'reach-all')).toBe('Both alike, chosen')
     await ui.press({ key: 'reach-one' })
-    expect(await label(ui, 'set-reach')).toContain('Only this')
+    expect(await label(ui, 'reach-one')).toBe('Only this one, chosen')
     await pick(ui, table, 'home', 'Add')
-    expect(await label(ui, 'set-reach')).toContain('All')
+    expect(await label(ui, 'reach-all')).toBe('Both alike, chosen')
   })
 
   test('a part pressed in Check is picked to be changed', async ($, on) => {
@@ -545,12 +943,15 @@ describe('a change is seen, and is of what it says', () => {
 
   test('a layer of a walked screen is picked on that screen', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
-    await ui.press({ key: 'rail-layers' })
     await ui.press({ key: 'mode-preview' })
     await drawn(table)
     await ui.press({ key: 'next' })
     await drawn(table)
-    const its = (await ui.findAll({ type: 'Button' })).find(({ key }) => /^layer-/.test(String(key)))!
+    await ui.press({ key: 'mode-design' })
+    await drawn(table)
+    const its = (await ui.findAll({ type: 'Button' })).find(({ key }) =>
+      /^layer-/.test(String(key)),
+    )!
     await ui.press({ key: String(its.key) })
     await drawn(table)
 
@@ -561,12 +962,11 @@ describe('a change is seen, and is of what it says', () => {
   test('what was set by hand can be as it was, much later too', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
     await pick(ui, table, 'home', 'Split it')
-    await ui.press({ key: 'set-weight' })
     await ui.press({ key: 'weight-700' })
     await settled(table)
     await drawn(table)
     expect(fileOf(table, 'home')).toContain('font-weight')
-    await ui.press({ key: 'weight-as-it-was' })
+    await ui.press({ key: 'as-it-was' })
     await settled(table)
 
     expect(fileOf(table, 'home')).not.toContain('font-weight')
@@ -586,7 +986,9 @@ describe('the check', () => {
       accessibility: 4,
       flow: 4,
     },
-    findings: [{ screen: 'split', area: 'spacing', text: 'The rows are uneven.' }],
+    findings: [
+      { screen: 'split', area: 'spacing', text: 'The rows are uneven.' },
+    ],
   }
 
   test('what was measured and what Claude found, fixed in one go', async ($, on) => {
@@ -613,11 +1015,36 @@ describe('the check', () => {
     })
     await ui.press({ key: 'mode-check' })
     const all = await ui.findAll({ type: 'Button' })
-    const its = all.find(({ props }) => props.label === 'Show Split')!
+    const its = all.find(({ props }) => props.label === 'The space is off, show Split')!
     await ui.press({ key: String(its.key) })
     await drawn(table)
 
     expect(await label(ui, 'screen-split')).toBe('Split, chosen')
+  })
+
+  test('its numbers on the canvas are pressed as the parts are', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, {
+      store: { 'critique:/work': critique },
+    })
+    await ui.press({ key: 'mode-check' })
+    await drawn(table)
+    const spots = (await ui.findAll({ type: 'Client' as never })).flatMap(
+      ({ props }) =>
+        (
+          props as unknown as {
+            props: { spots: { post: { mark?: number } }[] }
+          }
+        ).props.spots,
+    )
+    const { post: its } = spots.find(
+      ({ post: { mark } }) => mark !== undefined,
+    )!
+    await post(ui, table, its, (its as { screen?: string }).screen)
+
+    expect(await label(ui, 'mode-check')).toBe('Check, chosen')
+    expect(
+      await label(ui, `screen-${(its as { screen?: string }).screen}`),
+    ).toContain(', chosen')
   })
 })
 
@@ -639,7 +1066,11 @@ describe('the command', () => {
   }
 })
 
-type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+type Node = {
+  type?: string
+  props?: Record<string, unknown>
+  children?: unknown[]
+}
 
 /** The bar as it is laid out, whatever is chosen, dimmed or said in it. */
 function shapeOf(node: unknown): unknown {
@@ -652,7 +1083,13 @@ function shapeOf(node: unknown): unknown {
   const isPlace = first?.type === 'Svg' && Number(first.props?.width) > 100
 
   return [
-    type, key, width, height, gap, flexDirection, justifyContent,
+    type,
+    key,
+    width,
+    height,
+    gap,
+    flexDirection,
+    justifyContent,
     isPlace ? first.props?.width : children.map(shapeOf),
   ]
 }
@@ -668,7 +1105,12 @@ function keyed(node: unknown, key: string): Node | undefined {
 
 for (const columns of [50, 72, 159]) {
   test(`at ${columns} columns nothing in the bar moves from mode to mode`, async ($, on) => {
-    const { ui, table } = await atCanvas($, on, { files: VARIANTS }, { columns })
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      { files: VARIANTS },
+      { columns },
+    )
     const seen = new Set<string>()
 
     for (const mode of ['design', 'preview', 'variants', 'check']) {
@@ -710,14 +1152,12 @@ describe('what a second look at the studio found', () => {
   const partOf = (table: Table, screen: string, part: string) =>
     piecesIn(fileOf(table, screen)).find(({ name }) => name === part)!.at
 
-  test('opened again, the design is the person\'s, and can be approved as it is', async ($, on) => {
+  test("opened again, the design is the person's, and can be approved as it is", async ($, on) => {
     on('ui.toast', () => ({ value: undefined }) as never)
-    const { ui, table } = await atCanvas(
-      $,
-      on,
-      FIT,
-      { line: atBuild(), isApproved: true },
-    )
+    const { ui, table } = await atCanvas($, on, FIT, {
+      line: atBuild(),
+      isApproved: true,
+    })
     const asked = table.prompts.length
     await ui.press({ key: 'reopen' })
     await until(table, () => table.line()?.station === 'design')
@@ -736,7 +1176,11 @@ describe('what a second look at the studio found', () => {
       await ui.press({ key: 'hide' })
       await settled(table)
       expect(/display: none/.test(fileOf(table, 'home'))).toBe(isHidden)
-      expect(await label(ui, 'hide')).toBe(isHidden ? 'Show' : 'Hide')
+      expect(await label(ui, 'hide')).toBe(isHidden ? 'Show it' : 'Hide it')
+      await drawn(table)
+      expect((await read(ui)).includes('It is not on the screen now.')).toBe(
+        isHidden,
+      )
     }
   })
 
@@ -756,7 +1200,6 @@ describe('what a second look at the studio found', () => {
 
   test('another part is picked from the list right after a change before it', async ($, on) => {
     const { ui, table } = await atCanvas($, on)
-    await ui.press({ key: 'rail-layers' })
     await pick(ui, table, 'home', 'The bill')
     await enter(ui, 'words-', 'What we owe for it all')
     await settled(table)
@@ -774,7 +1217,7 @@ describe('what a second look at the studio found', () => {
     await ui.press({ key: 'mode-variants' })
     await drawn(table)
     await post(ui, table, { pick: 'b' }, 'pick-b')
-    await ui.press({ key: 'use' })
+    await ui.press({ key: 'use-b' })
     await until(table, () => files[variantAt('home-b')] === undefined)
     files[variantAt('home-b')] = '<p>New</p>'
     await drawn(table)
@@ -790,7 +1233,9 @@ describe('what a second look at the studio found', () => {
     const { ui, table } = await atCanvas($, on, FIT)
     await pick(ui, table, 'home', 'Split it')
     let letGo = () => {}
-    browserHeld = new Promise(done => { letGo = done })
+    browserHeld = new Promise(done => {
+      letGo = done
+    })
     const wait = async () => {
       for (let at = 0; at < 12; at++) {
         await table.clock.advance(100)
@@ -810,7 +1255,8 @@ describe('what a second look at the studio found', () => {
 
     letGo()
     browserHeld = undefined
-    for (let tries = 0; tries < 10 && asked().length === 0; tries++) await wait()
+    for (let tries = 0; tries < 10 && asked().length === 0; tries++)
+      await wait()
     await wait()
     await Promise.all([blue, green])
     expect(asked()).toHaveLength(1)
@@ -829,7 +1275,12 @@ describe('what a second look at the studio found', () => {
   })
 
   test('one fault sent is not told as sent of the other screens', async ($, on) => {
-    const { ui, table } = await atCanvas($, on, {}, { faults: ['"Split it" is cut off.'] })
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      {},
+      { faults: ['"Split it" is cut off.'] },
+    )
     await ui.press({ key: 'mode-check' })
     for (let tries = 0; tries < 40 && !(await has(ui, 'fix-0')); tries++) {
       await drawn(table)
@@ -843,12 +1294,15 @@ describe('what a second look at the studio found', () => {
 
 test('the picked part stays picked while a change to all alike is drawn', async ($, on) => {
   const { ui, table } = await atCanvas($, on, {
-    files: { [at('home')]: HOME.replace('<button>', '<button>Add</button><button>') },
+    files: {
+      [at('home')]: HOME.replace('<button>', '<button>Add</button><button>'),
+    },
   })
   await pick(ui, table, 'home', 'Split it')
-  await ui.press({ key: 'set-weight' })
   let letGo = () => {}
-  browserHeld = new Promise(done => { letGo = done })
+  browserHeld = new Promise(done => {
+    letGo = done
+  })
   const pressed = ui.press({ key: 'weight-700' })
   for (let at = 0; at < 12; at++) {
     await table.clock.advance(20)
@@ -861,6 +1315,6 @@ test('the picked part stays picked while a change to all alike is drawn', async 
   await pressed
 
   expect(fileOf(table, 'home').match(/font-weight/g)).toHaveLength(2)
-  expect(text).toContain('Button, 350 × 44')
+  expect(text).toContain('Button on Home')
   expect(text).toContain('Split it')
 })

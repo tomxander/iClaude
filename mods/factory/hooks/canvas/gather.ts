@@ -1,6 +1,7 @@
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
 import type {
+  Capture,
   Critique,
   Fault,
   Finding,
@@ -17,6 +18,7 @@ import type { Flow, Step } from '../docs/flows'
 import { elementsIn, isHiddenByHand, wordsOf } from '../docs/markup'
 import { variantNote } from '../docs/variant-notes'
 import { isOnItsWay } from '../line/act'
+import { aimedOf, aimedToken } from '../line/aim'
 import type { Seen } from '../line/act'
 import { critiqueOf } from '../line/critique'
 import { pickPrint, wordsFor } from '../line/design-acts'
@@ -26,7 +28,7 @@ import { fingerprint } from '../line/keep'
 import type { LineKept } from '../line/change-design'
 import type { Sums } from '../line/keep'
 import { isApprovable } from '../line/moves'
-import { likeCount } from '../line/studio-edit'
+import { canPutBack, likeCount } from '../line/studio-edit'
 import { contentOf } from '../panes/content'
 import type { Content, Shown } from '../panes/content'
 import { isStale } from '../panes/critique-tab'
@@ -56,10 +58,47 @@ export type Option = {
   why?: string | undefined // why it is the one to take, where it is
 }
 
+/** One of the screens in a row, in the order a person comes to them. */
+export type Stop = {
+  screen: string
+  state: StateName
+  step?: number // of the job; without, it only stands beside
+  isLeading: boolean // the next of the row is where it leads
+  words?: string | undefined // what is done there to go on
+  drawn: Drawn | undefined
+}
+
 /** What is wrong, as it was measured or as the critic found it. */
 export type Trouble =
-  | { from: 'measure'; screen: string; fault: Fault }
+  | { from: 'measure'; screen: string; state: StateName; fault: Fault }
   | { from: 'critic'; screen: string | undefined; finding: Finding }
+
+/** A part that a word alone could name says too little to be meant. */
+const LEAST_NAME = 4
+
+/**
+ * The part something is wrong with: the one that was measured, or the one the
+ * critic calls by its name, the longest where there are several.
+ */
+export function partOf(
+  trouble: Trouble,
+  capture: Capture | undefined,
+): Piece | undefined {
+  const pieces = capture?.pieces ?? []
+
+  if (trouble.from === 'measure') {
+    return pieces.find(({ at }) => at === trouble.fault.at)
+  }
+
+  const { text } = trouble.finding
+
+  return pieces
+    .filter(
+      ({ name, kind }) =>
+        name !== kind && name.length >= LEAST_NAME && text.includes(name),
+    )
+    .toSorted((one, other) => other.name.length - one.name.length)[0]
+}
 
 /** All that the studio draws from. */
 export type Studio = {
@@ -69,22 +108,25 @@ export type Studio = {
   content: Content
   view: View
   mode: Mode
-  screens: string[] // in the brief's order
+  screens: string[] // as the flows come to them, then in the brief's order
   screen: string | undefined // the one on show
   state: StateName
   states: StateName[]
   main: Drawn | undefined
   isSimpler: boolean // it has shadows or photos, which are not drawn
   all: Drawn[] // each screen as it is at first, in order
+  looked: Drawn[] // what was measured, or is to be: in Check every state
+  stops: Stop[] // the job this screen is needed for, then the other screens
+  here: number // the one of them on show
   pieces: Piece[] // of the one on show, each where it stands in the file now
   piece: Piece | undefined // the picked one
   isUnsure: boolean // its looks are of a picture that is no longer so
   like: { parts: number; screens: number }
   system: System
   options: Option[] // of the variants; none where there are no variants
-  usePrint: string | undefined // of the one picked, where it can be used now
+  prints: Map<Look['pick'], string> // of those that can be used now
   undecided: string[] // the screens whose variants wait to be chosen between
-  byHand: string // the picked part's own `style`
+  canPutBack: boolean // the picked part was changed by hand
   job: Flow | undefined
   jobs: Flow[]
   step: number // of the job, or -1 where a link led out of it
@@ -94,12 +136,14 @@ export type Studio = {
   critique: Critique | undefined
   isStale: boolean
   isJudging: boolean
-  coming: number // the screens not measured yet, as they are now
-  unseen: number // and those that could not be
+  coming: number // the looks not measured yet, as they are now
+  unseen: number // and the screens of which one could not be
   words: string | undefined // typed before, and not sent yet
   history: { canUndo: boolean; canRedo: boolean }
   canvas: { is: 'checking' | 'checked' | 'failed'; text: string } | undefined
   isOpen: boolean // the design is still to be approved
+  inner: number // the width of what is in the panel, in px
+  down: number // how much of a screen its window has on show
   mayEdit: boolean // the person's own changes, without Claude
   mayAsk: boolean // Claude can be asked for something
   mayCheck: boolean // and has nothing else to do
@@ -206,6 +250,84 @@ function pieceIn(
   return { piece, isUnsure }
 }
 
+/** What a stop is before there is a picture of it. */
+type Place = Omit<Stop, 'drawn' | 'words'> & { text: string }
+
+/**
+ * The screens in the order they are come to: those of the job this one is
+ * needed for, as the flows have them, then the rest in the brief's order, to
+ * which nothing leads here.
+ */
+function placesOf(
+  job: Flow | undefined,
+  { screens, has, isWalking }: {
+    screens: string[]
+    has: Studio['has']
+    isWalking: boolean
+  },
+): Place[] {
+  const steps = (job?.steps ?? []).flatMap((each, step, all) => {
+    const next = all[step + 1]
+
+    return has(each)
+      ? [{ ...each, step, isLeading: next !== undefined && has(next) }]
+      : []
+  })
+  const isIn = new Set(steps.map(({ screen }) => screen))
+
+  return isWalking
+    ? steps
+    : [
+        ...steps,
+        ...screens
+          .filter(screen => !isIn.has(screen))
+          .map(screen => ({
+            screen,
+            state: 'default' as const,
+            isLeading: false,
+            text: '',
+          })),
+      ]
+}
+
+/** The screens in the order the jobs come to them, then those of no job. */
+const inOrderOf = (flows: Flow[], screens: string[]): string[] => [
+  ...new Set(
+    [
+      ...flows.flatMap(({ steps }) => steps.map(({ screen }) => screen)),
+      ...screens,
+    ].filter(screen => screens.includes(screen)),
+  ),
+]
+
+/** The longest that still stands beside a screen's name. */
+const MOST_WORDS = 26
+
+/**
+ * What a person does to go on from a screen, in few words: what the one link
+ * to the next is called, or what the step tells to press.
+ */
+function wordsOn(
+  pieces: Piece[],
+  text: string,
+  to: string | undefined,
+): string | undefined {
+  const names = new Set(
+    pieces.flatMap(each => (each.to === to && !each.isHidden ? [each.name] : [])),
+  )
+  const [name] = names
+  const told = /(?:^|[;,.]\s*)((?:tap|press) [^;,.]+)$/i.exec(text.trim())?.[1]
+  const said = [names.size === 1 ? name : undefined, told, text].find(
+    each =>
+      each !== undefined && each !== '' && [...each].length <= MOST_WORDS,
+  )
+
+  return said && said.charAt(0).toUpperCase() + said.slice(1)
+}
+
+/** The row's screens on both sides whose pictures are taken first. */
+const NEAR = 2
+
 /** What a mockup has that no drawing of it shows. */
 const UNDRAWN = /box-shadow|text-shadow|drop-shadow|<img\b|\burl\(/i
 
@@ -223,7 +345,7 @@ export async function gather(
   home: string,
   kept: LineKept,
   view: View,
-): Promise<Studio> {
+): Promise<Omit<Studio, 'inner' | 'down'>> {
   const { line } = kept
   const shown = await shownOf($, { home, root: home, isWorktree: false }, kept)
   const isOpen = isApprovable(line.station)
@@ -235,16 +357,16 @@ export async function gather(
     isOpen,
     isRunning: shown.isRunning,
   })
-  const screens = chosen?.of ?? []
+  const flowsText = await $.fs
+    .read(`${home}/.factory/design/flows.md`)
+    .catch(() => '')
+  const { flows } = parseFlows(flowsText)
+  const screens = inOrderOf(flows, chosen?.of ?? [])
   const seen: Seen = {
     station: line.station,
     systemVersion: line.systemVersion,
   }
 
-  const flowsText = await $.fs
-    .read(`${home}/.factory/design/flows.md`)
-    .catch(() => '')
-  const { flows } = parseFlows(flowsText)
   const states = await statesBy($, home, [
     ...screens,
     ...flows.flatMap(({ steps }) => steps.map(({ screen }) => screen)),
@@ -261,6 +383,40 @@ export async function gather(
   const own = states.get(screen ?? '') ?? []
   const wished = isWalking ? step.state : view.state
   const state = own.includes(wished) ? wished : (own[0] ?? 'default')
+
+  // The job that is walked, or the first this screen is needed for.
+  const isNeededIn = (each: Flow | undefined) =>
+    each?.steps.some(one => one.screen === screen && has(one)) === true
+  const places = placesOf(
+    isWalking || isNeededIn(job) ? job : jobs.find(isNeededIn),
+    { screens, has, isWalking },
+  )
+  const exact = isWalking
+    ? places.findIndex(each => each.step === at)
+    : places.findIndex(each => each.screen === screen && each.state === state)
+  const here =
+    exact >= 0 ? exact : places.findIndex(each => each.screen === screen)
+
+  // As it is on show, whichever state the job needs of it.
+  if (places[here]) places[here] = { ...places[here], state }
+
+  for (const [index, each] of places.entries()) {
+    const own = states.get(each.screen) ?? []
+
+    if (!own.includes(each.state)) {
+      places[index] = { ...each, state: own[0] ?? 'default' }
+    }
+  }
+  if (view.isAll) {
+    // Every state there is of a screen, after the screens themselves.
+    for (const name of screens) {
+      for (const its of states.get(name) ?? []) {
+        if (!places.some(one => one.screen === name && one.state === its)) {
+          places.push({ screen: name, state: its, isLeading: false, text: '' })
+        }
+      }
+    }
+  }
 
   // The one looked at first, then its neighbours, then the rest.
   const place = Math.max(screens.indexOf(screen ?? ''), 0)
@@ -286,19 +442,46 @@ export async function gather(
     return its.includes(state) ? state : (its[0] ?? state)
   }
 
+  const every = screens.flatMap(name =>
+    (states.get(name) ?? []).map(its => ({
+      screen: name,
+      state: its,
+      pick: 'original' as const,
+    })),
+  )
   const wanted: Omit<Drawn, keyof Picture>[] = [
     ...(screen === undefined ? [] : [{ screen, state, pick: 'original' as const }]),
     ...picks.map(pick => ({ screen: screen!, state: stateIn(pick), pick })),
+    ...places
+      .filter((_, index) => view.isAll || Math.abs(index - here) <= NEAR)
+      .map(each => ({
+        screen: each.screen,
+        state: each.state,
+        pick: 'original' as const,
+      })),
     ...near.map(({ name }) => ({
       screen: name,
       state: states.get(name)?.[0] ?? ('default' as const),
       pick: 'original' as const,
     })),
+    // A check is of all there is to see.
+    ...(mode === 'check' ? every : []),
   ]
   const shots: { shot: Shot; print: string }[] = []
   const of: Omit<Drawn, keyof Picture>[] = []
 
-  for (const each of wanted) {
+  for (const [index, each] of wanted.entries()) {
+    const isTwice = wanted
+      .slice(0, index)
+      .some(
+        one =>
+          one.screen === each.screen &&
+          one.state === each.state &&
+          one.pick === each.pick,
+      )
+
+    if (isTwice) continue
+
     const shot: Shot = {
       home,
       folder: each.pick === 'original' ? 'screens' : 'variants',
@@ -342,11 +525,39 @@ export async function gather(
   const main: Drawn | undefined =
     taken && isPast ? { ...taken, isOld: true, isComing: true } : taken
   const all = screens.flatMap(name => {
-    const found = drawn.findLast(
-      each => each.screen === name && each.pick === 'original',
+    const first = states.get(name)?.[0] ?? 'default'
+    const found = drawn.find(
+      each =>
+        each.screen === name &&
+        each.state === first &&
+        each.pick === 'original',
     )
 
     return found ? [found] : []
+  })
+  const stops: Stop[] = places.map(({ text, ...each }, index) => {
+    const its =
+      each.screen === screen && each.state === state
+        ? main
+        : drawn.find(
+            one =>
+              one.screen === each.screen &&
+              one.state === each.state &&
+              one.pick === 'original',
+          )
+
+    return {
+      ...each,
+      drawn: its,
+      // To another state of its own nothing is pressed.
+      ...(each.isLeading && places[index + 1]?.screen !== each.screen && {
+        words: wordsOn(
+          its?.capture?.pieces ?? [],
+          text,
+          places[index + 1]?.screen,
+        ),
+      }),
+    }
   })
   const options: Option[] = []
 
@@ -385,13 +596,54 @@ export async function gather(
   const pieces = main ? piecesNow(shownAs, main, html) : []
   const picked =
     mode === 'design' && main ? pieceIn(view, shownAs, main, pieces, html) : undefined
-  const piece = picked?.piece
-  const pick = mode === 'variants' ? (chosen?.pick ?? 'original') : 'original'
+  // What was pressed for stands there at once, and its file follows.
+  const time = await $.clock.now()
+  const piece = picked && {
+    ...picked.piece,
+    ...aimedOf(
+      `${home}/design/screens/${screen}.html`,
+      picked.piece.at,
+      time,
+    ),
+  }
+  const like =
+    piece && screen !== undefined
+      ? await likeCount($, home, 'screens', screen, piece.at, piece.tag)
+      : { parts: 1, screens: 1 }
+  const isBack =
+    piece !== undefined &&
+    screen !== undefined &&
+    (await canPutBack(
+      $,
+      home,
+      {
+        folder: 'screens',
+        name: screen,
+        at: piece.at,
+        tag: piece.tag,
+        isAlike: view.isOne !== true && like.parts > 1,
+      },
+      now,
+    ))
+  const system = await readSystem($, home)
   const isPicking = options.length > 0
-  // Only what they see is put in place, not what it became meanwhile.
-  const isSeen = [main, options.find(each => each.pick === pick)?.drawn].every(
-    each => each?.capture !== undefined && !each.isOld,
-  )
+  const prints = new Map<Look['pick'], string>()
+
+  if (isPicking && !isPressed && !isClaude) {
+    for (const { pick, drawn: its } of options) {
+      // Only what they see is put in place, not what it became meanwhile.
+      const isSeen = [main, its].every(
+        each => each?.capture !== undefined && !each.isOld,
+      )
+      const print =
+        isSeen || pick === 'original'
+          ? await pickPrint($, home, { screen: screen!, pick }, sums)
+          : undefined
+
+      if (print !== undefined) prints.set(pick, print)
+    }
+  }
+
   const print = main?.isOld ? '' : now
   const told: Shown = {
     ...shown,
@@ -401,9 +653,14 @@ export async function gather(
     ...(isPicking && { picked: screen }),
     ...(main?.failure && { unseen: screen }),
   }
-  const drawnOnce = [...new Set(drawn)].filter(
-    ({ pick: its }) => its === 'original',
-  )
+  // What stands beside this screen by chance is no more to look at.
+  const looked = [
+    ...new Set([
+      ...(main ? [main] : []),
+      ...all,
+      ...(mode === 'check' ? drawn.filter(each => each !== taken) : []),
+    ]),
+  ]
 
   // Of one screen together; what is of the whole app comes last.
   const placeIn = ({ screen: its }: Trouble) =>
@@ -425,24 +682,29 @@ export async function gather(
     main,
     isSimpler: UNDRAWN.test(html),
     all,
+    looked,
+    stops,
+    here,
     pieces,
     piece,
     isUnsure: picked?.isUnsure === true,
-    like:
-      piece && screen !== undefined
-        ? await likeCount($, home, 'screens', screen, piece.at, piece.tag)
-        : { parts: 1, screens: 1 },
-    system: await readSystem($, home),
+    like,
+    system: {
+      ...system,
+      tokens: system.tokens.map(token => {
+        const value = aimedToken(
+          `${home}/design/tokens.css`,
+          token.name,
+          time,
+        )
+
+        return value === undefined ? token : { ...token, value }
+      }),
+    },
     options,
-    usePrint:
-      isPicking && (isSeen || pick === 'original') && !isPressed && !isClaude
-        ? await pickPrint($, home, { screen: screen!, pick }, sums)
-        : undefined,
+    prints,
     undecided: shown.undecided,
-    byHand:
-      piece === undefined
-        ? ''
-        : (/^<[^>]*?\sstyle="([^"]*)"/.exec(html.slice(piece.at))?.[1] ?? ''),
+    canPutBack: isBack,
     job,
     jobs,
     step: isWalking ? at : -1,
@@ -456,7 +718,7 @@ export async function gather(
       ),
     ],
     troubles: [
-      ...measured(drawnOnce),
+      ...measured(looked),
       ...(critique?.findings ?? []).map(finding => ({
         from: 'critic' as const,
         screen: finding.screen,
@@ -466,8 +728,10 @@ export async function gather(
     critique,
     isStale: await isStale($, home, critique, line.systemVersion, sums),
     isJudging: shown.judging !== undefined,
-    coming: all.filter(({ isComing }) => isComing).length,
-    unseen: all.filter(({ failure }) => failure !== undefined).length,
+    coming: looked.filter(({ isComing }) => isComing).length,
+    unseen: new Set(
+      looked.flatMap(({ failure, screen: its }) => (failure ? [its] : [])),
+    ).size,
     words:
       screen === undefined
         ? undefined
@@ -507,10 +771,12 @@ const stepsOf = (history: History | null | undefined, now?: string) => {
 function measured(drawn: Drawn[]): Trouble[] {
   const found = new Map<string, Trouble>()
 
-  for (const { screen, capture, isOld } of drawn) {
+  for (const { screen, state, capture, isOld } of drawn) {
     if (isOld) continue
     for (const fault of capture?.faults ?? []) {
-      found.set(`${screen} ${fault.text}`, { from: 'measure', screen, fault })
+      found.set(`${screen} ${fault.text}`, {
+        ...{ from: 'measure', screen, state, fault },
+      })
     }
   }
 

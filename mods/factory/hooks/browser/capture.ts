@@ -144,6 +144,9 @@ export async function findBrowser(
   return undefined
 }
 
+/** A third of the largest window, in px. */
+const MOST_FOOT = 300
+
 const isPaint = (value: unknown): value is Paint =>
   isRecord(value) &&
   ['x', 'y', 'w'].every(key => typeof value[key] === 'number') &&
@@ -195,6 +198,7 @@ function answered({
   letters: given,
   pieces: parts,
   faults: wrong,
+  foot,
   ...capture
 }: Capture & { isTaken?: boolean | boolean[] }): Answered {
   // Without its letters or its parts a picture is still one.
@@ -204,6 +208,8 @@ function answered({
 
   return {
     ...capture,
+    // No window has more at its foot than it shows.
+    ...(typeof foot === 'number' && foot > 0 && foot <= MOST_FOOT && { foot }),
     ...(letters && { letters }),
     ...(pieces && { pieces }),
     ...(faults && { faults }),

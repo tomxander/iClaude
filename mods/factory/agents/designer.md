@@ -110,7 +110,7 @@ The check takes a mockup when:
 
 - it links `../tokens.css`, just so;
 - it has a `<section data-state="default">`, and a `<section data-state="...">` for every state a flow names on that screen. The element is `section`, and the only states are `default`, `empty`, `loading` and `error`;
-- its CSS, in `<style>` and in `style=""`, writes out no colour and no `px`, `rem` or `em` length. That goes for hex, `rgb()`, `hsl()`, `oklch()` and the like, named colours such as `white`, values inside your own custom properties, and fallbacks such as `var(--space-2, 8px)`. Every one is a `var()` that `tokens.css` declares. Allowed as they are: `0`, `1px`, percentages, `fr`, `ch`, viewport units, plain numbers such as a line height, `transparent`, `currentColor`, the conditions of `@media` and `@container`, and drawing inside an inline `<svg>`. `calc()` and `color-mix()` over tokens are fine.
+- its CSS, in `<style>` and in `style=""`, writes out no colour and no `px`, `rem` or `em` length. That goes for hex, `rgb()`, `hsl()`, `oklch()` and the like, named colours such as `white`, values inside your own custom properties, and fallbacks such as `var(--space-2, 8px)`. Every one is a `var()` that `tokens.css` declares. Allowed as they are: `0`, `1px`, percentages, `fr`, `ch`, viewport units, plain numbers such as a line height, `transparent`, `currentColor`, the conditions of `@media` and `@container`, and drawing inside an inline `<svg>`. `calc()` and `color-mix()` over tokens are fine. A value in a `style=""` that is followed by `/* by hand */` was set by the person in the studio: it may stand as it is. Keep it and its mark, unless they ask for something else there, and never write that mark yourself.
 
 And because of how it is shown:
 

@@ -17,6 +17,9 @@ import { placeOf } from './place'
 const NO_LINE =
   'This project has no factory line. The person starts one with /factory and their app idea.'
 
+/** The longest that a finding's title can be, in letters. */
+const MOST_TITLE = 60
+
 /** What Claude is told where there is no line that can be read. */
 const withoutLine = (kept: Exclude<Kept, { kind: 'line' }>) =>
   kept.kind === 'none' ? NO_LINE : DAMAGED[kept.what]
@@ -125,7 +128,7 @@ function critiqueFrom(
         continue
       }
 
-      const { area, screen, text } = finding
+      const { area, screen, title, text } = finding
 
       if (!isArea(area)) {
         problems.push(`${name}.area must be one of ${AREAS.join(', ')}.`)
@@ -145,6 +148,9 @@ function critiqueFrom(
         findings.push({
           area,
           ...(screen === undefined ? {} : { screen: screen as string }),
+          // The studio has words of its own where there is none.
+          ...(typeof title === 'string' &&
+            title.trim() !== '' && { title: title.trim().slice(0, MOST_TITLE) }),
           text: text.trim(),
         })
       }

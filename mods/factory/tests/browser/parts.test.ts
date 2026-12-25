@@ -17,8 +17,10 @@ const CARD: Piece = {
   h: 80,
   fill: 'rgb(1, 2, 3)',
   padding: [8, 8, 8, 8],
+  margin: [-4, 0, 16, 0],
   gap: 4,
   radius: 12,
+  corners: [12, 12, 0, 0],
 }
 const LINK: Piece = {
   at: 180,
@@ -35,6 +37,7 @@ const LINK: Piece = {
   ink: 'rgba(1, 2, 3, 0.5)',
   size: 16,
   weight: 700,
+  leading: 24,
   align: 'center',
 }
 const HIDDEN: Piece = { ...CARD, at: 300, isHidden: true, x: 0, y: 0, w: 0, h: 0 }
@@ -93,7 +96,10 @@ describe('piecesFrom', () => {
           size: null,
           weight: 'bold',
           align: 'justify',
+          leading: '24px',
           padding: [1, 2, 3],
+          margin: [1, 2, 3, 'auto'],
+          corners: [1, 2, 3, -4],
           gap: -4,
           isHidden: 'yes',
           extra: 'x',

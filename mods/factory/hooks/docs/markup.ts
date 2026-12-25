@@ -1,4 +1,4 @@
-import type { PieceStyle } from '../../types'
+import type { Corner, PieceStyle, Setting, Side } from '../../types'
 
 /** An attribute of a tag, and where in the file it and its value stand. */
 export type Attribute = {
@@ -516,7 +516,8 @@ function declarationsIn(style: string): Declaration[] {
   return found
 }
 
-type Look = Exclude<keyof PieceStyle, 'isHidden'>
+/** What a part looks like that a setting is for. */
+export type Look = Exclude<keyof PieceStyle, 'isHidden'>
 
 /** The property each is set by, and every other way of writing the same. */
 const PROPERTIES: Record<Look, [property: string, others: RegExp]> = {
@@ -524,13 +525,81 @@ const PROPERTIES: Record<Look, [property: string, others: RegExp]> = {
   ink: ['color', /^$/],
   size: ['font-size', /^$/],
   weight: ['font-weight', /^$/],
+  leading: ['line-height', /^$/],
   align: ['text-align', /^$/],
   padding: ['padding', /^padding-/],
+  margin: ['margin', /^margin-/],
   gap: ['gap', /^(?:row|column|grid|grid-row|grid-column)-gap$/],
   radius: ['border-radius', /^border-(?:[a-z]+-[a-z]+)-radius$/],
 }
 
 const LOOKS = Object.keys(PROPERTIES) as Look[]
+
+/** Clockwise, as CSS counts them. */
+export const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
+export const CORNERS: Corner[] = [
+  'topLeft',
+  'topRight',
+  'bottomRight',
+  'bottomLeft',
+]
+
+/** The property of one side or one corner of those that have some. */
+const EDGES: Partial<Record<Look, Record<string, string>>> = {
+  padding: Object.fromEntries(SIDES.map(side => [side, `padding-${side}`])),
+  margin: Object.fromEntries(SIDES.map(side => [side, `margin-${side}`])),
+  radius: {
+    topLeft: 'border-top-left-radius',
+    topRight: 'border-top-right-radius',
+    bottomRight: 'border-bottom-right-radius',
+    bottomLeft: 'border-bottom-left-radius',
+  },
+}
+
+/**
+ * Stands behind a value the person typed where the design has none like it, so
+ * that the check of the design lets it be and Claude knows whose it is.
+ */
+export const BY_HAND = '/* by hand */'
+
+/** No more than one word: nothing can run out of its declaration. */
+const PLAIN = /^(?:#[\da-f]{3,8}|-?[\d.]+(?:px|rem|em|%)?|left|center|right)$/i
+
+/** A value as it stands in a `style`. */
+function written(look: Look, value: string | number): string {
+  const text = String(value)
+
+  if (/^--[\w-]+$/.test(text)) return `var(${text})`
+  if (!PLAIN.test(text)) throw new Error(`${look} can't be written so.`)
+
+  return look === 'weight' || look === 'align' ? text : `${text} ${BY_HAND}`
+}
+
+/** One of the declarations asked for; none of a value that is taken out. */
+type Wish = {
+  look: Look
+  property: string
+  others?: RegExp
+  value: string | number | null
+}
+
+function wishesOf(wanted: PieceStyle): Wish[] {
+  return LOOKS.flatMap((look): Wish[] => {
+    const value = wanted[look]
+    const [property, others] = PROPERTIES[look]
+
+    if (value === undefined) return []
+    if (value === null || typeof value !== 'object') {
+      return [{ look, property, others, value }]
+    }
+
+    return Object.entries(EDGES[look] ?? {}).flatMap(([edge, its]) => {
+      const one = (value as Record<string, Setting | undefined>)[edge]
+
+      return one === undefined ? [] : [{ look, property: its, value: one }]
+    })
+  })
+}
 
 const isHiding = ({ property, value }: Declaration) =>
   property === 'display' && /^none\b/.test(value)
@@ -540,27 +609,18 @@ const isHiding = ({ property, value }: Declaration) =>
  * what is set comes last, for it to hold over a shorthand that stays.
  */
 function restyled(style: string, wanted: PieceStyle): string {
-  const asked = LOOKS.filter(look => wanted[look] !== undefined)
+  const asked = wishesOf(wanted)
   const kept = declarationsIn(style).filter(declaration => {
     if (wanted.isHidden !== undefined && isHiding(declaration)) return false
 
-    return !asked.some(look => {
-      const [property, others] = PROPERTIES[look]
-
-      return (
-        declaration.property === property || others.test(declaration.property)
-      )
-    })
+    return !asked.some(
+      ({ property, others }) =>
+        declaration.property === property || others?.test(declaration.property),
+    )
   })
-  const set = asked.flatMap(look => {
-    const value = wanted[look]
-
-    if (value === null) return []
-
-    const isToken = typeof value === 'string' && value.startsWith('--')
-
-    return `${PROPERTIES[look][0]}: ${isToken ? `var(${value})` : value}`
-  })
+  const set = asked.flatMap(({ look, property, value }) =>
+    value === null ? [] : [`${property}: ${written(look, value)}`],
+  )
 
   return [
     ...kept.map(({ text }) => text),
@@ -573,6 +633,16 @@ function restyled(style: string, wanted: PieceStyle): string {
 const isSaid = (style: string, next: string) =>
   JSON.stringify(declarationsIn(style)) ===
   JSON.stringify(declarationsIn(next))
+
+/** Takes the `style` out of a tag. */
+function withoutStyle(html: string, { span: [from, to] }: Attribute): Splice[] {
+  // Between two attributes that stand close, as in `a="…"style="…"b`, the
+  // blank before it stays, for them not to become one.
+  const isApart = /^[\s>]/.test(html.slice(to, to + 1))
+  const at = isApart ? html.slice(0, from).trimEnd().length : from
+
+  return [{ at, was: html.slice(at, to), is: '' }]
+}
 
 /** Gives an element the look asked for, by the `style` of its tag. */
 export function setStyle(
@@ -602,18 +672,41 @@ export function setStyle(
 
   const [from, to] = attribute.span
 
-  if (next === '') {
-    // Between two attributes that stand close, as in `a="…"style="…"b`, the
-    // blank before it stays, for them not to become one.
-    const isApart = /^[\s>]/.test(html.slice(to, to + 1))
-
-    return splice(isApart ? html.slice(0, from).trimEnd().length : from, to, '')
-  }
+  if (next === '') return withoutStyle(html, attribute)
   if (attribute.inner && attribute.quote) {
     return splice(...attribute.inner, value)
   }
 
   return splice(from, to, `style="${value}"`)
+}
+
+const styleIn = ({ attributes }: Element) =>
+  attributes.find(({ name }) => name === 'style')
+
+/** The `style` of an element as its file has it; '' without one. */
+export function styleText(html: string, element: Element): string {
+  const its = styleIn(element)
+
+  return its ? html.slice(...its.span) : ''
+}
+
+/** Gives an element the `style` that `styleText` read of it before. */
+export function setStyleText(
+  html: string,
+  element: Element,
+  text: string,
+): Splice[] {
+  const its = styleIn(element)
+  const was = styleText(html, element)
+
+  if (was === text) return []
+  if (!its) {
+    return [{ at: element.at + 1 + element.tag.length, was: '', is: ` ${text}` }]
+  }
+
+  return text === ''
+    ? withoutStyle(html, its)
+    : [{ at: its.span[0], was, is: text }]
 }
 
 /**
@@ -653,3 +746,47 @@ export const movedTo = (splices: Splice[], at: number): number =>
   splices
     .filter(splice => splice.at + splice.was.length <= at)
     .reduce((to, { was, is }) => to + is.length - was.length, at)
+
+/**
+ * The changes that come to the same as `one` and then `two`, each being of the
+ * text the ones before it left; undefined where `two` is of another text.
+ */
+export function joined(one: Splice[], two: Splice[]): Splice[] | undefined {
+  // All of them where they stand in the text between the two.
+  const all = [
+    ...reversed(one).map(splice => ({ splice, isFirst: true })),
+    ...two.map(splice => ({ splice, isFirst: false })),
+  ].toSorted((a, b) => a.splice.at - b.splice.at)
+  const found: Splice[] = []
+  let moved = 0
+
+  for (let next = 0; next < all.length; ) {
+    const start = all[next]!.splice.at
+    const group: typeof all = []
+    let text = ''
+
+    // Those that touch are one change, and leave no letter between them out.
+    while (next < all.length && all[next]!.splice.at <= start + text.length) {
+      const { at, was } = all[next]!.splice
+
+      text += was.slice(start + text.length - at)
+      group.push(all[next++]!)
+    }
+
+    const made = (isFirst: boolean) =>
+      apply(
+        text,
+        group
+          .filter(each => each.isFirst === isFirst)
+          .map(({ splice }) => ({ ...splice, at: splice.at - start })),
+      )
+    const was = made(true)
+    const is = made(false)
+
+    if (was === undefined || is === undefined) return undefined
+    if (was !== is) found.push({ at: start + moved, was, is })
+    moved += was.length - text.length
+  }
+
+  return found
+}

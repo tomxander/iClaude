@@ -3,868 +3,306 @@
 /* @jsxFrag Fragment */
 import type { EngineInterface, RenderElement } from 'claude-code'
 
-import type { Outcome, Piece, PieceStyle, SystemPart } from '../../types'
-import { parseColour } from '../checks/colour'
-import type { Rgb } from '../checks/colour'
-import { ENOUGH, hexOf, lengthIn } from '../checks/token-colour'
-import type { ColourToken } from '../checks/token-colour'
-import { inOneLine } from '../docs/tokens'
-import type { Token } from '../docs/tokens'
+import type { Fault, View } from '../../types'
 import { oneLine } from '../guide/unseen'
-import { editDesign, tokensFor } from '../line/studio-edit'
-import { placeOf } from '../line/place'
 import { press } from '../panes/press'
 import { look } from '../panes/view'
-import { ENDS, dot, icon, swatch } from './drawn'
-import { showNow, showUnsure } from './gather'
+import {
+  EDGE,
+  halves,
+  heading,
+  inset,
+  said,
+  section,
+  OUT,
+  openedHead,
+  opener,
+} from './controls'
+import { lookFor, numbered, placeIn, sign } from './drawn'
+import { partOf } from './gather'
 import type { Studio, Trouble } from './gather'
-import { AREAS, inWords, nameOf, px, titleOf } from './names'
-import { chips, heading, line, setting, tool } from './parts'
-import type { Choice, Kit } from './parts'
-import { shadesOf } from './shades'
+import { lookPanel } from './look'
+import { PROBLEMS, inWords, shortened, titleOf } from './names'
+import { room, rule, tile, within } from './parts'
+import type { Kit } from './parts'
+import { pickedFoot, pickedPanel } from './picked'
 
-/** Says why a change was not made, or what came with it; one made is seen. */
-export function tell(
-  $: EngineInterface,
-  { is, text, isWarning }: Outcome,
-): void {
-  if (is === 'failed' || isWarning) {
-    $.ui.toast(text)
-  }
+const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`)
+
+/** Goes to another step of the job that is walked. */
+function walkTo($: EngineInterface, { job, has }: Studio, at: number) {
+  const step = job!.steps[at]!
+
+  return has(step)
+    ? look($, { step: at, section: 0 })
+    : $.ui.toast(`${titleOf(step.screen, step.state)} is not drawn yet.`)
 }
 
-/** Has a setting's choices opened, or closed where they are open. */
-function open($: EngineInterface, { view }: Studio, id: string) {
-  return look($, { open: view.open === id ? null : id })
-}
+/** What can be pressed on a screen: what leads on, and what does nothing. */
+type Presses = { leading: { name: string; to: string }[]; idle: string[] }
 
-/** The same for what can be changed: where that can't be now, it says why. */
-function openToChange($: EngineInterface, studio: Studio, id: string) {
-  if (studio.mayEdit) return open($, studio, id)
-  $.ui.toast(studio.notNow)
-
-  return undefined
-}
-
-/** The choices that are open, which are none where nothing can be changed. */
-const openIn = ({ view, mayEdit }: Studio) => (mayEdit ? view.open : null)
-
-/** What a setting is called in a `style`, to know those set by hand. */
-const PROPERTY = {
-  fill: /(?:^|;)\s*background/,
-  ink: /(?:^|;)\s*color/,
-  size: /(?:^|;)\s*font-size/,
-  weight: /(?:^|;)\s*font-weight/,
-  align: /(?:^|;)\s*text-align/,
-  padding: /(?:^|;)\s*padding/,
-  gap: /(?:^|;)\s*gap/,
-  radius: /(?:^|;)\s*border-radius/,
-}
-
-const hexOfCss = (css: string): string | undefined => {
-  const colour = parseColour(css)
-
-  return colour && colour.alpha > 0 ? hexOf(colour.rgb) : undefined
-}
-
-/** Colours as dots, eight to a row, as many rows as they take. */
-function palette(
-  { Box, Button, Svg }: Kit,
-  of: string,
-  all: { id: string; name: string; colour: string; isOn: boolean; set: () => unknown }[],
-): RenderElement {
-  const rows = Array.from({ length: Math.ceil(all.length / 8) }, (_, at) =>
-    all.slice(at * 8, at * 8 + 8),
-  )
-
-  return (
-    <Box flexDirection="column" width="100%" paddingBottom={0.5}>
-      {rows.map(row => (
-        <Box width="100%" justifyContent="space-between">
-          {row.map(({ id, name, colour, isOn, set }) => (
-            <Button
-              key={`${of}-${id}`}
-              plain
-              label={`${name}${isOn ? ', chosen' : ''}`}
-              onPress={() => void set()}
-            >
-              <Svg
-                source={swatch(colour, isOn)}
-                alt={name}
-                width={20}
-                height={24}
-              />
-            </Button>
-          ))}
-          {/* As many places in each row, for them to stand under each other. */}
-          {Array.from({ length: rows.length > 1 ? 8 - row.length : 0 }, () => (
-            <Svg source={icon('minus', true, 20).replace(/<g.*<\/g>/, '')} alt="" width={20} height={24} />
-          ))}
-        </Box>
-      ))}
-    </Box>
-  )
-}
-
-/** In place of a value that the next picture tells. */
-const COMING = '…'
-
-/** What a token's value is as a length, for those that are one. */
-const lengths = (all: Token[], kind: 'size' | 'space' | 'corner') =>
-  tokensFor(kind, all)
-    .flatMap(token => {
-      const length = lengthIn(token.value, all)
-
-      return length === undefined ? [] : [{ token, length }]
-    })
-    .toSorted((one, other) => one.length - other.length)
-
-/** The settings of the part that is picked: only what it has. */
-function pieceSettings(
-  $: EngineInterface,
-  kit: Kit,
-  studio: Studio,
-): RenderElement {
-  const { Box, Text, Input } = kit
-  const { view, system, like, seen, mayEdit, isUnsure } = studio
-  const piece = studio.piece!
-  const screen = studio.screen!
-  const isOne = view.isOne === true || like.parts < 2
-  const target = {
-    folder: 'screens' as const,
-    name: screen,
-    at: piece.at,
-    tag: piece.tag,
-    isAlike: !isOne,
-  }
-  const now = openIn(studio)
-  /** Makes the change; `shown` is what the part is then, for all to see. */
-  const edit = async (change: PieceStyle, shown: Partial<Piece> = {}) => {
-    if (!mayEdit) return $.ui.toast(studio.notNow)
-
-    const came = await editDesign($, await placeOf($), seen, {
-      do: 'style',
-      ...target,
-      style: change,
-    })
-    tell($, came)
-    if (came.is === 'done') {
-      // What it was before is not known here.
-      if (Object.values(change).includes(null)) await showUnsure($)
-      else await showNow($, shown)
-    }
-  }
-  const say = async (to: string) => {
-    if (to.trim() === '' || to.trim() === piece.words) return
-    if (!mayEdit) return $.ui.toast(studio.notNow)
-
-    const came = await editDesign($, await placeOf($), seen, {
-      do: 'words',
-      ...target,
-      from: piece.words!,
-      to: to.trim(),
-    })
-    tell($, came)
-    if (came.is === 'done') await showNow($, { words: to.trim() })
-  }
-  /** Takes back what was set by hand, however long ago that was. */
-  const asItWas = (id: keyof typeof PROPERTY): Choice[] =>
-    PROPERTY[id].test(studio.byHand)
-      ? [
-          {
-            id: 'as-it-was',
-            label: 'As it was',
-            isOn: false,
-            set: () => edit({ [id]: null }),
-          },
-        ]
-      : []
-
-  const colour = (id: 'fill' | 'ink', name: string, css: string) => {
-    const hex = hexOfCss(css)
-    // Of two names for one colour, the one that is meant for this.
-    const fits = ({ isText }: ColourToken) => isText === (id === 'ink')
-    const own = system.colours.filter(({ solid }) => solid)
-    const same = own.filter(({ solid }) => hexOf(solid as Rgb) === hex)
-    const found = same.find(fits) ?? same[0]
-    // Two names for one colour are one choice.
-    const all = own.filter((each, at) => {
-      const its = hexOf(each.solid as Rgb)
-
-      return its === hex
-        ? each === found
-        : own.findIndex(
-            one => fits(one) === fits(each) && hexOf(one.solid as Rgb) === its,
-          ) === at &&
-            (fits(each) ||
-              !own.some(one => fits(one) && hexOf(one.solid as Rgb) === its))
-    })
-
-    if (all.length === 0) return false
-
-    return setting(
-      kit,
-      {
-        id,
-        name,
-        // A name for text says nothing of a fill.
-        value: isUnsure ? COMING : found && fits(found) ? nameOf(found.token) : (hex?.toUpperCase() ?? 'None'),
-        end: (
-          <kit.Svg source={dot(isUnsure ? '#80808000' : (hex ?? '#80808000'))} alt="" width={17} height={24} />
-        ),
-        isOpen: now === id,
-        toggle: () => openToChange($, studio, id),
-      },
-      now === id && (
-        <Box flexDirection="column" width="100%">
-          {palette(
-            kit,
-            id,
-            all.map(each => ({
-              id: each.name,
-              name: nameOf(each.token),
-              colour: hexOf(each.solid as Rgb),
-              isOn: !isUnsure && each === found,
-              set: () =>
-                edit(
-                  { [id]: each.token.name },
-                  { [id]: hexOf(each.solid as Rgb) },
-                ),
-            })),
-          )}
-          {asItWas(id).length > 0 && chips(kit, id, asItWas(id))}
-        </Box>
-      ),
-    )
-  }
-  const length = (
-    id: 'size' | 'padding' | 'gap' | 'radius',
-    name: string,
-    kind: 'size' | 'space' | 'corner',
-    is: number,
-    value = px(is),
-  ) => {
-    const seenLengths = new Set<number>()
-    const all = lengths(system.tokens, kind).filter(({ length: each }) => {
-      // Two names for one length are one choice.
-      if (seenLengths.has(each) || each > 200) return false
-      seenLengths.add(each)
-
-      return true
-    })
-
-    return setting(
-      kit,
-      {
-        id,
-        name,
-        value: isUnsure ? COMING : value,
-        isOpen: now === id,
-        toggle: () => openToChange($, studio, id),
-      },
-      chips(kit, id, [
-        ...all.map(({ token, length: each }) => ({
-          id: token.name,
-          label: String(Math.round(each * 10) / 10),
-          isOn: !isUnsure && Math.abs(each - is) < 0.5,
-          set: () =>
-            edit(
-              { [id]: token.name },
-              { [id]: id === 'padding' ? [each, each, each, each] : each },
-            ),
-        })),
-        ...asItWas(id),
-      ]),
-    )
-  }
-  const oneOf = <T extends string | number>(
-    id: 'weight' | 'align',
-    name: string,
-    all: [T, string][],
-    is: T,
-  ) =>
-    setting(
-      kit,
-      {
-        id,
-        name,
-        value: isUnsure
-          ? COMING
-          : (all.find(([value]) => value === is)?.[1] ?? String(is)),
-        isOpen: now === id,
-        toggle: () => openToChange($, studio, id),
-      },
-      chips(kit, id, [
-        ...all.map(([value, label]) => ({
-          id: String(value),
-          label,
-          isOn: !isUnsure && value === is,
-          set: () => edit({ [id]: value }, { [id]: value }),
-        })),
-        ...asItWas(id),
-      ]),
-    )
-  const padding = piece.padding
-  const isEven = padding?.every(each => Math.abs(each - padding[0]) < 0.5)
-  const isHidden = piece.isHidden === true
-
-  return (
-    <Box flexDirection="column">
-      {heading(
-        kit,
-        piece.name,
-        isHidden
-          ? `${piece.kind}, hidden`
-          : `${piece.kind}, ${Math.round(piece.w)} × ${Math.round(piece.h)}`,
-        tool(
-          kit,
-          'done',
-          'close',
-          'Stop changing this part',
-          true,
-          () => look($, { piece: null, open: null }),
-          ENDS.close,
-        ),
-      )}
-      {piece.words !== undefined && !isHidden && (
-        <Box flexDirection="column" width="100%" paddingBottom={0.5}>
-          <Input
-            key={`words-${piece.at}-${piece.words}`}
-            value={piece.words}
-            submitLabel="change"
-            onSubmit={text => void say(text)}
-          />
-        </Box>
-      )}
-      {piece.words === undefined && !isHidden && /^(Button|Link)$/.test(piece.kind) && (
-        <Box width="100%" paddingBottom={0.5}>
-          <Text size="footnote" dimColor>
-            To change its words, ask Claude below.
-          </Text>
-        </Box>
-      )}
-      {like.parts > 1 &&
-        setting(
-          kit,
-          {
-            id: 'reach',
-            name: 'Applies to',
-            value: isOne
-              ? 'Only this'
-              : `All ${like.parts} alike`,
-            isOpen: now === 'reach',
-            toggle: () => openToChange($, studio, 'reach'),
-          },
-          chips(kit, 'reach', [
-            {
-              id: 'all',
-              label:
-                like.screens > 1
-                  ? `All ${like.parts}, on ${like.screens} screens`
-                  : `All ${like.parts} alike`,
-              isOn: !isOne,
-              set: () => look($, { isOne: false }),
-            },
-            {
-              id: 'one',
-              label: 'Only this',
-              isOn: isOne,
-              set: () => look($, { isOne: true }),
-            },
-          ]),
-        )}
-      {!isHidden && piece.fill !== undefined && colour('fill', 'Fill', piece.fill)}
-      {!isHidden && piece.ink !== undefined && colour('ink', 'Text', piece.ink)}
-      {!isHidden &&
-        piece.size !== undefined &&
-        length('size', 'Text size', 'size', piece.size)}
-      {!isHidden &&
-        piece.weight !== undefined &&
-        oneOf(
-          'weight',
-          'Weight',
-          [
-            [400, 'Regular'],
-            [600, 'Medium'],
-            [700, 'Bold'],
-          ],
-          piece.weight >= 700 ? 700 : piece.weight >= 500 ? 600 : 400,
-        )}
-      {!isHidden &&
-        piece.align !== undefined &&
-        oneOf(
-          'align',
-          'Align',
-          [
-            ['left', 'Left'],
-            ['center', 'Centre'],
-            ['right', 'Right'],
-          ],
-          piece.align,
-        )}
-      {!isHidden &&
-        padding !== undefined &&
-        length(
-          'padding',
-          'Space inside',
-          'space',
-          isEven ? padding[0] : -1,
-          isEven ? px(padding[0]) : 'Mixed',
-        )}
-      {!isHidden &&
-        piece.gap !== undefined &&
-        length('gap', 'Space between', 'space', piece.gap)}
-      {!isHidden &&
-        piece.radius !== undefined &&
-        length('radius', 'Corners', 'corner', piece.radius)}
-      {line(
-        kit,
-        <Text>{isHidden ? 'Hidden' : 'Shown'}</Text>,
-        tool(
-          kit,
-          'hide',
-          isHidden ? 'hidden' : 'shown',
-          isHidden ? 'Show' : 'Hide',
-          true,
-          // Whether it is hidden is read from its file.
-          () => edit({ isHidden: !isHidden }),
-          ENDS.shown,
-        ),
-      )}
-    </Box>
-  )
-}
-
-const PARTS: [Exclude<SystemPart, 'components'>, string][] = [
-  ['colour', 'Colours'],
-  ['type', 'Text sizes'],
-  ['space', 'Spaces'],
-  ['shape', 'Corners'],
-]
-
-const GROUPS = { type: 'text', space: 'space', shape: 'radius' } as const
-
-/** The values of a group that are shown before the rest are asked for. */
-const MOST_VALUES = 8
-
-/** The values of the app itself, which every screen reads. */
-function appSettings(
-  $: EngineInterface,
-  kit: Kit,
-  studio: Studio,
-): RenderElement {
-  const { Box, Text, Button, Input, Svg } = kit
-  const { view, system, seen, mayEdit } = studio
-  const now = openIn(studio)
-  const part =
-    view.part === undefined || view.part === 'components' ? 'colour' : view.part
-  const set = async ({ name, value }: Token, to: string) => {
-    if (to.trim() === '' || to.trim() === value) return
-    if (!mayEdit) return $.ui.toast(studio.notNow)
-
-    const came = await editDesign($, await placeOf($), seen, {
-      do: 'token',
-      name,
-      from: value,
-      to: to.trim(),
-    })
-    tell($, came)
-  }
-  const typed = (token: Token) => (
-    <Box flexDirection="column" width="100%" paddingBottom={0.5}>
-      <Input
-        key={`value-${token.name}-${token.value}`}
-        value={inOneLine(token.value)}
-        submitLabel="set"
-        onSubmit={text => void set(token, text)}
-      />
-    </Box>
-  )
-  const isAll = view.isMore === true
-  let rest = 0
-  /** The first of a long list, and all of it once that is asked for. */
-  const some = <T,>(all: T[], isFirst: (one: T) => boolean = () => true): T[] => {
-    const first = all.filter(isFirst).slice(0, MOST_VALUES)
-
-    rest = all.length - first.length
-
-    return isAll || rest < 2 ? all : first.length > 0 ? first : all
-  }
-  // What text on a colour is written in comes after the colours there are.
-  const sorted = system.colours.toSorted(
-    (one, other) =>
-      Number(one.name.startsWith('on-')) - Number(other.name.startsWith('on-')),
-  )
-  const colours = part !== 'colour' ? [] : some(sorted).map(({ token, solid, isText, ratio, fails }) => {
-    const id = token.name
-    const isOpen = now === id
-
-    if (!solid) {
-      return setting(
-        kit,
-        {
-          id,
-          name: nameOf(token),
-          value: '',
-          isMinor: true,
-          isOpen,
-          toggle: () => openToChange($, studio, id),
-        },
-        typed(token),
-      )
-    }
-
-    const hex = hexOf(solid)
-    const { tones, hues } = isOpen ? shadesOf(solid) : { tones: [], hues: [] }
-
-    return setting(
-      kit,
-      {
-        id,
-        name: nameOf(token),
-        value: hex.toUpperCase(),
-        end: <kit.Svg source={dot(hex)} alt="" width={17} height={24} />,
-        isMinor: true,
-        isOpen,
-        toggle: () => openToChange($, studio, id),
-      },
-      isOpen && (
-        <Box flexDirection="column">
-          {palette(
-            kit,
-            id,
-            [...tones, ...hues].map((colour, at) => ({
-              id: String(at),
-              name: colour,
-              colour,
-              // It stands in both rows, and is marked where it has its place.
-              isOn: colour === hex && at < tones.length,
-              set: () => set(token, colour),
-            })),
-          )}
-          {typed(token)}
-          {isText && ratio !== undefined && (
-            <Box width="100%" paddingBottom={0.5}>
-              <Text size="footnote" dimColor>
-                {fails
-                  ? `Hard to read: ${ratio.toFixed(1)} to 1, it needs ${ENOUGH}`
-                  : `Easy to read: ${ratio.toFixed(1)} to 1`}
-              </Text>
-            </Box>
-          )}
-        </Box>
-      ),
-    )
-  })
-  const measures =
-    part === 'colour'
+/** The buttons and links in the words they show, each once. */
+function pressesOn({ pieces }: Studio): Presses {
+  const all = pieces.flatMap(({ kind, name, words = name, to, ...piece }) =>
+    piece.isHidden ||
+    piece.w <= 0 ||
+    (to === undefined && !/^(Button|Link)$/.test(kind))
       ? []
-      : some(
-          system.tokens.filter(({ group }) => group === GROUPS[part]),
-          // The steps come first; what else is one length says little to most.
-          token => part !== 'space' || /^\d+$/.test(nameOf(token)),
-        ).map(token => {
-            const length = lengthIn(token.value, system.tokens)
-
-            return setting(
-              kit,
-              {
-                id: token.name,
-                name: part === 'space' && /^\d+$/.test(nameOf(token)) ? `Step ${nameOf(token)}` : nameOf(token),
-                value:
-                  length === undefined
-                    ? oneLine(inOneLine(token.value), 14)
-                    : px(length),
-                isMinor: true,
-                isOpen: now === token.name,
-                toggle: () => openToChange($, studio, token.name),
-              },
-              typed(token),
-            )
-          })
-
-  return (
-    <Box flexDirection="column">
-      {heading(kit, 'The app', 'Used on every screen')}
-      {PARTS.map(([id, label]) => (
-        <Box flexDirection="column">
-          <Button
-            key={`part-${id}`}
-            plain
-            label={`${label}${id === part ? ', open' : ''}`}
-            onPress={() => void look($, { part: id, open: null })}
-          >
-            {line(
-              kit,
-              <Text weight="medium">{label}</Text>,
-              <Svg
-                source={icon(id === part ? 'down' : 'go', false, ENDS.go)}
-                alt=""
-                width={ENDS.go}
-                height={28}
-              />,
-            )}
-          </Button>
-          {id === part && (
-            <Box flexDirection="column" paddingBottom={0.5}>
-              {part === 'colour' ? colours : measures}
-              {rest > 1 && (
-                <Button
-                  key="more-values"
-                  plain
-                  label={isAll ? 'Fewer' : `${rest} more`}
-                  onPress={() => void look($, { isMore: !isAll })}
-                >
-                  {line(
-                    kit,
-                    <Text dimColor>{isAll ? 'Fewer' : `${rest} more`}</Text>,
-                    false,
-                  )}
-                </Button>
-              )}
-            </Box>
-          )}
-        </Box>
-      ))}
-    </Box>
+      : [{ name: words, to }],
   )
-}
+  const leading = all.flatMap(({ name, to }) =>
+    to === undefined ? [] : [{ name, to }],
+  )
 
-const STATES = {
-  default: 'As usual',
-  empty: 'Empty',
-  loading: 'Loading',
-  error: 'Error',
-} as const
-
-/** On what the screens are looked at. */
-function sizeSetting(
-  $: EngineInterface,
-  kit: Kit,
-  studio: Studio,
-): RenderElement {
-  const { view } = studio
-
-  return setting(
-    kit,
-    {
-      id: 'width',
-      name: 'Size',
-      value: view.width === 390 ? 'Phone' : 'Laptop',
-      isOpen: view.open === 'width',
-      toggle: () => open($, studio, 'width'),
-    },
-    chips(
-      kit,
-      'width',
-      (
-        [
-          [390, 'Phone'],
-          [1440, 'Laptop'],
-        ] as const
-      ).map(([width, label]) => ({
-        id: String(width),
-        label,
-        isOn: view.width === width,
-        set: () => look($, { width }),
-      })),
+  return {
+    leading: leading.filter(
+      ({ name, to }, at) =>
+        leading.findIndex(each => each.name === name && each.to === to) === at,
     ),
-  )
-}
-
-/** Which of its looks a screen has on show, where it has more than one. */
-function stateSetting(
-  $: EngineInterface,
-  kit: Kit,
-  studio: Studio,
-): RenderElement | false {
-  const { view, state, states } = studio
-
-  return (
-    states.length > 1 &&
-    setting(
-      kit,
-      {
-        id: 'state',
-        name: 'Shows',
-        value: STATES[state],
-        isOpen: view.open === 'state',
-        toggle: () => open($, studio, 'state'),
-      },
-      chips(
-        kit,
-        'state',
-        states.map(each => ({
-          id: each,
-          label: STATES[each],
-          isOn: each === state,
-          set: () => look($, { state: each }),
-        })),
+    idle: [
+      ...new Set(
+        all.flatMap(({ name, to }) =>
+          to !== undefined || leading.some(each => each.name === name)
+            ? []
+            : [name],
+        ),
       ),
-    )
-  )
+    ],
+  }
 }
 
-/** How the screen on show is looked at. */
-function screenSettings(
-  $: EngineInterface,
-  kit: Kit,
-  studio: Studio,
-): RenderElement {
-  const { Box } = kit
-  const { screen, isOpen } = studio
+/** So many of what does nothing are named, for the list to be read. */
+const MOST_IDLE = 8
 
-  return (
-    <Box flexDirection="column" paddingBottom={1}>
-      {heading(
-        kit,
-        inWords(screen ?? 'Screens'),
-        isOpen ? 'Press a part of it to change it' : 'Press a part of it to look at it',
-      )}
-      {sizeSetting($, kit, studio)}
-      {stateSetting($, kit, studio)}
-    </Box>
-  )
-}
+/** A job in a few words, for a line that has no more room. */
+const MOST_JOB = 200
 
-/** The jobs of the app, and the steps of the one that is walked. */
+/**
+ * The job that is walked and what its step shows; the jobs and steps too,
+ * where no list has them.
+ */
 function previewPanel(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
+  hasList: boolean,
 ): RenderElement {
-  const { Box, Text, Button } = kit
-  const { job, jobs, step, view, has } = studio
+  const { Box, Text } = kit
+  const { job, jobs, step, has, screens } = studio
 
   if (!job) {
-    return heading(kit, 'Preview', 'There are no steps to walk through yet')
+    return (
+      <Box flexDirection="column">
+        {heading(kit, 'Preview', 'There are no jobs to walk through yet')}
+        {pressing(kit, studio)}
+      </Box>
+    )
   }
 
   const next = job.steps.findIndex((each, at) => at > step && has(each))
   const start = job.steps.findIndex(has)
+  const before = job.steps.findLastIndex((each, at) => at < step && has(each))
+  const text = job.steps[step]?.text
+  const onward = next < 0 ? undefined : job.steps[next]!
+  const listed = (
+    id: string,
+    label: string,
+    isOn: boolean,
+    onPress: () => unknown,
+    number?: number,
+  ) =>
+    tile(
+      kit,
+      {
+        id,
+        label,
+        isOn,
+        isRow: true,
+        isQuiet: false,
+        ...(number !== undefined && { number }),
+      },
+      onPress,
+    )
+
+  if (!hasList && studio.view.isMore) {
+    return (
+      <Box flexDirection="column">
+        {openedHead(kit, 'Jobs', '', () => look($, { isMore: false }))}
+        {room(kit, 1, 4)}
+        {inset(
+          kit,
+          <Box flexDirection="column">
+            {jobs.map((each, at) =>
+              listed(
+                `job-${at}`,
+                oneLine(each.job, MOST_JOB),
+                each === job,
+                () => look($, { job: at, step: 0, open: null, isMore: false }),
+              ),
+            )}
+          </Box>,
+          EDGE - OUT - 1,
+        )}
+      </Box>
+    )
+  }
 
   return (
     <Box flexDirection="column">
       {heading(
         kit,
-        'Preview',
-        'Press a link, or go on with Next',
-        start >= 0 && (
-          <Button
-            key="next"
-            label={next < 0 ? 'Start again' : 'Next'}
-            onPress={() => look($, { step: next < 0 ? start : next })}
-          />
-        ),
+        oneLine(job.job, MOST_JOB),
+        step < 0
+          ? 'Off the way of this job'
+          : `Screen ${step + 1} of ${job.steps.length}`,
+        undefined,
+        true,
       )}
-      {sizeSetting($, kit, studio)}
-      {jobs.length > 1 &&
-        setting(
-          kit,
+      {start >= 0 &&
+        halves(kit, [
           {
-            id: 'job',
-            name: 'Job',
-            value: `${jobs.indexOf(job) + 1} of ${jobs.length}`,
-            isOpen: view.open === 'job',
-            toggle: () => open($, studio, 'job'),
+            id: 'before',
+            label: 'Go back',
+            isIdle: before < 0,
+            press: () => (before < 0 ? undefined : look($, { step: before })),
           },
-          <Box flexDirection="column" paddingBottom={0.5}>
-            {jobs.map((each, at) =>
-              sentence(kit, `job-${at}`, oneLine(each.job, 80), each === job, () =>
-                look($, { job: at, step: 0, open: null }),
-              ),
-            )}
-          </Box>,
-        )}
-      <Box paddingTop={0.5} paddingBottom={0.5} width="100%">
-        <Text weight="medium">{oneLine(job.job, 200)}</Text>
-      </Box>
-      {job.steps.map((each, at) => {
-        const title = `${at + 1}. ${titleOf(each.screen, each.state)}`
-
-        return sentence(
+          {
+            id: 'next',
+            label: next < 0 ? 'Start again' : 'Next screen',
+            press: () => look($, { step: next < 0 ? start : next }),
+          },
+        ])}
+      {start >= 0 && room(kit, 1, 14)}
+      {text &&
+        section(
           kit,
-          `step-${at}`,
-          !has(each)
-            ? `${title}, not drawn yet`
-            : at === step && each.text
-              ? `${title}. ${asSentence(oneLine(each.text, 1000))}`
-              : title,
-          at === step,
-          () =>
-            has(each)
-              ? look($, { step: at })
-              : $.ui.toast(`${titleOf(each.screen, each.state)} is not drawn yet.`),
-        )
-      })}
+          'What you should see',
+          said(kit, asSentence(oneLine(text, 1000))),
+        )}
+      {pressing(kit, studio)}
+      {hasList &&
+        onward &&
+        step >= 0 &&
+        section(
+          kit,
+          'What comes next',
+          inset(
+            kit,
+            <Box flexDirection="column">
+              <Text>{titleOf(onward.screen, onward.state)}</Text>
+              {onward.text && (
+                <Text size="footnote" dimColor>
+                  {asSentence(oneLine(onward.text, 1000))}
+                </Text>
+              )}
+            </Box>,
+          ),
+        )}
+      {!hasList &&
+        section(
+          kit,
+          'Screens in this job',
+          inset(
+            kit,
+            <Box flexDirection="column">
+              {job.steps.map((each, at) =>
+                listed(
+                  `step-${at}`,
+                  `${titleOf(each.screen, each.state)}${has(each) ? '' : ', not drawn yet'}`,
+                  at === step,
+                  () => walkTo($, studio, at),
+                  at + 1,
+                ),
+              )}
+            </Box>,
+            EDGE - OUT - 1,
+          ),
+          jobs.length > 1 &&
+            opener(kit, 'other-jobs', `All ${jobs.length} jobs`, () =>
+              look($, { isMore: true }),
+            ),
+        )}
     </Box>
   )
 }
 
-/** What the fill of a sentence stands out by, for its words to be in line. */
-const OUT = 1.125
+/** What the picture answers to, and by name what it does not. */
+function pressing(kit: Kit, studio: Studio): RenderElement | false {
+  const { Box, Text } = kit
+  const { screens } = studio
+  const { leading, idle } = pressesOn(studio)
+  const more = idle.length - MOST_IDLE
 
-/** One of a list of sentences, as long as each is; the chosen one is filled. */
-function sentence(
-  { Box, Text, Button }: Kit,
-  id: string,
-  text: string,
-  isOn: boolean,
-  onPress: () => unknown,
-): RenderElement {
-  return (
-    <Box flexDirection="column" marginLeft={-OUT}>
-      <Button
-        key={id}
-        plain
-        label={isOn ? `${text.replace(/\.$/, '')}, chosen` : text}
-        onPress={() => void onPress()}
-      >
-        <Box
-          width="100%"
-          paddingX={1}
-          paddingY={0.25}
-          borderStyle="round"
-          borderColor={isOn ? 'userMessageBackground' : 'transparent'}
-          {...(isOn && { backgroundColor: 'userMessageBackground' as const })}
-        >
-          <Text dimColor={!isOn}>{text}</Text>
-        </Box>
-      </Button>
-    </Box>
+  if (leading.length + idle.length === 0) return false
+
+  return section(
+    kit,
+    leading.length > 0
+      ? 'Press any of these on the screen'
+      : 'Nothing on this screen leads on',
+    inset(
+      kit,
+      <Box flexDirection="column">
+        {leading.map(({ name, to }, at) => (
+          <Box flexDirection="column">
+            {at > 0 && room(kit, 1, 10)}
+            <Text>{shortened(oneLine(name, 200), 60)}</Text>
+            <Text size="footnote" dimColor wrap="truncate-end">
+              {screens.includes(to)
+                ? `Goes to ${inWords(to)}`
+                : `${inWords(to)} is not drawn yet`}
+            </Text>
+          </Box>
+        ))}
+        {leading.length > 0 && idle.length > 0 && room(kit, 1, 10)}
+        {idle.length > 0 && (
+          <Text size="footnote" dimColor>
+            {`${leading.length > 0 ? 'These do' : 'In the picture these do'} nothing yet: ${idle
+              .slice(0, MOST_IDLE)
+              .map(name => shortened(oneLine(name, 200), 30))
+              .join(', ')}${more > 0 ? ` and ${more} more` : ''}.`.replace(
+              /….$/,
+              '…',
+            )}
+          </Text>
+        )}
+      </Box>,
+    ),
   )
 }
 
-/** A button that asks Claude: always there, and it says why where it can't. */
+/** A small button that asks Claude; it says why where it can't. */
 function asked(
   $: EngineInterface,
-  { Button }: Kit,
+  kit: Kit,
   { mayCheck, notNow }: Studio,
   id: string,
   label: string,
   onPress: () => unknown,
 ): RenderElement {
-  return (
-    <Button
-      key={id}
-      label={label}
-      {...(!mayCheck && { dimColor: true })}
-      onPress={() => void (mayCheck ? onPress() : $.ui.toast(notNow))}
-    />
+  return tile(
+    kit,
+    {
+      id,
+      label,
+      isOn: false,
+      isSmall: true,
+      high: 26,
+      isEdged: true,
+      isQuiet: !mayCheck,
+    },
+    () => (mayCheck ? onPress() : $.ui.toast(notNow)),
   )
 }
 
-const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`)
-
-const LETTER = { original: 'Now', a: 'A', b: 'B', c: 'C' } as const
-
+/** Before there are any: with them, the canvas says it all. */
 function variantsPanel(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
 ): RenderElement {
-  const { Box, Text } = kit
-  const { options, screen, view, seen, isOpen, state } = studio
+  const { Box } = kit
+  const { screen, view, seen, isOpen, state, mayCheck, notNow } = studio
   const ask = () =>
     press($, seen.station, {
       do: 'variants',
@@ -872,57 +310,126 @@ function variantsPanel(
       look: { screen: screen!, pick: 'original', state, width: view.width },
     })
 
-  if (options.length === 0 && !isOpen) {
-    return heading(kit, 'Variants', 'The design is approved')
-  }
-  if (options.length === 0) {
-    return (
-      <Box flexDirection="column">
-        {heading(kit, 'Variants', `Other ways to do ${inWords(screen ?? 'it')}`)}
-        <Box width="100%" paddingBottom={1}>
-          <Text dimColor>
-            Claude draws this screen in three other ways, to compare with the
-            one you have. Nothing changes until you choose.
-          </Text>
-        </Box>
-        {isOpen && screen !== undefined && (
-          <Box>{asked($, kit, studio, 'variants', 'Draw three', ask)}</Box>
-        )}
-      </Box>
-    )
-  }
+  if (!isOpen) return heading(kit, 'Variants', 'The design is approved')
 
   return (
     <Box flexDirection="column">
-      {heading(kit, 'Variants', 'Choose one, or ask for a mix')}
-      {sizeSetting($, kit, studio)}
-      {stateSetting($, kit, studio)}
-      <Box flexDirection="column" paddingTop={0.5}>
-      {options.map(({ pick, bets, why }) =>
-        sentence(
+      {heading(kit, 'Variants', `Other ways to do ${inWords(screen ?? 'it')}`)}
+      {screen !== undefined &&
+        halves(kit, [
+          {
+            id: 'variants',
+            label: 'Draw three',
+            isIdle: !mayCheck,
+            press: () => (mayCheck ? ask() : $.ui.toast(notNow)),
+          },
+        ])}
+      {room(kit, 1, 14)}
+      {section(
+        kit,
+        'What you get',
+        said(
           kit,
-          `pick-${pick}`,
-          pick === 'original'
-            ? 'Now. The screen as it is.'
-            : [
-                `${LETTER[pick]}${why === undefined ? '' : ', recommended'}.`,
-                bets && asSentence(bets),
-                why && asSentence(why),
-              ]
-                .filter(Boolean)
-                .join(' '),
-          pick === (options.find(each => each.pick === view.pick)?.pick ?? 'original'),
-          () => look($, { pick }),
+          'Claude draws this screen in three other ways, to compare with the one you have. Nothing changes until you choose.',
         ),
-      )}
-      </Box>
-      {isOpen && (
-        <Box paddingTop={0.5}>
-          {asked($, kit, studio, 'variants', 'Draw three more', ask)}
-        </Box>
       )}
     </Box>
   )
+}
+
+/** What each kind of fault is called, and what is so where there is none. */
+const FAULTS: Record<Fault['is'], [name: string, none: string]> = {
+  cut: ['Words are cut off', 'No words are cut off'],
+  overlap: ['One lies on another', 'Nothing lies on something else'],
+  wide: ['Wider than the screen', 'Every screen fits its width'],
+  uneven: ['A row is uneven', 'What is in a row is even'],
+}
+
+/** What was looked at and is as it should be; nothing that was not measured. */
+function inOrder({
+  troubles,
+  coming,
+  unseen,
+  looked,
+  system,
+  missing,
+  jobs,
+}: Studio): string[] {
+  const isMeasured =
+    looked.length > 0 &&
+    coming === 0 &&
+    unseen === 0 &&
+    looked.every(({ capture, isOld }) => capture !== undefined && !isOld)
+  const has = (is: string) =>
+    troubles.some(each => each.from === 'measure' && each.fault.is === is)
+  const texts = system.colours.filter(
+    ({ isText, ratio }) => isText && ratio !== undefined,
+  )
+
+  return [
+    ...(texts.length > 0 && !texts.some(({ fails }) => fails)
+      ? ['Text colours are easy to read']
+      : []),
+    ...(isMeasured
+      ? Object.entries(FAULTS).flatMap(([is, [, none]]) =>
+          has(is) ? [] : [none],
+        )
+      : []),
+    ...(jobs.length > 0 && missing.length === 0
+      ? ['Every job has all its screens']
+      : []),
+  ]
+}
+
+/**
+ * Has what is wrong on show: its screen as it is wrong there, and so far down
+ * that its part is in sight.
+ */
+function showing(
+  { screens, screen: here, state, looked, down }: Studio,
+  trouble: Trouble,
+): Partial<View> | undefined {
+  const { screen } = trouble
+
+  if (screen === undefined || !screens.includes(screen)) return undefined
+
+  const wanted =
+    trouble.from === 'measure'
+      ? trouble.state
+      : here === screen
+        ? state
+        : undefined
+  const its = looked.find(
+    each =>
+      each.screen === screen && (wanted === undefined || each.state === wanted),
+  )
+  const piece = partOf(trouble, its?.capture)
+
+  return {
+    screen,
+    ...(its && { state: its.state }),
+    section: its?.capture && piece ? lookFor(its.capture, piece, down) : 0,
+  }
+}
+
+/** Where on the canvas it is, where that is not in sight. */
+function whereOf(studio: Studio, trouble: Trouble): string {
+  const { screen, main, view, down } = studio
+  const its = showing(studio, trouble)
+
+  if (!its) return 'The whole app'
+
+  const name = titleOf(its.screen!, its.state)
+
+  if (its.screen !== screen || its.state !== studio.state) return name
+
+  const piece = partOf(trouble, main?.capture)
+
+  return piece &&
+    main?.capture &&
+    !placeIn(main.capture, piece, view.section, down)
+    ? `${name}, ${its.section! > view.section ? 'further down' : 'further up'}`
+    : name
 }
 
 /** What Claude was asked to fix since the critique there is, in its words. */
@@ -946,23 +453,39 @@ function checkPanel(
   kit: Kit,
   studio: Studio,
 ): RenderElement {
-  const { Box, Text, Button } = kit
-  const { troubles, critique, isStale, isJudging, seen, isOpen, missing, coming, unseen } =
-    studio
+  const { Box, Text, Button, Svg } = kit
+  const { all: first, looked, view, mayCheck, notNow } = studio
+  const {
+    troubles,
+    critique,
+    isStale,
+    isJudging,
+    seen,
+    isOpen,
+    missing,
+    coming,
+    unseen,
+  } = studio
   const count = troubles.length + (missing.length > 0 ? 1 : 0)
-  const found = count === 0 ? '' : `${count} to look at`
+  const title =
+    count === 0
+      ? critique && !isStale
+        ? 'Nothing to fix'
+        : 'Check'
+      : `${count} ${count === 1 ? 'thing' : 'things'} to look at`
   const hint = isJudging
     ? 'Claude is looking through every screen'
     : coming > 0
       ? 'Still measuring the screens'
       : !critique
-        ? [found, 'Claude has not looked yet'].filter(Boolean).join(', ')
+        ? 'Claude has not looked yet'
         : isStale
           ? 'Changed since Claude looked'
-          : found ||
-            (unseen > 0
-              ? `${unseen} ${unseen === 1 ? 'screen' : 'screens'} could not be measured`
-              : 'Nothing found')
+          : unseen > 0
+            ? `${unseen} ${unseen === 1 ? 'screen' : 'screens'} could not be measured`
+            : first.length === 1
+              ? 'The screen was looked at'
+              : `All ${first.length} screens were looked at`
   const { going, isRunning } = studio.shown
   const sent = going?.wish?.sent
 
@@ -971,8 +494,7 @@ function checkPanel(
   if (sent !== undefined && going?.is === 'missed') asSent.all.delete(sent)
   else if (sent !== undefined) asSent.all.add(sent)
 
-  const isAtIt =
-    going?.is === 'asked' || (going?.is === 'begun' && isRunning)
+  const isAtIt = going?.is === 'asked' || (going?.is === 'begun' && isRunning)
   const wasSent = (trouble: Trouble) => {
     const text =
       trouble.from === 'critic' ? trouble.finding.text : trouble.fault.text
@@ -987,105 +509,195 @@ function checkPanel(
         each.from === 'critic' ? [each.finding] : [],
       ),
       faults: troubles.flatMap(each =>
-        each.from === 'measure'
-          ? [`${each.screen}: ${each.fault.text}`]
-          : [],
+        each.from === 'measure' ? [`${each.screen}: ${each.fault.text}`] : [],
       ),
     })
 
+  const good = inOrder(studio)
+  const again = critique ? 'Look again' : 'Look it all through'
+
   return (
-    <Box flexDirection="column" gap="md">
-      <Box flexDirection="column">
-        {heading(kit, 'Check', hint)}
-        {sizeSetting($, kit, studio)}
-        {stateSetting($, kit, studio)}
-        {isOpen && (
-          <Box gap="xs" paddingTop={0.5}>
-            {troubles.length > 0 &&
-              asked($, kit, studio, 'fix-all', 'Fix all', all)}
-            {asked(
+    <Box flexDirection="column">
+      {heading(kit, title, hint)}
+      {isOpen &&
+        halves(kit, [
+          ...(troubles.length > 0
+            ? [
+                {
+                  id: 'fix-all',
+                  label:
+                    troubles.length > 1
+                      ? `Fix all ${troubles.length}`
+                      : 'Fix it',
+                  isIdle: !mayCheck,
+                  press: () => (mayCheck ? all() : $.ui.toast(notNow)),
+                },
+              ]
+            : []),
+          {
+            id: 'critique',
+            label: again,
+            isIdle: !mayCheck,
+            press: () =>
+              mayCheck
+                ? press($, seen.station, { do: 'critique', seen })
+                : $.ui.toast(notNow),
+          },
+        ])}
+      {isOpen && room(kit, 1, 14)}
+      {troubles.length > 0 && rule(kit)}
+      {troubles.length > 0 && room(kit, 1, 7)}
+      {troubles.map((trouble, at) => {
+        const shown = showing(studio, trouble)
+        const isOn = view.mark === at
+        const name =
+          trouble.from === 'measure'
+            ? FAULTS[trouble.fault.is][0]
+            : (trouble.finding.title ?? PROBLEMS[trouble.finding.area])
+        const says = oneLine(
+          trouble.from === 'measure'
+            ? trouble.fault.text
+            : trouble.finding.text,
+          1000,
+        ).replaceAll('`', '')
+        const named = (
+          <Box alignItems="center" gap={0}>
+            <Svg source={numbered(at + 1)} alt="" width={24} height={24} />
+            {room(kit, 6, 28)}
+            <Box
+              flexDirection="column"
+              flexShrink={1}
+              minWidth={0}
+              overflow="hidden"
+            >
+              <Text weight="semibold" wrap="truncate-end">
+                {name}
+              </Text>
+            </Box>
+          </Box>
+        )
+        const end =
+          isOpen &&
+          (wasSent(trouble) && isAtIt ? (
+            <Text size="footnote" dimColor>
+              Sent
+            </Text>
+          ) : (
+            asked(
               $,
               kit,
               studio,
-              'critique',
-              critique ? 'Look again' : 'Look it all through',
-              () => press($, seen.station, { do: 'critique', seen }),
-            )}
-          </Box>
-        )}
-      </Box>
-      {missing.length > 0 && (
-        <Box flexDirection="column" width="100%">
-          {line(
-            kit,
-            <Text dimColor>Missing</Text>,
-            isOpen &&
-              asked($, kit, studio, 'missing', 'Add', () =>
-                press($, seen.station, { do: 'missing', seen, missing }),
-              ),
-          )}
-          <Text>{oneLine(missing.map(inWords).join(', '), 300)}</Text>
-        </Box>
-      )}
-      {troubles.map((trouble, at) => {
-        const { screen } = trouble
-        const isThere = screen !== undefined && studio.screens.includes(screen)
-        const what =
-          trouble.from === 'measure'
-            ? 'Measured'
-            : AREAS[trouble.finding.area]
+              `fix-${at}`,
+              wasSent(trouble) ? 'Fix again' : 'Fix',
+              () =>
+                trouble.from === 'critic'
+                  ? press($, seen.station, {
+                      do: 'finding',
+                      seen,
+                      finding: trouble.finding,
+                    })
+                  : press($, seen.station, {
+                      do: 'findings',
+                      seen,
+                      findings: [],
+                      faults: [`${trouble.screen}: ${trouble.fault.text}`],
+                    }),
+            )
+          ))
 
-        return (
-          <Box flexDirection="column" width="100%">
-            {line(
+        return inset(
+          kit,
+          <Box
+            flexDirection="column"
+            borderStyle="round"
+            borderColor={isOn ? 'promptBorder' : 'transparent'}
+            {...(isOn && { backgroundColor: 'userMessageBackground' as const })}
+          >
+            {room(kit, 1, 7)}
+            {inset(
               kit,
-              isThere ? (
-                <Button
-                  key={`at-${at}`}
-                  plain
-                  label={`Show ${inWords(screen)}`}
-                  onPress={() =>
-                    look($, { screen, piece: null })
-                  }
-                >
-                  <Text dimColor wrap="truncate-end">
-                    {`${oneLine(inWords(screen), 14)}, ${what.toLowerCase()}`}
-                  </Text>
-                </Button>
-              ) : (
-                <Text dimColor wrap="truncate-end">
-                  {what}
-                </Text>
-              ),
-              isOpen &&
-                (wasSent(trouble) && isAtIt ? (
-                  <Text dimColor>Sent</Text>
-                ) : asked($, kit, studio, `fix-${at}`, wasSent(trouble) ? 'Fix again' : 'Fix', () =>
-                  trouble.from === 'critic'
-                    ? press($, seen.station, {
-                        do: 'finding',
-                        seen,
-                        finding: trouble.finding,
-                      })
-                    : press($, seen.station, {
-                        do: 'findings',
-                        seen,
-                        findings: [],
-                        faults: [`${trouble.screen}: ${trouble.fault.text}`],
-                      }),
-                )),
+              <Box flexDirection="column">
+                <Box alignItems="center" justifyContent="space-between" gap={0}>
+                  {shown ? (
+                    <Button
+                      key={`at-${at}`}
+                      plain
+                      label={`${name}, show ${inWords(shown.screen!)}`}
+                      onPress={() =>
+                        void look($, { ...shown, piece: null, mark: at })
+                      }
+                    >
+                      {named}
+                    </Button>
+                  ) : (
+                    named
+                  )}
+                  {end}
+                </Box>
+                <Box gap={0}>
+                  {room(kit, 30, 1)}
+                  <Box
+                    flexDirection="column"
+                    flexGrow={1}
+                    flexShrink={1}
+                    minWidth={0}
+                  >
+                    {within(
+                      kit,
+                      <Box flexDirection="column">
+                        <Text size="footnote">{says}</Text>
+                        <Text size="footnote" dimColor>
+                          {whereOf(studio, trouble)}
+                        </Text>
+                      </Box>,
+                    )}
+                  </Box>
+                </Box>
+              </Box>,
+              OUT - 1,
             )}
-            <Text>
-              {oneLine(
-                trouble.from === 'measure'
-                  ? trouble.fault.text
-                  : trouble.finding.text,
-                1000,
-              ).replaceAll('`', '')}
-            </Text>
-          </Box>
+            {room(kit, 1, 9)}
+          </Box>,
+          EDGE - OUT,
         )
       })}
+      {troubles.length > 0 && room(kit, 1, 12)}
+      {missing.length > 0 &&
+        section(
+          kit,
+          'Missing',
+          said(kit, asSentence(oneLine(missing.map(inWords).join(', '), 300))),
+          isOpen &&
+            asked($, kit, studio, 'missing', 'Add', () =>
+              press($, seen.station, { do: 'missing', seen, missing }),
+            ),
+        )}
+      {good.length > 0 &&
+        section(
+          kit,
+          'In order',
+          inset(
+            kit,
+            <Box flexDirection="column">
+              {good.map(text => (
+                <Box alignItems="center" gap={0}>
+                  {/* In line with the words beside the numbers. */}
+                  {room(kit, 4, 24)}
+                  <Svg source={sign('tick')} alt="" width={16} height={16} />
+                  {room(kit, 10, 24)}
+                  <Text size="footnote">{text}</Text>
+                </Box>
+              ))}
+            </Box>,
+          ),
+        )}
+      {studio.isSimpler &&
+        looked.length > 0 &&
+        section(
+          kit,
+          'Not in the pictures',
+          said(kit, 'Shadows and photos are not drawn here.', true),
+        )}
     </Box>
   )
 }
@@ -1095,24 +707,31 @@ export function panel(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
+  hasList: boolean, // of the screens or of the jobs, beside the canvas
 ): RenderElement {
-  const { Box } = kit
-
   switch (studio.mode) {
     case 'preview':
-      return previewPanel($, kit, studio)
+      return previewPanel($, kit, studio, hasList)
     case 'variants':
       return variantsPanel($, kit, studio)
     case 'check':
       return checkPanel($, kit, studio)
     case 'design':
-      return studio.piece ? (
-        pieceSettings($, kit, studio)
-      ) : (
-        <Box flexDirection="column">
-          {studio.screen !== undefined && screenSettings($, kit, studio)}
-          {appSettings($, kit, studio)}
-        </Box>
-      )
+      return studio.piece
+        ? pickedPanel($, kit, studio)
+        : lookPanel($, kit, studio)
   }
+}
+
+/** What the panel has at its foot, which is there while a part is picked. */
+export function foot(
+  $: EngineInterface,
+  kit: Kit,
+  studio: Studio,
+): RenderElement | false {
+  return (
+    studio.mode === 'design' &&
+    studio.piece !== undefined &&
+    pickedFoot($, kit, studio)
+  )
 }

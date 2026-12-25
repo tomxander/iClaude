@@ -92,6 +92,7 @@ export function buttons(
   { buttons: all }: Content,
   from: number,
   to: number,
+  note = '', // to be known as one of them is pressed
 ) {
   const { station } = shown.kept.line
 
@@ -104,11 +105,13 @@ export function buttons(
           key={what}
           label={label}
           variant={isMain ? 'primary' : 'secondary'}
-          onPress={() =>
-            what === 'studio'
+          onPress={() => {
+            if (note !== '') $.ui.toast(note)
+
+            return what === 'studio'
               ? showPane($, 'studio')
               : press($, station, pressableOf(what, shown))
-          }
+          }}
         />
       ))}
     </Box>

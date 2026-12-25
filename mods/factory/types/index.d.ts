@@ -47,6 +47,7 @@ export type Finding = {
     | 'accessibility'
     | 'flow'
   screen?: string
+  title?: string // the problem in a few words
   text: string
 }
 export type Critique = {
@@ -235,7 +236,8 @@ export type View = {
   fields?: number // those drawn for a value so far, each with a key of its own
   // Of the desktop app's studio alone:
   mode?: 'design' | 'preview' | 'variants' | 'check' // `design` without
-  rail?: 'screens' | 'layers' // `screens` without
+  isAll?: boolean // every screen at once
+  mark?: number | null // the number of what the check found that is looked at
   piece?: number | null // the picked piece's `at`, on the screen on show
   isOne?: boolean // a change is for the picked part alone, not all like it
   open?: string | null // the setting whose choices are open
@@ -341,6 +343,8 @@ export type Paint =
 export type Capture = {
   w: number
   h: number
+  // So much at the page's end stands at the window's foot wherever one looks.
+  foot?: number
   bg: string
   paint: Paint[]
   // What a scroller keeps out of view, to be measured and not drawn: each is
@@ -376,10 +380,13 @@ export type Piece = {
   ink?: string // of words of its own
   size?: number // of those words, px
   weight?: number
+  leading?: number // the height of a line of them, px
   align?: 'left' | 'center' | 'right'
   padding?: [number, number, number, number]
+  margin?: [number, number, number, number] // may be less than nothing
   gap?: number // of a flex or grid box with more than one child
-  radius?: number
+  radius?: number // of the top left corner
+  corners?: Corners // each of them, wherever there is a `radius`
 }
 /** A font's letters: each its advance and its outline, y down from the line. */
 export type Letters = {
@@ -391,20 +398,34 @@ export type Fault = {
   at?: number // of the piece, as in `Piece`
   text: string // whole, for the person: `"Start cooking" is cut off.`
 }
-/** What a part of a mockup is given: tokens by name, or `null` for as it was. */
+export type Side = 'top' | 'right' | 'bottom' | 'left'
+export type Corner = 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'
+/**
+ * What a setting is given: a token by its name, a value as the person typed it
+ * (`14`, `1.5rem`, `50%`, `#a00`), or `null` for as it was. A typed one is
+ * read before it goes anywhere near a file.
+ */
+export type Setting = string | null
+/** What a part of a mockup is given. */
 export type PieceStyle = {
-  fill?: string | null // `--color-accent`
-  ink?: string | null
-  size?: string | null // `--text-title`
-  weight?: 400 | 600 | 700 | null
+  fill?: Setting // `--color-accent`
+  ink?: Setting
+  size?: Setting // `--text-title`
+  weight?: number | Setting // 100 to 900
+  leading?: Setting // the line height
   align?: 'left' | 'center' | 'right' | null
-  padding?: string | null // `--space-2`
-  gap?: string | null
-  radius?: string | null
+  padding?: Setting | Partial<Record<Side, Setting>> // `--space-2`
+  margin?: Setting | Partial<Record<Side, Setting>>
+  gap?: Setting
+  radius?: Setting | Partial<Record<Corner, Setting>>
   isHidden?: boolean
 }
-/** A change the person makes on the canvas, without Claude. */
-export type StudioEdit =
+/**
+ * A change the person makes on the canvas, without Claude. Those of one `run`,
+ * as presses of a plus in a row, are one step of undo, and one that waits as
+ * the next comes is left out.
+ */
+export type StudioEdit = { run?: string } & (
   | {
       do: 'style'
       folder: 'screens' | 'variants'
@@ -424,10 +445,21 @@ export type StudioEdit =
       to: string
       isAlike: boolean // wherever a part like it says the same
     }
+  // As it was before the first change of theirs that is still known.
+  | {
+      do: 'back'
+      folder: 'screens' | 'variants'
+      name: string
+      at: number
+      tag: string
+      isAlike: boolean
+    }
   | { do: 'token'; name: string; from: string; to: string }
+)
 /** One step of undo: for each file, what stood where, and what stands there. */
 export type Step = {
   told: string // `Start cooking: colour`
+  run?: string // the changes in a row that it is made of
   files: {
     path: string
     splices: { at: number; was: string; is: string }[]

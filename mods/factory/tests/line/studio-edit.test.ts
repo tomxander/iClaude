@@ -1,12 +1,17 @@
 import type { EngineInterface } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import type { Line, PieceStyle, StudioEdit } from '../../types'
+import type { Line, Piece, PieceStyle, StudioEdit } from '../../types'
+import { putBack, setPiece, setValue, stepPiece, stepValue } from '../../hooks/canvas/change'
+import type { Studio } from '../../hooks/canvas/gather'
+import { aimedOf, aimedToken } from '../../hooks/line/aim'
+import { parseTokens } from '../../hooks/docs/tokens'
 import { elementsIn } from '../../hooks/docs/markup'
 import { act } from '../../hooks/line/act'
 import { noteAsked } from '../../hooks/line/going'
 import { fingerprint, readLine } from '../../hooks/line/keep'
 import {
+  NOTHING_BY_HAND,
   editDesign,
   historyOf,
   likeCount,
@@ -662,5 +667,272 @@ describe('undo', () => {
       })
     }
     expect((await historyOf($))?.past.length).toBe(100)
+  })
+})
+
+describe('a value of the person\'s own', () => {
+  const HAND = '/* by hand */'
+  const css = (table: Table, nth = 0, file = at('home')) =>
+    /style="([^"]*)"/.exec(
+      table.files[file]!.slice(table.of(file, 'button', nth).at).split('>')[0]!,
+    )?.[1] ?? ''
+  const style = (table: Table, its: PieceStyle, isAlike = true) =>
+    editDesign(table.$, place, first, {
+      ...(inked(table, at('home'), 'button', isAlike) as StudioEdit & { do: 'style' }),
+      style: its,
+    })
+
+  test('goes to all alike or to one, is checked, undone and done again', async () => {
+    const table = await studio()
+    const { $, files } = table
+
+    expect(await style(table, { padding: { left: '14', right: '14px' }, radius: '50%' })).toEqual({
+      is: 'done',
+      text: 'Space inside (left and right) and corners of 4 parts on 2 screens.',
+    })
+    const set = `padding-right: 14px ${HAND}; padding-left: 14px ${HAND}; border-radius: 50% ${HAND}`
+    expect(css(table)).toBe(set)
+    expect(countOf(files[at('split')]!, set)).toBe(2)
+    await table.advance(900)
+    await table.isDone()
+    // Its own value is no fault of the design.
+    expect(await table.canvas()).toMatchObject({ is: 'checked' })
+    expect((await table.lineNow())?.status.design).toBe('ready')
+
+    const made = { ...files }
+    expect((await undo($, place, await table.seen())).text).toBe(
+      'Undone: Split it: space inside (left and right) and corners.',
+    )
+    expect(files[at('home')]).toBe(PAGES[at('home')]!)
+    await redo($, place, await table.seen())
+    expect(files[at('home')]).toBe(made[at('home')]!)
+
+    await style(table, { radius: { topLeft: '3' } }, false)
+    expect(css(table)).toBe(`${set}; border-top-left-radius: 3px ${HAND}`)
+    expect(css(table, 1)).toBe(set)
+    expect(await style(table, { padding: { left: null } }, false)).toMatchObject({
+      text: 'Space inside (left) of Split it on home, as it was.',
+    })
+    await style(table, { padding: null, radius: null })
+    expect(files[at('home')]).toBe(PAGES[at('home')]!)
+  })
+
+  test('is any of the settings, and a token where one has it', async () => {
+    const table = await studio()
+    const all: [PieceStyle, string][] = [
+      [{ size: '1.5rem' }, `font-size: 1.5rem ${HAND}`],
+      [{ weight: '350' }, 'font-weight: 350'],
+      [{ leading: '1.4' }, `line-height: 1.4 ${HAND}`],
+      [{ margin: '-6' }, `margin: -6px ${HAND}`],
+      [{ margin: { bottom: '8' } }, 'margin-bottom: var(--space-2)'],
+      [{ padding: '16' }, 'padding: var(--space-3)'],
+      [{ gap: '5' }, `gap: 5px ${HAND}`],
+      [{ radius: { bottomLeft: '7' } }, `border-bottom-left-radius: 7px ${HAND}`],
+      [{ fill: 'TEAL' }, `background: #008080 ${HAND}`],
+      [{ ink: '#a00' }, 'color: var(--color-accent)'],
+    ]
+
+    for (const [its, text] of all) {
+      expect((await style(table, its)).is).toBe('done')
+      expect(css(table)).toBe(text)
+      await undo(table.$, place, first)
+      expect(table.files[at('home')]).toBe(PAGES[at('home')]!)
+    }
+  })
+
+  test('refused, changes nothing', async () => {
+    const table = await studio()
+
+    for (const its of [
+      { size: 'x' }, { size: '0' }, { padding: '-1' }, { padding: { left: '1px;color:red' } },
+      { weight: 50 }, { weight: '1000' }, { gap: '50%' }, { fill: 'url(x)' }, { radius: { topLeft: '200%' } },
+    ] as PieceStyle[]) {
+      expect((await style(table, its)).is, JSON.stringify(its)).toBe('failed')
+    }
+    expect(table.files[at('home')]).toBe(PAGES[at('home')]!)
+    expect((await table.lineNow())?.status.design).toBe('ready')
+  })
+
+  test('for a token keeps its unit', async () => {
+    const table = await studio()
+    const { $, files } = table
+    files[TOKENS] = files[TOKENS]!.replace('--space-3: 16px', '--space-3: 1rem; --text-big: clamp(1rem, 4vw, 2rem)')
+    const token = (name: string, from: string, to: string) =>
+      editDesign($, place, first, { do: 'token', name, from, to })
+
+    expect(await token('--space-3', '1rem', '15')).toEqual({ is: 'done', text: 'Space 3 is 15px now.' })
+    expect(files[TOKENS]).toContain('--space-3: 0.9375rem;')
+    expect((await token('--space-3', '0.9375rem', '15px')).text).toBe('It is like that already.')
+    expect((await token('--space-1', '4px', '-2')).text).toBe('A space can’t be less than 0.')
+    expect((await token('--space-1', '4px', 'wide')).is).toBe('failed')
+    expect((await token('--text-big', 'clamp(1rem, 4vw, 2rem)', 'clamp(1rem, 5vw, 2rem)')).is).toBe('done')
+    expect(files[TOKENS]).toContain('--text-big: clamp(1rem, 5vw, 2rem)')
+  })
+
+  /** What the panel holds of the first button of home, as it was drawn. */
+  const panel = (table: Table, more: Partial<Piece> = {}, view = {}): Studio =>
+    ({
+      home: '/work',
+      seen: first,
+      screen: 'home',
+      view: { ...view },
+      like: { parts: 4, screens: 2 },
+      piece: {
+        ...table.of(at('home'), 'button'),
+        size: 16, weight: 400, padding: [4, 6, 4, 6], radius: 0, corners: [0, 0, 0, 0],
+        margin: [0, 0, 0, 0],
+        ...more,
+      },
+      mayEdit: true,
+      isUnsure: false,
+      byHand: css(table),
+      notNow: 'Not now.',
+      system: { tokens: parseTokens(table.files[TOKENS]!).tokens },
+    }) as unknown as Studio
+  const FILE = '/work/design/screens/home.html'
+
+  test('goes up by presses in a row: none is lost, all are one step', async () => {
+    const table = await studio()
+    const { $, files } = table
+    const studioNow = panel(table)
+    const presses = [1, 1, 1, -1, 1].map(by => stepPiece($, studioNow, 'size', by))
+
+    // Seen before any file is written.
+    for (let tries = 0; tries < 50; tries++) await aWhile(0)
+    const came = await Promise.all(presses)
+    expect(came.map(({ is }) => is)).toEqual(Array(5).fill('done'))
+    expect(css(table)).toBe(`font-size: 19px ${HAND}`)
+    expect(aimedOf(FILE, studioNow.piece!.at, 0)).toEqual({ size: 19 })
+    // From the same drawing still, a little later.
+    await table.advance(500)
+    await stepPiece($, studioNow, 'size', 1)
+    expect(css(table)).toBe(`font-size: 20px ${HAND}`)
+    expect((await historyOf($))?.past).toHaveLength(1)
+
+    expect((await undo($, place, await table.seen())).is).toBe('done')
+    expect(files[at('home')]).toBe(PAGES[at('home')]!)
+    expect(files[at('split')]).toBe(PAGES[at('split')]!)
+    // It counts on from what is there again.
+    expect(aimedOf(FILE, studioNow.piece!.at, 500)).toEqual({})
+    await redo($, place, await table.seen())
+    expect(css(table)).toBe(`font-size: 20px ${HAND}`)
+    await stepPiece($, panel(table, { size: 20 }), 'size', 1)
+    expect((await historyOf($))?.past).toHaveLength(2)
+  })
+
+  test('is another step after a while, for another setting or for other parts', async () => {
+    const table = await studio()
+    const { $ } = table
+
+    await stepPiece($, panel(table), 'weight', 1)
+    expect(css(table)).toBe('font-weight: 500')
+    await stepPiece($, panel(table, { weight: 500 }), 'gap', 1).then(({ is }) => expect(is).toBe('failed'))
+    await stepPiece($, panel(table, { weight: 500 }), 'padding', 1, ['left', 'right'])
+    expect(css(table)).toContain(`padding-right: 7px ${HAND}; padding-left: 7px ${HAND}`)
+    await stepPiece($, panel(table), 'padding', 1)
+    expect(css(table)).toContain('padding-top: 5px')
+    // All of them at eight are the token for that.
+    expect(css(table)).toContain('padding-right: var(--space-2)')
+    expect((await historyOf($))?.past).toHaveLength(3)
+    await stepPiece($, panel(table, {}, { isOne: true }), 'padding', 1)
+    expect((await historyOf($))?.past).toHaveLength(4)
+    await table.advance(1000)
+    await table.isDone()
+    await stepPiece($, { ...panel(table, { padding: [6, 9, 6, 9] }, { isOne: true }), seen: await table.seen() }, 'padding', 1)
+    expect((await historyOf($))?.past).toHaveLength(5)
+  })
+
+  test('there and back leaves nothing to undo, and stops at its least', async () => {
+    const table = await studio()
+    const { $ } = table
+
+    await stepPiece($, panel(table, { radius: 1, corners: [1, 1, 1, 1] }), 'radius', -5)
+    expect(css(table)).toBe(`border-radius: 0 ${HAND}`)
+    expect((await stepPiece($, panel(table), 'radius', -1)).is).toBe('done')
+    await stepPiece($, panel(table), 'margin', -2, ['top'])
+    expect(css(table)).toContain(`margin-top: -2px ${HAND}`)
+    await style(table, { margin: null, radius: null })
+
+    const before = (await historyOf($))!.past.length
+    await table.advance(1000)
+    await table.isDone()
+    const seen = await table.seen()
+    await stepValue($, { ...panel(table), seen }, { name: '--space-1', group: 'space', value: '4px' }, 1)
+    await stepValue($, { ...panel(table), seen }, { name: '--space-1', group: 'space', value: '4px' }, -1)
+    expect((await historyOf($))!.past.length).toBe(before)
+  })
+
+  test('typed ends the presses before it', async () => {
+    const table = await studio()
+    const { $ } = table
+    const drawn = panel(table)
+    const came = await Promise.all([
+      stepPiece($, drawn, 'size', 1),
+      setPiece($, drawn, { size: '30' }),
+    ])
+
+    expect(came.map(({ is }) => is)).toEqual(['done', 'done'])
+    expect(css(table)).toBe(`font-size: 30px ${HAND}`)
+    await stepPiece($, panel(table, { size: 30 }), 'size', 1)
+    expect(css(table)).toBe(`font-size: 31px ${HAND}`)
+    expect((await putBack($, panel(table))).is).toBe('done')
+    expect(css(table)).toBe('')
+    expect(await putBack($, panel(table))).toEqual({ is: 'failed', text: NOTHING_BY_HAND })
+  })
+
+  test('a press after a typed one counts from what was typed', async () => {
+    const table = await studio()
+    const { $ } = table
+    const drawn = panel(table)
+    const typed = setPiece($, drawn, { size: '30' })
+    // Before the first is written, and drawn from what was before it.
+    const pressed = stepPiece($, drawn, 'size', 1)
+
+    expect((await Promise.all([typed, pressed])).map(({ is }) => is)).toEqual(['done', 'done'])
+    expect(css(table)).toBe(`font-size: 31px ${HAND}`)
+  })
+
+  test('put back is what the design had, not nothing', async () => {
+    const table = await studio()
+    const { $, files } = table
+    const own = files[at('home')]!.replace('<button>', '<button style="font-size: 18px; color: red">')
+    files[at('home')] = own
+    await setPiece($, { ...panel(table), seen: await table.seen() }, { size: '30' })
+    expect(css(table)).toContain('font-size: 30px')
+    await putBack($, { ...panel(table), seen: await table.seen() })
+    expect(files[at('home')]).toBe(own)
+  })
+
+  test('of the app goes by steps as well, each told the one before', async () => {
+    const table = await studio()
+    const { $, files } = table
+    files[TOKENS] = files[TOKENS]!.replace('--space-3: 16px', '--space-3: 1rem')
+    const drawn = panel(table)
+    const token = drawn.system.tokens.find(({ name }) => name === '--space-3')!
+    const came = await Promise.all([1, 1, 1].map(by => stepValue($, drawn, token, by)))
+
+    expect(came.map(({ is }) => is)).toEqual(['done', 'done', 'done'])
+    expect(files[TOKENS]).toContain('--space-3: 1.1875rem;')
+    expect(aimedToken('/work/design/tokens.css', '--space-3', 0)).toBe('1.1875rem')
+    await stepValue($, drawn, token, 1)
+    expect(files[TOKENS]).toContain('--space-3: 1.25rem;')
+    expect((await historyOf($))?.past).toHaveLength(1)
+    await undo($, place, first)
+    expect(files[TOKENS]).toContain('--space-3: 1rem;')
+    expect((await setValue($, panel(table), token, '20')).is).toBe('done')
+    expect(files[TOKENS]).toContain('--space-3: 1.25rem;')
+  })
+
+  test('not taken, the next counts from what is there', async () => {
+    const table = await studio()
+    const { $ } = table
+    const drawn = panel(table)
+
+    await $.state.set({ plugin: 'factory', key: 'pressed' }, {
+      working: { action: 'fix', station: 'design', by: 'x' },
+    } as never)
+    const came = await stepPiece($, drawn, 'size', 1)
+    if (came.is === 'failed') expect(aimedOf(FILE, drawn.piece!.at, 0)).toEqual({})
+    expect((await stepPiece($, { ...drawn, mayEdit: false }, 'size', 1)).text).toBe('Not now.')
   })
 })

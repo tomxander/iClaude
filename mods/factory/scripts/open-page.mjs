@@ -17,7 +17,7 @@ import { PLACE, setLetters } from './page/letters.mjs'
 import { lines } from './page/lines.mjs'
 import { ground, measure, takes, takesEach } from './page/measure.mjs'
 import { hiddenByHand, pieces } from './page/pieces.mjs'
-import { heightOf, loadFonts, prepare, stretch } from './page/prepare.mjs'
+import { footOf, heightOf, loadFonts, prepare, stretch } from './page/prepare.mjs'
 import { reading } from './page/reading.mjs'
 import { turns } from './page/turns.mjs'
 import { STYLES } from './paint/index.mjs'
@@ -235,10 +235,12 @@ export async function open({ browser, file, width, state, isPng, question }) {
   await run(hiddenByHand)
 
   const h = await show(run, state)
+  const foot = await run(footOf)
   // These first, since reading the page further changes it.
   const parts = {
     pieces: await run(pieces, state, AT),
     faults: await run(faults),
+    ...(foot > 0 && { foot }),
   }
   const png = isPng ? await screenshot(send, width, h) : undefined
   const settled = await settle(run)

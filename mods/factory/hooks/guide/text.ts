@@ -89,7 +89,7 @@ const buildPrompt = (_line: Line, home: string) =>
 
 Build the app from the files in ${home}/.factory/, as you would normally build one:
 - brief.md says who it is for, what it must do and what is out of scope.
-- design/tokens.css is the only source of style values. Copy it into the app and use its variables; write no colour or size of your own.
+- design/tokens.css is the only source of style values. Copy it into the app and use its variables; write no colour or size of your own. Where a mockup has a value marked /* by hand */, the person set it there: the app has that very value in that place.
 - design/screens/ holds a mockup of each screen, with its empty, loading and error states. Match layout, type, spacing and words, at phone and desktop width.
 - design/system.md says why it looks as it does and how each component behaves. design/flows.md is how the screens connect.
 
@@ -199,7 +199,7 @@ const STUDIO =
 
 /** What stays in the studio, where Claude sees nothing of it. */
 const ONLY_IN_STUDIO =
-  'On its System tab they can change a value of design/tokens.css themselves, and you are not told. So a value there that neither you nor the designer wrote is their choice: read the file before you speak of a value, keep what they set, and tell the designer to keep it. When they pick a variant there, the studio puts it in the place of the screen and empties design/variants/: look there before you say that they still have to choose. The last critique is in no file, only in the studio. Where they ask for its findings to be fixed and you don’t have them, as in a new session, don’t search for it: run factory:design-critic again and go by what it answers.'
+  'On its System tab they can change a value of design/tokens.css themselves, and you are not told. So a value there that neither you nor the designer wrote is their choice: read the file before you speak of a value, keep what they set, and tell the designer to keep it. The same goes for a value in a mockup’s style="" that is marked /* by hand */: they set it, and the check lets it be. Never write that mark yourself. When they pick a variant there, the studio puts it in the place of the screen and empties design/variants/: look there before you say that they still have to choose. The last critique is in no file, only in the studio. Where they ask for its findings to be fixed and you don’t have them, as in a new session, don’t search for it: run factory:design-critic again and go by what it answers.'
 
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
@@ -226,7 +226,7 @@ function stationText(line: Line, home: string): string {
         ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
         : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO} ${ONLY_IN_STUDIO}`
     default:
-      return `App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design. ${handsOff(home)}`
+      return `App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, but for those a mockup marks /* by hand */, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design. ${handsOff(home)}`
   }
 }
 

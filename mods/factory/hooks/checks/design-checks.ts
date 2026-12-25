@@ -36,6 +36,9 @@ const isAllowed = (literal: string) => {
  */
 const markupOf = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
 
+/** What the person set by hand in the studio, which is theirs to choose. */
+const SET_BY_HAND = /[^;]*\/\*\s*by hand\s*\*\//gi
+
 /** A tag's `style`, quoted or not. */
 function styleOf(tag: string) {
   const attributes =
@@ -61,7 +64,7 @@ function stylesIn(markup: string) {
     } else if (/^<svg[\s/>]/i.test(tag)) {
       if (!tag.endsWith('/>')) inSvg++
     } else if (inSvg === 0) {
-      const style = sheet ?? styleOf(tag)
+      const style = sheet ?? styleOf(tag)?.replace(SET_BY_HAND, '')
       if (style !== undefined) styles.push(style)
     }
   }

@@ -32,27 +32,40 @@ that studio, on the person's real screens.
 
 ## The studio in the desktop app
 
-- **Top bar.** Design, Preview, Variants, Check. At the right zoom, undo, redo,
-  Approve design. Always there, at the same place in every mode.
-- **Rail** (110 columns and more). Screens, as small pictures with names; Layers,
-  the parts of the screen, indented as they are nested. Narrower, the screens are
-  a strip over the canvas.
-- **Canvas.** The picked screen large, the ones beside it smaller. A press picks
-  a part; the innermost first.
-- **Ask field**, under the canvas, naming what is picked. Under it one line that
-  says what goes on: Claude at work, checking, what the last press came to.
-- **Panel** (28 columns). Nothing picked: the screen (phone or laptop, which
-  state) and the app's colours, text sizes, spaces and corners. A part picked: its
-  words, fill, text colour, size, weight, align, space inside, gap, corners,
-  shown; and whether a change is for all like it or only this. Only what the part
-  has is there.
-- **Preview.** One screen of a job at its state. A link leads where it leads;
-  the panel has the job's steps, and Next.
-- **Variants.** The present one and A, B, C side by side, one picked, Use.
-- **Check.** What was measured, what the critic found, by screen, with Fix.
+Made for a window of 1440 by 900. Bars, edges and gaps are in pixels, and stay
+where they are from mode to mode and from state to state.
 
-Values are offered from the design's own tokens, never free numbers **(call)**:
-so the screens stay one system, and the check that refuses raw values holds.
+- **Top bar** (52). Back and the app's name; Design, Preview, Variants, Check, in
+  line with the first screen; undo, redo and Approve at the right.
+- **Rail** (180, from 128 columns). Screens in the order of the jobs, with See
+  all, and the parts of the one on show; parts called alike are one row with
+  their count. In Preview the jobs and the screens of one.
+- **Strip** (44). Phone or laptop, the states the screen has, zoom. Narrower
+  than the rail, a stepper through the screens at its right.
+- **Canvas.** Three screens side by side, then two, then one: they are left out,
+  not shrunk. Always 20 apart, the group in the middle, its name line and the
+  ask field with its left and right edge. What leads on stands at the right end
+  of a name, only where the pages say it. The foot a page holds in place stands
+  at the foot of its window. A screen without a picture says so in its place.
+- **Ask field**, under the group. Under it one line, empty unless something goes
+  on or is wrong.
+- **Panel** (280, 16 at both sides). Nothing picked: the app's look. A part
+  picked: words, colour, lettering, space and corners, then Hide it and Put back
+  level with the ask field. One column for the names, three for the ready
+  values, one for the numbers.
+- **Preview.** What the step should show, what can be pressed and where it goes,
+  what does nothing yet, what comes next.
+- **Variants.** Now, A, B, C, each with what it bets on and Use; no panel.
+- **Check.** Numbered pins on the parts and the same numbers in the list, each
+  with Fix. Every state of every screen is measured before anything is in order.
+
+Every value can be any number: size, weight, line height, space inside, around
+and between, corners, each side and corner by itself, and all of tokens.css. A
+number alone is px, 14px, 1.5rem and 50% work, plus and minus go by one (weight
+by 100). What makes no sense is refused in words and changes nothing. A value
+that equals a token is written as that token, a token keeps its unit, and one
+that is worked out (`clamp()`) is shown as it is written with its length now. A
+ready value looks chosen only when it says the same as the number.
 
 ## How a change by hand works
 
@@ -66,9 +79,10 @@ there. Once Claude has changed the design, the steps are dropped.
 
 The app's own text, buttons, fields and named theme colours, in light and dark.
 Other colours come from the person's app only; coral marks the picked part on the
-canvas. No text sizes mixed on a line. One look for chosen: a quiet fill, no
-edge. Names over screens, left-aligned. Every line of the panel ends at the same
-right edge. Nothing moves between states that need not. Letters are drawn as
+canvas and nothing else. Chosen words and icons have a quiet tile with a thin
+edge; chosen pictures and colours a ring in the text's colour, with its room kept
+free. What Claude recommends is said in a word, what is picked has the ring.
+Signs are drawings in one grey that reads on both themes. Letters are drawn as
 shapes, so the person's fonts look right on a machine that has not got them.
 
 ## Unchanged

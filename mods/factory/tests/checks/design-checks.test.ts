@@ -19,6 +19,13 @@ describe('raw values in a mockup', () => {
     ).toEqual(['hsl(1 2% 3%)', 'oklch(1 0 0)'])
   })
 
+  test('but not those the person set by hand on a part', () => {
+    expect(
+      rawValues('<p style="gap: 5px /* by hand */; color: #a00/*by hand*/; margin: 7px; padding: 2px /* mine */">'),
+    ).toEqual(['7px', '2px'])
+    expect(rawValues('<style>a{gap:5px /* by hand */}</style>')).toEqual(['5px'])
+  })
+
   test('each literal once, in order of appearance', () => {
     expect(
       rawValues(`<p style="gap:8px">${styled('a{gap:4px;margin:8px 4px}')}`),

@@ -36,6 +36,10 @@ export const TOOL_INPUT = {
                 type: 'string',
                 description: 'A mockup in design/screens/, without .html.',
               },
+              title: {
+                type: 'string',
+                description: 'The problem in at most five words.',
+              },
               text: { type: 'string' },
             },
             required: ['area', 'text'],

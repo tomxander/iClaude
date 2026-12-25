@@ -60,6 +60,7 @@ function critiqueFrom(value: unknown): Critique | undefined {
         isRecord(each) &&
         isArea(each.area) &&
         typeof each.text === 'string' &&
+        (each.title === undefined || typeof each.title === 'string') &&
         (each.screen === undefined || typeof each.screen === 'string'),
     ) &&
     typeof systemVersion === 'number' &&

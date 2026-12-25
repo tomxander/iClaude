@@ -6,8 +6,11 @@ import {
   elementsIn,
   movedTo,
   reversed,
+  joined,
   setStyle,
+  setStyleText,
   setWords,
+  styleText,
   wordsIn,
 } from '../../hooks/docs/markup'
 import type { Element } from '../../hooks/docs/markup'
@@ -199,6 +202,49 @@ describe('the style of a part', () => {
     expect(styled(hidden, 'p', { isHidden: false })).toBe(html)
   })
 
+  test('takes a value of its own, marked, and one side or corner alone', () => {
+    expect(styled('<p>x</p>', 'p', { size: '15px', leading: '1.5', weight: 450 })).toBe(
+      '<p style="font-size: 15px /* by hand */; font-weight: 450; line-height: 1.5 /* by hand */">x</p>',
+    )
+
+    const one = styled('<p style="padding: 4px">x</p>', 'p', {
+      padding: { left: '--space-1', right: '9px' },
+      margin: { top: '-3px' },
+      radius: { topLeft: '50%', bottomRight: '0' },
+    })
+    expect(one).toBe(
+      '<p style="padding: 4px; padding-right: 9px /* by hand */; padding-left: var(--space-1); margin-top: -3px /* by hand */; border-top-left-radius: 50% /* by hand */; border-bottom-right-radius: 0 /* by hand */">x</p>',
+    )
+    // One side goes back, and all of them do for a value of them all.
+    expect(styled(one, 'p', { padding: { right: null }, margin: null, radius: null })).toBe(
+      '<p style="padding: 4px; padding-left: var(--space-1)">x</p>',
+    )
+    expect(styled(one, 'p', { padding: '1px', margin: null, radius: null })).toBe(
+      '<p style="padding: 1px /* by hand */">x</p>',
+    )
+    expect(setStyle(one, the(one, 'p'), { margin: { top: '-3px' } })).toHaveLength(1)
+  })
+
+  test('takes nothing that could run out of its place', () => {
+    for (const size of ['1px; color: red', '1px"', 'calc(1px)', 'url(x)', '1px/**/', '--a b']) {
+      expect(() => styled('<p>x</p>', 'p', { size }), size).toThrow()
+    }
+  })
+
+  test('goes back to what it was, whatever was set since', () => {
+    for (const was of [
+      '<p>x</p>', '<p style="">x</p>', "<p class=a style='color: red' id=b>x</p>",
+      '<p style="font-size:14px;margin:0">x</p>',
+    ]) {
+      const text = styleText(was, the(was, 'p'))
+      const now = styled(was, 'p', { size: '20px', ink: '--color-a' })
+
+      expect(now, was).not.toBe(was)
+      expect(apply(now, setStyleText(now, the(now, 'p'), text)), was).toBe(was)
+      expect(setStyleText(was, the(was, 'p'), text), was).toEqual([])
+    }
+  })
+
   test('of a picture is its colour and nothing else', () => {
     expect(styled('<svg viewBox="0 0 1 1"><path/></svg>', 'svg', { ink: '--color-a' }))
       .toBe('<svg style="color: var(--color-a)" viewBox="0 0 1 1"><path/></svg>')
@@ -261,5 +307,35 @@ describe('changes of a text', () => {
     expect(movedTo(splices, 0)).toBe(0)
     expect(movedTo(splices, 4)).toBe(10)
     expect(movedTo(splices, 8)).toBe(14)
+  })
+
+  test('two after each other are one, wherever they meet', () => {
+    const texts = ['abcdef', 'abXXef', 'aYXef', 'abcdef', 'abXXefg', '', 'ZabcdZef']
+    const between = (from: string, to: string) => {
+      let start = 0
+      while (start < Math.min(from.length, to.length) && from[start] === to[start]) start++
+
+      return [{ at: start, was: from.slice(start), is: to.slice(start) }]
+    }
+
+    for (const one of texts) {
+      for (const two of texts) {
+        const first = between('abcdef', one)
+        const all = joined(first, between(one, two))!
+        expect(apply('abcdef', all), `${one} ${two}`).toBe(two)
+        if (two === 'abcdef') expect(all).toEqual([])
+      }
+    }
+
+    const next = apply(text, splices)!
+    const then = [
+      { at: 0, was: 'first', is: '1st' },
+      { at: 5, was: ' and', is: '' },
+      { at: 14, was: '3', is: '3!' },
+    ]
+    const both = joined(splices, then)!
+    expect(apply(text, both)).toBe(apply(next, then)!)
+    expect(apply(apply(text, both)!, reversed(both))).toBe(text)
+    expect(joined(splices, [{ at: 0, was: 'one', is: 'x' }])).toBeUndefined()
   })
 })

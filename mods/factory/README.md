@@ -73,12 +73,12 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 
 ## The studio
 
-In the desktop app it is a canvas between two lists: the screens, or the layers of the one in the middle, on the left, and what can be changed on the right.
+In the desktop app it is a canvas between two lists: the screens and the parts of the one on show on the left, and what can be changed on the right. The screens stand in the order a person comes to them, three side by side, or two or one where the window is smaller, and See all shows every one.
 
-- **Design**: press a part of a screen to pick it, then change its words, colours, text size, weight, spaces or corners. The choices come from the design's own colours and sizes. A change goes to every part like it, unless you choose only this one. What you set by hand can go back to "As it was" at any time. Undo and redo take your own changes back and forth. With nothing picked, the right side holds the colours, sizes, spaces and corners of the whole app.
+- **Design**: press a part of a screen to pick it, then change its words, colours, text size, weight, spaces or corners. Every setting has three ready values, from the design's own where it has some, and beside them the number it has now: type another, like `14`, `1.5rem`, `50%` or `full` for a corner, or go up and down with plus and minus. **Each side** has every side and every corner by itself. A value of the design's own stays tied to it; any other is written into the screen, marked as set by hand, and Claude keeps it. A change goes to every part like it, unless you choose only this one. **Put back** gives a part the look it had before you first changed it, for as long as undo still knows that. Undo and redo take your own changes back and forth. With nothing picked, the right side holds the colours, sizes, spaces and corners of the whole app.
 - **Preview**: walk through the screens as someone using the app would.
-- **Variants**: have three versions of a screen drawn. Claude says what each bets on and which one it would pick. Use one, keep the one you have, or ask for a mix: "the header of A with the list of B". Undo brings the screen and the variants back.
-- **Check**: the scores, what the critic found and what was measured to be out of place. Have one thing mended, or all of them.
+- **Variants**: have three versions of a screen drawn. Claude says what each bets on and which one it would pick. Use one, drop the others and keep the one you have, or ask for a mix: "the header of A with the list of B". Undo brings the screen and the variants back.
+- **Check**: what the critic found, what was measured to be out of place on every screen in every state, and what is in order. The numbers on the screens are those in the list, and a press on one goes to its place. Have one thing mended, or all of them.
 
 Under the canvas you ask Claude for anything else. With a part picked, Claude is told which one you mean. Once the design is approved, **Change the design again** stands there: it does what `/factory back design` does.
 
@@ -119,8 +119,8 @@ In the terminal, VS Code and the phone app the same work is in four tabs: **Scre
 - Many terminals can't show pictures. There you get the words, and the way to open the page in a browser. On Windows and over a remote connection it names the file instead.
 - Where a picture can't be sent, the app gets a simplified drawing. Photos and conic gradients are grey areas. Blurred shadows, filters, masks, blend modes, cut-out shapes and 3D are left out. Cards that only a soft shadow sets apart run together there.
 - Text over a picture can't always be measured. The studio then names it as not checked.
-- Undo covers what you changed on the canvas and the variant you chose. Once Claude changes the design, the earlier steps can't be undone.
-- The canvas shows a drawing of each screen, not a browser. Shadows and photos are left out there, and of a very long page the end. It says so.
+- Undo covers what you changed on the canvas and the variant you chose. Once Claude changes the design, the earlier steps can't be undone, and Put back has nothing to go back to.
+- The canvas shows a drawing of each screen, not a browser. Shadows and photos are left out there, and of a very long page the end. Check says so.
 - One pane shows at a time: the line or the studio.
 - After you send a change from the studio, the keys stay in its field. Press Escape or click the chat before you type there.
 - The designer and the critic read files and see no picture. Look at the pages in a browser yourself before you approve.

@@ -6,7 +6,7 @@ import type { Failed } from '../browser/capture'
 import { mockupPrints } from '../browser/mockups'
 import type { Sums } from '../line/keep'
 import type { Folder } from '../browser/mockups'
-import { redraw, thumb } from '../browser/redraw'
+import { redraw, redrawFrom, thumb } from '../browser/redraw'
 
 /** A mockup as it is looked at. */
 export type Shot = {
@@ -276,6 +276,20 @@ export function drawingOf(
 
   all.set(key, found)
   drawings.set(of, all)
+
+  return found
+}
+
+const windows = new WeakMap<Capture, Map<string, string>>()
+
+/** What a window shows of a screen from there on, worked out once. */
+export function windowDrawn(of: Capture, from: number, high: number): string {
+  const all = windows.get(of) ?? new Map<string, string>()
+  const key = `${from} ${high}`
+  const found = all.get(key) ?? redrawFrom(of, from, high)
+
+  all.set(key, found)
+  windows.set(of, all)
 
   return found
 }

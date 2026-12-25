@@ -49,7 +49,9 @@ export async function look(
   const isOther = 'screen' in change
   // A field is left with what it stands in.
   const isLeft = 'tab' in change || 'part' in change
-  const isTaller = isOther || 'width' in change || 'state' in change
+  const isTaller =
+    isOther ||
+    ['width', 'state', 'step', 'job'].some(each => each in change)
   let view: View
 
   for (;;) {
@@ -63,13 +65,18 @@ export async function look(
       ...(isLeft && { editing: null }),
       ...('tab' in change && { mode: modeOf(change) }),
       // What a long list was opened for is done with, and a zoom was of a width.
-      ...(('part' in change || 'rail' in change) && { isMore: false }),
+      ...(('part' in change || isOther) && { isMore: false }),
       ...('width' in change && { zoom: null }),
       // Another picture has other parts.
       ...((isTaller || 'tab' in change || 'mode' in change || 'pick' in change) && {
         piece: null,
         open: null,
         isOne: false,
+        mark: null,
+      }),
+      // One that is opened is seen by itself.
+      ...((isOther || 'tab' in change || 'mode' in change || 'piece' in change) && {
+        isAll: false,
       }),
       // A field drawn by a key that was there before has its text of then.
       ...(change.editing && { fields: (value?.fields ?? 0) + 1 }),

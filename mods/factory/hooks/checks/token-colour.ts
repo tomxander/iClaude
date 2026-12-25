@@ -232,6 +232,94 @@ const pixels = (part: string): number | undefined => {
 export const lengthIn = (value: string, tokens: Token[]): number | undefined =>
   pixels((resolved(value, tokens) ?? '').trim())
 
+/** A number with its unit, a word before a bracket, or a sign. */
+const PART = /\s*(?:(\d+\.?\d*|\.\d+)(px|rem|em|vw|vh|vmin|vmax)?|(calc|min|max|clamp)?(\()|([-+*/),]))/iy
+
+/**
+ * How long a value is on a window of a size, in px, also where it is worked
+ * out from that: `clamp(1rem, 4vw, 2rem)`. Undefined where it can't be said.
+ */
+export function lengthAt(
+  value: string,
+  tokens: Token[],
+  { across, down }: { across: number; down: number },
+): number | undefined {
+  const text = (resolved(value, tokens) ?? '').trim()
+  const units: Record<string, number> = {
+    ...{ px: 1, rem: REM, em: REM, vw: across / 100, vh: down / 100 },
+    vmin: Math.min(across, down) / 100,
+    vmax: Math.max(across, down) / 100,
+  }
+  const parts: RegExpExecArray[] = []
+
+  PART.lastIndex = 0
+  while (PART.lastIndex < text.length) {
+    const part = PART.exec(text)
+
+    if (!part) return undefined
+    parts.push(part)
+  }
+
+  let at = 0
+  const signIs = (signs: string) => {
+    const sign = parts[at]?.[5]
+
+    if (sign === undefined || !signs.includes(sign)) return undefined
+    at++
+
+    return sign
+  }
+  const one = (): number => {
+    if (signIs('-')) return -one()
+
+    const [, number, unit, name = 'calc', bracket] = parts[at++] ?? []
+
+    if (number !== undefined) {
+      return Number(number) * (unit ? units[unit.toLowerCase()]! : 1)
+    }
+    if (bracket === undefined) return NaN
+
+    const all = [sum()]
+
+    while (signIs(',')) all.push(sum())
+    if (!signIs(')')) return NaN
+
+    switch (name.toLowerCase()) {
+      case 'min':
+        return Math.min(...all)
+      case 'max':
+        return Math.max(...all)
+      case 'clamp':
+        return all.length === 3
+          ? Math.max(all[0]!, Math.min(all[1]!, all[2]!))
+          : NaN
+      default:
+        return all.length === 1 ? all[0]! : NaN
+    }
+  }
+  const product = (): number => {
+    let its = one()
+
+    for (let sign = signIs('*/'); sign; sign = signIs('*/')) {
+      its = sign === '*' ? its * one() : its / one()
+    }
+
+    return its
+  }
+  const sum = (): number => {
+    let its = product()
+
+    for (let sign = signIs('+-'); sign; sign = signIs('+-')) {
+      its = sign === '+' ? its + product() : its - product()
+    }
+
+    return its
+  }
+  const length = sum()
+
+  return at === parts.length && Number.isFinite(length) ? length : undefined
+}
+
 export type Shade = {
   x: number
   y: number

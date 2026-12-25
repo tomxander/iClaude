@@ -55,6 +55,9 @@ const rectOf = (rect: Rect): Rect => ({
 
 /** Shapes to refer to, such as gradients; two alike are one. */
 class Definitions {
+  // `prefix` tells them from those of another drawing in the same document.
+  constructor(private readonly prefix = '') {}
+
   /** What each is, by its id. */
   readonly made = new Map<string, string>()
   private readonly ids = new Map<string, string>()
@@ -63,7 +66,7 @@ class Definitions {
   /** Adds what `draw` makes for an id, and answers the reference to it. */
   add(draw: (id: string) => string): string {
     const alike = draw('')
-    const id = this.ids.get(alike) ?? `factory-${this.ids.size}`
+    const id = this.ids.get(alike) ?? `factory-${this.prefix}${this.ids.size}`
 
     this.ids.set(alike, id)
     this.made.set(id, draw(id))
@@ -734,6 +737,7 @@ type Look = {
   grids?: readonly number[]
   // Words smaller than that are a bar.
   least?: number
+  prefix?: string // of the ids in it
 }
 
 /** Where words stand that are too small to read, in their colour. */
@@ -757,7 +761,7 @@ function drawPage(
   { top, w, height }: { top: number; w: number; height: number },
   shown: { width: number; height: number },
   most: number,
-  { letters, grids = [], least = 0 }: Look = {},
+  { letters, grids = [], least = 0, prefix = '' }: Look = {},
 ) {
   const paints = capture.paint.filter(paint =>
     isBetween(paint, top, top + height),
@@ -765,7 +769,7 @@ function drawPage(
   const shared = styleShared(
     paints.flatMap(paint => (paint.k === 'text' ? [styleOf(paint)] : [])),
   )
-  const definitions = new Definitions()
+  const definitions = new Definitions(prefix)
   const budget: Budget = { left: MOST_REPEATS }
   const isBar = (text: Text) => !(text.size >= least)
   const draw = (paint: Paint, inner: string): Drawn => ({
@@ -782,7 +786,7 @@ function drawPage(
             ? isBar(paint)
               ? drawBar(paint)
               : drawText(paint, definitions, shared)
-            : drawSvg(paint, `factory-d${i}`, budget, shared)
+            : drawSvg(paint, `factory-${prefix}d${i}`, budget, shared)
 
       return draw(paint, inner)
     })
@@ -879,6 +883,91 @@ export function redraw(
   }
 }
 
+/** Whether a line of text would be cut through at a height of the page. */
+const isCutAt = (paint: Paint, at: number) => {
+  if (paint.k !== 'text' || paint.turn) return false
+
+  return (
+    num(paint.y) - size(paint.size) * 0.8 < at &&
+    num(paint.y) + size(paint.size) * 0.25 > at
+  )
+}
+
+/** What stands at the window's foot over whatever is behind it, in px. */
+export const footIn = ({ h, foot = 0 }: Capture, height: number): number =>
+  h > height ? foot : 0
+
+/** A page drawn from a height of it on, and whether something did not fit. */
+type Part = Partial<ReturnType<typeof drawPage>> & { svg: string }
+
+/**
+ * What a window `height` px high shows of a page from `from` on, drawn `by`
+ * as large: what is held at the window's foot stands there, and no line of
+ * text is cut through at an edge.
+ */
+function inWindow(
+  capture: Capture,
+  { from, height, by }: { from: number; height: number; by: number },
+  most: number,
+  look: Look,
+): Part {
+  const w = Math.max(size(capture.w), 1)
+  const top = Math.max(num(from), 0)
+  const foot = footIn(capture, height)
+  const low = top + height - foot
+  const draw = (of: Paint[], at: number, tall: number, prefix: string) =>
+    drawPage(
+      { ...capture, paint: of },
+      { top: at, w, height: tall },
+      { width: num(w * by), height: num(tall * by) },
+      foot > 0 ? most / 2 : most,
+      { ...look, prefix },
+    )
+  const page = draw(
+    capture.paint.filter(
+      each =>
+        !(top > 0 && isCutAt(each, top)) &&
+        !(low < capture.h && isCutAt(each, low)),
+    ),
+    top,
+    height - foot,
+    '',
+  )
+
+  if (foot === 0) return page
+
+  const bar = draw(capture.paint, capture.h - foot, foot, 'foot-')
+  const [width, tall] = [num(w * by), num(height * by)]
+
+  return {
+    ...((page.leftOut ?? bar.leftOut) && {
+      leftOut: page.leftOut ?? bar.leftOut,
+    }),
+    svg: tag(
+      'svg',
+      {
+        xmlns: 'http://www.w3.org/2000/svg',
+        width,
+        height: tall,
+        viewBox: `0 0 ${width} ${tall}`,
+      },
+      page.svg +
+        bar.svg.replace('<svg', `<svg y="${num((height - foot) * by)}"`),
+    ),
+  }
+}
+
+/** What a window `height` px high shows of a page from `from` on, as large. */
+export const redrawFrom = (
+  capture: Capture,
+  from: number,
+  height: number,
+): string =>
+  inWindow(capture, { from, height, by: 1 }, MOST, {
+    letters: capture.letters,
+    grids: GRIDS,
+  }).svg
+
 /**
  * The top of a page as a small picture `width` px wide, as much as the screen
  * it was made for shows of it.
@@ -890,13 +979,11 @@ export function thumb(capture: Capture, width: number): string {
   const by = across / w
   const unitsTo = (shown: number) => 1 / Math.max(num(1 / (by * shown)), 0.01)
   const draw = (least: number) =>
-    drawPage(
-      capture,
-      { top: 0, w, height },
-      { width: across, height: num(height * by) },
-      MOST_THUMB,
-      { letters: capture.letters, grids: GRIDS.map(unitsTo), least: least / by },
-    )
+    inWindow(capture, { from: 0, height, by }, MOST_THUMB, {
+      letters: capture.letters,
+      grids: GRIDS.map(unitsTo),
+      least: least / by,
+    })
 
   for (const least of [LEAST_READ, LEAST_READ * 2, LEAST_READ * 4]) {
     const { svg, leftOut } = draw(least)

@@ -1,27 +1,32 @@
 import type { EngineInterface } from 'claude-code'
 
 import type {
+  Corner,
   History,
   Outcome,
   PieceStyle,
   Place,
+  Side,
   Step,
   StudioEdit,
   TokenEdit,
 } from '../../types'
-import { resolved } from '../checks/token-colour'
-import { whyNot } from '../checks/token-value'
-import { spokenOf } from '../canvas/names'
+import { styleFor, tokenFor } from '../checks/part-value'
+import { lengthIn } from '../checks/token-colour'
+import { px, spokenOf } from '../canvas/names'
 import { SCREEN_NAME } from '../docs/brief'
 import { screenNames } from '../docs/files'
 import {
   alike,
   apply,
   elementsIn,
+  joined,
   movedTo,
   reversed,
   setStyle,
+  setStyleText,
   setWords,
+  styleText,
   wordsIn,
 } from '../docs/markup'
 import type { Element, Splice } from '../docs/markup'
@@ -32,6 +37,7 @@ import { isHeld, takeUp } from '../panes/press'
 import { screensInOrder } from '../panes/screens-tab'
 import { look, viewOf } from '../panes/view'
 import type { Seen } from './act'
+import { endAims, moveAims } from './aim'
 import { alone } from './alone'
 import { canvasOf, failCanvas, noteCanvas } from './canvas'
 import { Why, beginChange, failed, notMade } from './change-design'
@@ -41,6 +47,8 @@ import { faintIn, noteEdit } from './edit-token'
 import { MOST_STEPS, fitting, historyOf, spliceOf } from './history'
 import { dropAnswer, fingerprint, readLine } from './keep'
 
+export { tokensFor } from '../checks/part-value'
+export type { Kind } from '../checks/part-value'
 export { movedTo } from '../docs/markup'
 export { historyOf } from './history'
 
@@ -70,6 +78,8 @@ const PICK_AGAIN = 'The screen changed meanwhile. Pick it again.'
 
 const NOTHING_LEFT =
   'Claude changed the design since, so there is nothing of yours to undo.'
+
+export const NOTHING_BY_HAND = 'Nothing of it was changed by hand.'
 
 const LED_AWAY =
   'A link leads out of the design folder, so nothing was changed. Ask Claude to put the files themselves there.'
@@ -177,84 +187,51 @@ export async function likeCount(
   }
 }
 
-const isLength = (value: string) =>
-  /^(?:[+]?(?:\d*\.)?\d+(?:px|r?em|r?ch|r?ex|r?lh|%|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|pt|pc|in|cm|mm|q)|0|(?:calc|min|max|clamp)\(.+\))$/i.test(
-    value,
-  )
-
-/** Text tokens that are a length and yet no size of letters. */
-const NO_SIZE = /-(?:track|tracking|spacing|letter|letters|kerning)(?:-|$)/
-
-/** What a kind of setting may be given. */
-const KINDS = {
-  colour: { group: 'color', what: 'a colour' },
-  size: { group: 'text', what: 'a text size' },
-  space: { group: 'space', what: 'a space' },
-  corner: { group: 'radius', what: 'a corner' },
-} as const
-
-export type Kind = keyof typeof KINDS
-
-/** The tokens a setting may be given, for the panel to offer no others. */
-export const tokensFor = (kind: Kind, tokens: Token[]): Token[] =>
-  tokens.filter(
-    ({ name, group, value }) =>
-      group === KINDS[kind].group &&
-      (kind === 'colour' ||
-        (!(kind === 'size' && NO_SIZE.test(name)) &&
-          isLength((resolved(value, tokens) ?? '').trim()))),
-  )
-
-/** The settings that take a token, with what of. */
-const TAKES = {
-  fill: 'colour',
-  ink: 'colour',
-  size: 'size',
-  padding: 'space',
-  gap: 'space',
-  radius: 'corner',
-} as const
-
-/** Why a style can't be given, or undefined where it can. */
-function whyNoStyle(style: PieceStyle, tokens: Token[]): string | undefined {
-  for (const key of Object.keys(TAKES) as (keyof typeof TAKES)[]) {
-    const name = style[key]
-    const kind = TAKES[key]
-
-    if (name == null) continue
-    if (!tokens.some(token => token.name === name)) {
-      return `There is no ${oneLine(name, MOST_SAID)} in the design.`
-    }
-    if (!tokensFor(kind, tokens).some(token => token.name === name)) {
-      return `${name} is not ${KINDS[kind].what}.`
-    }
-  }
-
-  if (style.weight != null && ![400, 600, 700].includes(style.weight)) {
-    return 'A weight is 400, 600 or 700.'
-  }
-  if (
-    style.align != null &&
-    !['left', 'center', 'right'].includes(style.align)
-  ) {
-    return 'Text is aligned left, center or right.'
-  }
-
-  return undefined
-}
-
 /** Each setting as the panel names it. */
 const SETTINGS: Record<keyof PieceStyle, string> = {
   fill: 'fill',
   ink: 'colour',
   size: 'text size',
   weight: 'weight',
+  leading: 'line height',
   align: 'alignment',
   padding: 'space inside',
+  margin: 'space around',
   gap: 'gap',
   radius: 'corners',
   isHidden: 'shown',
 }
+
+const EDGES: Record<Side | Corner, string> = {
+  top: 'top',
+  right: 'right',
+  bottom: 'bottom',
+  left: 'left',
+  topLeft: 'top left',
+  topRight: 'top right',
+  bottomRight: 'bottom right',
+  bottomLeft: 'bottom left',
+}
+
+/** A setting of a style by its name, with the sides or corners it is of. */
+function settingOf(style: PieceStyle, key: keyof PieceStyle): string {
+  const value = style[key]
+
+  if (key === 'isHidden' && value === true) return 'hidden'
+  if (value === null || typeof value !== 'object') return SETTINGS[key]
+
+  const edges = (Object.keys(value) as (keyof typeof EDGES)[]).filter(
+    edge => (value as Record<string, unknown>)[edge] !== undefined,
+  )
+
+  return `${SETTINGS[key]} (${listOf(edges.map(edge => EDGES[edge]))})`
+}
+
+/** Whether a setting is only put back, on every side it is of. */
+const isBackIn = (value: PieceStyle[keyof PieceStyle]) =>
+  value === null ||
+  (typeof value === 'object' &&
+    Object.values(value).every(each => each == null))
 
 const listOf = (words: string[]) =>
   words.length < 2
@@ -296,8 +273,8 @@ function styleTold(style: PieceStyle, found: Found[], name: string): string {
   const keys = (Object.keys(looks) as (keyof typeof looks)[]).filter(
     key => looks[key] !== undefined,
   )
-  const isBack = keys.length > 0 && keys.every(key => looks[key] === null)
-  const said = capital(listOf(keys.map(key => SETTINGS[key])))
+  const isBack = keys.length > 0 && keys.every(key => isBackIn(looks[key]))
+  const said = capital(listOf(keys.map(key => settingOf(style, key))))
   const back = isBack ? `, as ${keys.length > 1 ? 'they were' : 'it was'}` : ''
   const shown =
     isHidden === undefined
@@ -340,7 +317,7 @@ async function tokensOf($: EngineInterface, home: string): Promise<Token[]> {
 async function stylePlan(
   $: EngineInterface,
   home: string,
-  { folder, name, at, tag, style, isAlike }: StudioEdit & { do: 'style' },
+  { folder, name, at, tag, style: asked, isAlike }: StudioEdit & { do: 'style' },
 ): Promise<Plan | Refused> {
   const page = await pageOf($, home, folder, name)
   const one = page && pickedIn(page, at, tag)
@@ -349,22 +326,21 @@ async function stylePlan(
     return { refused: PICK_AGAIN }
   }
 
-  const why = whyNoStyle(style, await tokensOf($, home))
+  const read = styleFor(asked, await tokensOf($, home))
 
-  if (why !== undefined) return { refused: why }
+  if ('refused' in read) return read
 
+  const { style } = read
   const found = isAlike
     ? await likeOf($, home, folder, page, one)
     : [{ page, elements: [one] }]
   const keys = (Object.keys(style) as (keyof PieceStyle)[]).filter(
     key => style[key] !== undefined,
   )
-  const settingOf = (key: keyof PieceStyle) =>
-    key === 'isHidden' && style.isHidden ? 'hidden' : SETTINGS[key]
 
   return {
     step: stepOf(
-      `${nameOf(page, one)}: ${listOf(keys.map(settingOf))}`,
+      `${nameOf(page, one)}: ${listOf(keys.map(key => settingOf(style, key)))}`,
       found,
       ({ html }, element) => setStyle(html, element, style),
     ),
@@ -443,10 +419,144 @@ async function wordsPlan(
   }
 }
 
+/** The last mockup that was read as it was before, for a drawing to ask often. */
+const befores = new Map<string, { print: string; html: string; before: string }>()
+const MOST_BEFORES = 40
+
+/**
+ * A mockup as it was before the first of the person's changes that is still
+ * known. Every element of it is there now, and by the same number.
+ */
+function beforeHand(
+  home: string,
+  { path, html }: Page,
+  history: History | null,
+  print: string,
+): string {
+  // Someone else changed the design since, and how it was is theirs.
+  if (history?.print !== print) return html
+
+  const key = `${home}/${path}`
+  const known = befores.get(key)
+
+  if (known?.print === print && known.html === html) return known.before
+
+  let before = html
+
+  for (const { files } of history.past.toReversed()) {
+    const its = files.find(each => each.path === path)
+    const was = its && !its.none ? apply(before, reversed(its.splices)) : undefined
+
+    if (!its) continue
+    if (was === undefined) break
+    // A variant that was put in its place is where it began.
+    if (
+      its.splices.some(each => /</.test(each.was + each.is)) &&
+      !isSameBuild(elementsIn(was), elementsIn(before))
+    ) {
+      break
+    }
+
+    before = was
+  }
+
+  befores.delete(key)
+  befores.set(key, { print, html, before })
+  if (befores.size > MOST_BEFORES) befores.delete(befores.keys().next().value!)
+
+  return before
+}
+
+const isSameBuild = (one: Element[], other: Element[]) =>
+  one.length === other.length &&
+  one.every(({ tag }, at) => tag === other[at]!.tag)
+
+/** What gives the parts found the `style` they had before. */
+function backSplices(
+  home: string,
+  { page, elements }: Found,
+  history: History | null,
+  print: string,
+): Splice[] {
+  const before = beforeHand(home, page, history, print)
+
+  if (before === page.html) return []
+
+  const its = elementsIn(before)
+
+  return elements.flatMap(each => {
+    const was = its[page.elements.indexOf(each)]
+
+    return was
+      ? setStyleText(page.html, each, styleText(before, was))
+      : []
+  })
+}
+
+/** Whether a change by hand is known that a part can be put back from. */
+export async function canPutBack(
+  $: EngineInterface,
+  home: string,
+  { folder, name, at, tag, isAlike }: Omit<StudioEdit & { do: 'back' }, 'do' | 'run'>,
+  print: string | undefined,
+): Promise<boolean> {
+  const history = await historyOf($)
+
+  if (!history || history.past.length === 0 || history.print !== print) {
+    return false
+  }
+
+  const page = await pageOf($, home, folder, name)
+  const one = page && pickedIn(page, at, tag)
+
+  if (!page || !one) return false
+
+  const found = isAlike
+    ? await likeOf($, home, folder, page, one)
+    : [{ page, elements: [one] }]
+
+  return found.some(
+    each => backSplices(home, each, history, print).length > 0,
+  )
+}
+
+async function backPlan(
+  $: EngineInterface,
+  home: string,
+  { folder, name, at, tag, isAlike }: StudioEdit & { do: 'back' },
+  print: string,
+): Promise<Plan | Refused> {
+  const page = await pageOf($, home, folder, name)
+  const one = page && pickedIn(page, at, tag)
+
+  if (!page || !one) return { refused: PICK_AGAIN }
+
+  const history = await historyOf($)
+  const all = isAlike
+    ? await likeOf($, home, folder, page, one)
+    : [{ page, elements: [one] }]
+  const files = all
+    .map(found => ({
+      path: found.page.path,
+      splices: backSplices(home, found, history, print),
+    }))
+    .filter(({ splices }) => splices.length > 0)
+
+  if (files.length === 0) return { refused: NOTHING_BY_HAND }
+
+  const { parts, where } = placesIn(all)
+  const what = nameOf(page, one)
+
+  return {
+    step: { told: `${what}: as it was`, files },
+    now: `${parts === 1 ? what : counted(parts, 'part')} on ${where}, as before.`,
+  }
+}
+
 async function tokenPlan(
   $: EngineInterface,
   home: string,
-  { name, from, to }: StudioEdit & { do: 'token' },
+  { name, from, to: typed }: StudioEdit & { do: 'token' },
 ): Promise<Plan | Refused> {
   const css = await $.fs.read(`${home}/.factory/${TOKENS}`)
   const { tokens } = parseTokens(css)
@@ -456,14 +566,18 @@ async function tokenPlan(
     return { refused: `There is no ${oneLine(name, MOST_SAID)} any more.` }
   }
 
-  const why = whyNot(token, to, tokens)
+  const read = tokenFor(token, typed, tokens)
 
-  if (why !== undefined) return { refused: why }
+  if ('refused' in read) return read
   if (token.value !== from) {
     return { refused: `${name} changed meanwhile. Look at it as it is now.` }
   }
 
+  const to = read.value
   const next = setToken(css, name, to)
+  const length = /^-?[\d.]+rem$/.test(to) ? lengthIn(to, tokens) : undefined
+  const said =
+    length === undefined ? oneLine(inOneLine(to), LONGEST_VALUE) : px(length)
 
   return {
     step: {
@@ -473,7 +587,7 @@ async function tokenPlan(
           ? []
           : [{ path: TOKENS, splices: [spliceOf(css, next)] }],
     },
-    now: `${spokenOf(name)} is ${oneLine(inOneLine(to), LONGEST_VALUE)} now.`,
+    now: `${spokenOf(name)} is ${said} now.`,
     warning: faintIn(tokens, name, to),
     edit: { name, from, to },
   }
@@ -483,8 +597,11 @@ function planOf(
   $: EngineInterface,
   home: string,
   edit: StudioEdit,
+  print: string,
 ): Promise<Plan | Refused> {
   switch (edit.do) {
+    case 'back':
+      return backPlan($, home, edit, print)
     case 'style':
       return stylePlan($, home, edit)
     case 'words':
@@ -786,6 +903,7 @@ const waiting = new Set<{ home: string; edit: StudioEdit }>()
 
 /** Has them find their part where a change made meanwhile moved it to. */
 function followWaiting(home: string, { files }: Step): void {
+  for (const { path, splices } of files) moveAims(`${home}/${path}`, splices)
   for (const each of waiting) {
     const { edit } = each
 
@@ -796,6 +914,69 @@ function followWaiting(home: string, { files }: Step): void {
 
     each.edit = { ...edit, at: movedTo(splices, edit.at) }
   }
+}
+
+/** The aims that a change makes an end of, which they knew nothing of. */
+function endAimsOf(home: string, edit: StudioEdit): void {
+  if (edit.do === 'token') {
+    endAims({ file: `${home}/${TOKENS}`, at: 0, what: [edit.name] })
+  } else if (edit.do === 'style' || edit.do === 'back') {
+    const { folder, name, at } = edit
+
+    endAims({
+      file: `${home}/${pathOf(folder, name)}`,
+      at,
+      what: Object.keys(edit.do === 'back' ? SETTINGS : edit.style),
+    })
+  }
+}
+
+/**
+ * Whether another of the same presses waits, which goes further than this one:
+ * it is made in its place, from what there is as this one would have been.
+ */
+function isOutrun({ home, edit }: { home: string; edit: StudioEdit }): boolean {
+  if (edit.run === undefined) return false
+
+  for (const each of waiting) {
+    if (each.home !== home || each.edit.run !== edit.run) continue
+    if (each.edit.do === 'token' && edit.do === 'token') {
+      each.edit = { ...each.edit, from: edit.from }
+    }
+
+    return true
+  }
+
+  return false
+}
+
+/** The steps with one more, or with that in the last where both are one run. */
+function withStep(past: Step[], step: Step, run: string | undefined): Step[] {
+  const last = past.at(-1)
+
+  if (run === undefined) return [...past, step]
+
+  const own = [...past, { ...step, run }]
+
+  if (!last || last.run !== run) return own
+
+  const files: Step['files'] = []
+
+  for (const path of new Set(
+    [...last.files, ...step.files].map(each => each.path),
+  )) {
+    const of = ({ files: all }: Step) =>
+      all.find(each => each.path === path)?.splices ?? []
+    const splices = joined(of(last), of(step))
+
+    if (!splices) return own
+    if (splices.length > 0) files.push({ path, splices })
+  }
+
+  // There and back again is nothing to undo.
+  return files.length > 0
+    ? [...past.slice(0, -1), { ...step, run, files }]
+    : past.slice(0, -1)
 }
 
 const FAILED =
@@ -827,10 +1008,12 @@ export function editDesign(
   const { home } = place
   const mine = { home, edit: asked }
 
+  if (asked.run === undefined) endAimsOf(home, asked)
   waiting.add(mine)
 
   return byHand($, async () => {
     waiting.delete(mine)
+    if (isOutrun(mine)) return { is: 'done', text: '' }
 
     let { edit } = mine
 
@@ -845,7 +1028,7 @@ export function editDesign(
     }
 
     const print = await fingerprint($, home, 'design')
-    const plan = await planOf($, home, edit)
+    const plan = await planOf($, home, edit, print)
 
     if ('refused' in plan) return failed(plan.refused)
 
@@ -871,7 +1054,7 @@ export function editDesign(
     const past = history?.print === print ? history.past : []
 
     return make($, place, seen, plan, texts, print, after => ({
-      past: [...past, step],
+      past: withStep(past, step, edit.run),
       future: [],
       print: after,
     }))
@@ -895,6 +1078,9 @@ function goThrough(
   way: 'undo' | 'redo',
 ): Promise<Outcome> {
   const { home } = place
+
+  // What a plus counts on from is as it was again.
+  endAims()
 
   return byHand($, async () => {
     const history = await historyOf($)

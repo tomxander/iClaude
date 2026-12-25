@@ -32,6 +32,9 @@ const isScreen = (value: unknown) =>
 const isAlign = (value: unknown) =>
   value === 'left' || value === 'center' || value === 'right'
 
+const areFour = (value: unknown, is: (each: unknown) => boolean) =>
+  Array.isArray(value) && value.length === 4 && value.every(is)
+
 /** `{ [key]: value }`, or nothing where the page has no such value. */
 const held = <K extends keyof Piece>(
   key: K,
@@ -78,14 +81,13 @@ function pieceFrom(value: unknown, index: number): Piece | undefined {
     ...held('ink', value.ink, isColour),
     ...held('size', value.size, isLength),
     ...held('weight', value.weight, isLength),
+    ...held('leading', value.leading, isLength),
     ...held('align', value.align, isAlign),
-    ...held(
-      'padding',
-      value.padding,
-      each => Array.isArray(each) && each.length === 4 && each.every(isLength),
-    ),
+    ...held('padding', value.padding, each => areFour(each, isLength)),
+    ...held('margin', value.margin, each => areFour(each, isNumber)),
     ...held('gap', value.gap, isLength),
     ...held('radius', value.radius, isLength),
+    ...held('corners', value.corners, each => areFour(each, isLength)),
   }
 }
 

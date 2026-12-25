@@ -29,7 +29,7 @@ export function hiddenByHand() {
  * element is in the file.
  */
 export function pieces(state, mark) {
-  const { all, alphaOf, attribute, boxOf, byHand, byId, inPage, of } = factory
+  const { all, alphaOf, attribute, boxOf, byHand, byId, inPage, of, set } = factory
   const MOST = 400
   const LONGEST = 40
   const NOTHING = /^(?:script|style|link|meta|title|template|br|wbr|source|track|param|area|col|colgroup|option|optgroup|datalist)$/
@@ -308,13 +308,44 @@ export function pieces(state, mark) {
       attribute(element, 'href') ?? '',
     )?.[1]
 
+  const leadings = new Map()
+  /** How high a line is; `normal` is measured, for no style says it. */
+  const leadingOf = css => {
+    if (css.lineHeight !== 'normal') return px(css.lineHeight)
+    if (!leadings.has(css.font)) {
+      const line = inPage('createElement')('div')
+
+      set(line, 'all', 'initial')
+      set(line, 'position', 'absolute')
+      set(line, 'visibility', 'hidden')
+      set(line, 'font', css.font)
+      of(line, 'append')('x')
+      of(inPage('body'), 'append')(line)
+      leadings.set(css.font, px(boxOf(line).height))
+      of(line, 'remove')()
+    }
+
+    return leadings.get(css.font)
+  }
+  /** Of a corner that is a share of its box, that of the width. */
+  const cornersOf = (css, box) =>
+    ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(corner => {
+      const radius = css[`border${corner}Radius`]
+
+      return px(
+        (parseFloat(radius) / (radius.includes('%') ? 100 : 1)) *
+          (radius.includes('%') ? box.right - box.left : 1),
+      )
+    })
+
   function styleOf(element, kind, box, wording) {
     const css = cssOf(element)
     const isInline = css.display === 'inline'
-    const padding = ['Top', 'Right', 'Bottom', 'Left'].map(side =>
-      px(css[`padding${side}`]),
-    )
-    const radius = css.borderTopLeftRadius
+    const sidesOf = property =>
+      ['Top', 'Right', 'Bottom', 'Left'].map(side => px(css[property + side]))
+    const padding = sidesOf('padding')
+    const margin = sidesOf('margin')
+    const corners = cornersOf(css, box)
     const isRow = /flex/.test(displayOf(element))
       ? /^row/.test(css.flexDirection)
       : css.gridTemplateColumns.split(' ').length > 1
@@ -325,6 +356,7 @@ export function pieces(state, mark) {
         ink: colourOf(wording.color),
         size: px(wording.fontSize),
         weight: Number(wording.fontWeight),
+        leading: leadingOf(wording),
       }),
       // Where its words lie in it, as far as `text-align` has a say in that.
       ...(wording &&
@@ -339,12 +371,14 @@ export function pieces(state, mark) {
         }),
       ...(kind !== 'Picture' &&
         (!isInline || padding.some(Boolean)) && { padding }),
+      ...((!isInline || kind === 'Picture' || margin.some(Boolean)) && { margin }),
       ...(isLaidOut(element) &&
         countIn(element) > 1 && { gap: px(isRow ? css.columnGap : css.rowGap) }),
-      ...((parseFloat(radius) > 0 || isBox(css)) && {
-        radius: radius.includes('%')
-          ? px((parseFloat(radius) / 100) * (box.right - box.left))
-          : px(radius),
+      ...((corners.some(Boolean) ||
+        isBox(css) ||
+        /^(?:img|video|canvas|iframe)$/.test(nameOf(element))) && {
+        radius: corners[0],
+        corners,
       }),
     }
   }

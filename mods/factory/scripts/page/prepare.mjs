@@ -75,6 +75,8 @@ export function prepare(state) {
     set(rail, 'height', inner(room - Math.max(of(around, 'offsetHeight') - before, 0)))
   }
 
+  const feet = (factory.feet = [])
+
   // The picture is the whole page and not what a window shows of it, so a bar
   // stuck to the window's edge goes where it belongs in the page.
   for (const element of all('body, body *')) {
@@ -94,6 +96,8 @@ export function prepare(state) {
       tall + parseFloat(css.top) * 2 >= innerHeight - 2 &&
       tall < of(around, 'clientHeight')
 
+    // Only one that is held at the window's foot is there wherever one looks.
+    if (css.bottom !== 'auto' && css.top === 'auto') feet.push(element)
     set(element, 'position', 'relative')
     set(element, 'inset', 'auto')
     set(element, 'isolation', 'isolate')
@@ -141,9 +145,35 @@ export function stretch() {
       (top + bottom) / 2 > innerHeight / 2 &&
       bottom >= innerHeight - 120
     ) {
+      factory.feet.push(element)
       set('height', css.height)
       set('top', `${parseFloat(css.top) + more}px`)
       set('bottom', 'auto')
     }
   }
+}
+
+/**
+ * How much at the page's end stands at the window's foot wherever one looks,
+ * as a bar with the main button does; 0 without, or where all is seen at once.
+ */
+export function footOf() {
+  const { boxOf, inPage } = factory
+  // How far under its foot a page goes on by padding alone.
+  const UNDER = 120
+  const height = Math.max(inPage('documentElement').scrollHeight, innerHeight)
+
+  if (height <= innerHeight) return 0
+
+  const tops = factory.feet
+    .map(boxOf)
+    .filter(
+      ({ top, bottom, width }) =>
+        width > innerWidth / 2 &&
+        bottom + scrollY >= height - UNDER &&
+        height - top - scrollY <= innerHeight / 3,
+    )
+    .map(({ top }) => height - top - scrollY)
+
+  return Math.round(Math.max(0, ...tops))
 }

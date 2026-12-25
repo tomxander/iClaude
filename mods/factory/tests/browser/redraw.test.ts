@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { redraw, thumb } from '../../hooks/browser/redraw'
+import { redraw, redrawFrom, thumb } from '../../hooks/browser/redraw'
 import type { Capture, Paint } from '../../types'
 
 type Box = Extract<Paint, { k: 'box' }>
@@ -617,6 +617,23 @@ describe('redraw: long screens', () => {
     expect(sections).toBe(1)
     expect(svg).toContain('viewBox="0 0 390 1400"')
     expect(redraw(page([], { h: 1500 }), 1).svg).toContain('viewBox="0 1200 390 300"')
+  })
+
+  test('what the window holds at its foot stands there, however far down', () => {
+    const capture = page(
+      [text({ y: 100, s: 'top' }), text({ y: 700, s: 'middle' }), text({ y: 1960, s: 'Save' })],
+      { h: 2000, foot: 96 },
+    )
+    const first = redrawFrom(capture, 0, 844)
+
+    expect(first).toContain('top')
+    expect(first).toContain('middle')
+    expect(first).toContain('Save')
+    expect(redrawFrom({ ...capture, foot: undefined }, 0, 844)).not.toContain('Save')
+    // One that fits its window has its foot where it is.
+    expect(redrawFrom(page([text({ s: 'x' })], { h: 800, foot: 96 }), 0, 844)).toBe(
+      redrawFrom(page([text({ s: 'x' })], { h: 800 }), 0, 844),
+    )
   })
 
   test('20,000 texts stay under the limit of a drawing', () => {

@@ -163,6 +163,11 @@ check('their words, links and looks', () => {
   deepStrictEqual([text.size, text.weight], [14, 700])
   deepStrictEqual(by('New').fill, 'rgba(250, 200, 0, 0.5)')
   deepStrictEqual(by('Header').gap, 8)
+  // A line that is as high as its style says, and one that is measured.
+  deepStrictEqual([text.leading, heading.leading], [18, 20])
+  deepStrictEqual(card.corners, [12, 12, 12, 12])
+  deepStrictEqual(by('Button').leading > 13, true)
+  deepStrictEqual(by('Fish & chips').margin, [0, 0, 0, 0])
 })
 check('nothing is wrong with them', () => deepStrictEqual(faults, []))
 for (const [name, state, expected] of [
