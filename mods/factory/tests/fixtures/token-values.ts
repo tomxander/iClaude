@@ -62,6 +62,26 @@ export const GOOD_VALUES: [
   ['--motion-quick', '200ms', '200ms cubic-bezier(.2, 0, 0, 1) 50ms', 'transition'],
   ['--motion-ease', 'ease-out', 'cubic-bezier(.2, 0, 0, 1)', 'transition-timing-function'],
   ['--motion-rise', '8px', '0.5rem', 'margin'],
+  ['--motion-shift', '0', '8px', 'margin'],
+  // Of a form that the rules do not know, so it is not for them to judge.
+  ['--text-weight', '600', 'bold', 'font-weight'],
+  ['--text-strong', 'bold', '700', 'font-weight'],
+  ['--text-family', 'Georgia, serif', '"Iowan Old Style", Palatino, serif', 'font-family'],
+  ['--text-body', '1rem', '600 16px/1.5 serif', 'font'],
+  ['--text-body', '1rem', 'calc(1rem + abs(-2px))', 'font-size'],
+  ['--text-body', '1rem', 'calc(1rem * pi)', 'font-size'],
+  ['--text-body', '1rem', 'calc(1rem * -1 + 100vw / 20 + (2px - -1px))', 'font-size'],
+  ['--space-2', '8px', '8px auto', 'margin'],
+  ['--space-2', '8px', 'none', 'max-width'],
+  ['--space-ring', '3px', 'thin', 'outline-width'],
+  ['--space-ratio', '1.5', '16/9', 'aspect-ratio'],
+  ['--space-column', '1fr', 'repeat(3, 1fr)', 'grid-template-columns'],
+  ['--space-column', '34rem', 'minmax(0, 1fr) 20rem', 'grid-template-columns'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px CanvasText', 'box-shadow'],
+  ['--shadow-card', '0 1px 2px #0003', '0 1px,5px 4px #0003', 'box-shadow'],
+  ['--motion-quick', '200ms', 'all 200ms ease-out', 'transition'],
+  ['--motion-quick', '200ms', '200ms, 100ms', 'transition-duration'],
+  ['--motion-ease', 'ease-out', '200ms ease-in', 'transition'],
 ]
 
 /** What a browser would drop for that token, and what is suggested for it. */
@@ -82,12 +102,10 @@ export const SLIPS: [
   ['--text-body', '1rem', 'clamp(1rem, 2,5vw, 3rem)'],
   ['--text-headline', '2rem', '1.5', '1.5rem'],
   ['--text-lead', '1.5', '1,4', '1.4'],
-  ['--text-lead', '1.5', 'banana'],
   ['--space-0', '0', '4', '4px'],
   ['--space-2', '8px', '4 8', '4px 8px'],
   ['--space-2', '8px', '4px 8', '4px 8px'],
   ['--space-2', '8px', 'calc(4 * 2)'],
-  ['--space-2', '8px', 'none'],
   ['--space-2', '0.5rem', 'calc(var(--space-1)+1rem)', 'calc(var(--space-1) + 1rem)'],
   ['--space-2', '8px', 'calc(100%-2*(8px+1vw))', 'calc(100% - 2*(8px + 1vw))'],
   ['--space-2', '8px', '8 px 1,5rem', '8px 1.5rem'],
@@ -98,11 +116,75 @@ export const SLIPS: [
   ['--shadow-card', '0 1px 2px #0003', '0 2 8 hsl(20,30%,40%)', '0 2px 8px hsl(20,30%,40%)'],
   ['--shadow-card', '0 1px 2px #0003', '0 1,5px 4px rgba(0,0,0,.2)', '0 1.5px 4px rgba(0,0,0,.2)'],
   ['--shadow-card', '0 1px 2px #0003', '0 2 8 #0003, 0 1 2 #0002', '0 2px 8px #0003, 0 1px 2px #0002'],
-  ['--shadow-card', '0 1px 2px #0003', '0 2 8,0 1 2', '0 2px 8px,0 1px 2px'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2 8, 0 1 2', '0 2px 8px, 0 1px 2px'],
+  // `8,0` is 8.0 as anyone types it, which leaves nothing that it can be.
+  ['--shadow-card', '0 1px 2px #0003', '0 2 8,0 1 2'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2,5 8 #0003', '0 2.5px 8px #0003'],
+  ['--shadow-card', '0 1px 2px #0003', '0 1,5px 4 #0003', '0 1.5px 4px #0003'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2,5 8 rgba(0,0,0,.2)', '0 2.5px 8px rgba(0,0,0,.2)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 1px 2px #00033'],
+  ['--shadow-card', '0 1px 2px #0003', '0 #0003 2px 8px'],
   ['--shadow-card', '0 1px 2px #0003', '0 2 8 var(--color-ink)', '0 2px 8px var(--color-ink)'],
   ['--shadow-card', '0 1px 2px #0003', '0 2% 8px #0003'],
   ['--motion-none', '0', '200', '200ms'],
   ['--motion-quick', '200ms', '0', '0ms'],
   ['--motion-quick', '200ms', '4px'],
   ['--motion-ease', 'cubic-bezier(.2, 0, 0, 1)', 'cubic-bezier(.2, 0, 0)'],
+  ['--motion-ease', 'ease-out', '200ms'],
+  ['--motion-ease', 'ease-out', 'ease-in ease-out'],
+  ['--motion-quick', '.2s', '200', '200ms'],
+  ['--motion-quick', '200ms', '0.2', '0.2s'],
+  ['--motion-quick', '200ms', '0,2', '0.2s'],
+  ['--motion-quick', '200ms', '0,2s', '0.2s'],
+  // It may be either.
+  ['--motion-quick', '200ms', '5'],
+  ['--space-2', '1rem', '4'],
+  ['--space-2', '1rem', '12', '12px'],
+  ['--text-weight', '600', '24px'],
+  ['--text-weight', '600', '700 px'],
+  ['--space-2', '8px', '4xp'],
+  ['--space-2', '8px', '4px, 8px'],
+  ['--space-2', '8px', 'calc(8px +2px)', 'calc(8px + 2px)'],
+  ['--space-2', '8px', 'calc(8px+ 2px)', 'calc(8px + 2px)'],
+  ['--space-2', '8px', 'calc(8px -2px)', 'calc(8px - 2px)'],
+  ['--space-2', '8px', 'calc(var(--space-1) +1rem)', 'calc(var(--space-1) + 1rem)'],
+  ['--space-2', '8px', 'calc(1rem 2px)'],
+  ['--space-2', '8px', 'calc(1rem +)'],
+  ['--space-2', '8px', 'calc(1rem + 2)'],
+  ['--space-2', '8px', 'calc(2 (1rem + 2px))'],
+  ['--text-body', '1rem', 'clamp(2rem,6vw,5)'],
+]
+
+const NUMBERS = ['0', '1', '1,5', '2,25', '0,5', '4', '8', '0.2', '.2', '0,2', '16', '24', '200', '1200']
+const PRESENTS = [
+  ['--text-body', '1rem'], ['--text-body', '17px'], ['--text-lead', '1.5'],
+  ['--text-tracking', '-0.02em'], ['--text-weight', '600'],
+  ['--space-2', '8px'], ['--space-2', '0.5rem'], ['--space-0', '0'],
+  ['--radius-m', '6px'], ['--motion-quick', '200ms'], ['--motion-quick', '.2s'],
+  ['--motion-none', '0'],
+] as const
+const COLOURS = ['', ' #0003', ' rgba(0,0,0,.2)', ' rgb(0 0 0 / 20%)', ' hsl(20,30%,40%)']
+
+const endings = (number: string) => ['', 'px', ' px', 'rem', 'ms', 's', ' s'].map(unit => number + unit)
+
+/** Slips and right values alike, of every number with and without a unit. */
+export const MANY: [name: string, present: string, typed: string][] = [
+  ...PRESENTS.flatMap(([name, present]) =>
+    NUMBERS.flatMap(endings).flatMap((typed): [string, string, string][] => [
+      [name, present, typed],
+      [name, present, `${typed} 8`],
+      [name, present, `calc(${typed} +2px)`],
+    ]),
+  ),
+  ...COLOURS.flatMap(colour =>
+    ['1,5', '1,5px', '2', '2px', '.5'].flatMap(y =>
+      ['4', '4px', '4,5', '4,5px'].flatMap(blur => {
+        const layer = `0 ${y} ${blur}${colour}`
+
+        return [
+          layer, `inset ${layer}`, `${layer}, 0 1,5 2${colour}`, `${layer},0 1 2${colour}`,
+        ].map((typed): [string, string, string] => ['--shadow-card', '0 1px 2px #0003', typed])
+      }),
+    ),
+  ),
 ]

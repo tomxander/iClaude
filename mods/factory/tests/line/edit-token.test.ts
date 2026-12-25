@@ -75,13 +75,19 @@ describe('a size, a shadow or a time that a browser would drop', () => {
   }
 
   test('nonsense is refused with one to go by', () => {
-    expect(whyNot(gap, 'banana')).toBe('“banana” is not a size. Type one like 16px or 1.5rem.')
+    expect(whyNot(gap, '4xp')).toBe('“4xp” is not a size. Type one like 16px or 1.5rem.')
     expect(whyNot(rem, '16xp')).toContain('is not a size')
     expect(whyNot(round, '-4px')).toContain('is not a size')
     expect(whyNot(card, '4')).toBe('“4” is not a shadow. Type one like 0 2px 8px #0003, or none.')
-    expect(whyNot(card, '0 1px 2px bluish')).toContain('is not a shadow')
+    expect(whyNot(card, '0 1px 2px #abcde')).toContain('is not a shadow')
     expect(whyNot(card, '0 1px -2px #000')).toContain('is not a shadow')
-    expect(whyNot(time, 'soon')).toContain('is not a time')
+    expect(whyNot(time, '4px')).toContain('is not a time')
+  })
+
+  test('a word is not judged here, for there are more than are known', () => {
+    for (const token of [gap, rem, round, card, time]) {
+      expect(whyNot(token, 'banana')).toBeUndefined()
+    }
   })
 
   test('all that a browser takes is let through', () => {

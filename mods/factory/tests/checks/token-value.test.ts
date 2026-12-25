@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { whyNot } from '../../hooks/checks/token-value'
-import { GOOD_VALUES, SLIPS } from '../fixtures/token-values'
+import { GOOD_VALUES, MANY, SLIPS } from '../fixtures/token-values'
 
 const others = [
   { name: '--color-ink', group: 'color', value: 'rgb(42 31 26)' },
@@ -36,10 +36,78 @@ describe('a value that a browser would drop for the token', () => {
 
       if (right === undefined) {
         expect(why).toContain(' is not ')
+        // Nor is what is given as an example one that would be refused.
+        const like = /Type one like (.+?)(?: or (.+?))?(?:, or none)?\.$/.exec(why!)!
+        for (const each of like.slice(1).filter(Boolean)) {
+          expect(whyNot(tokenOf(name, present), each, others)).toBeUndefined()
+        }
       } else {
         expect(why).toBe(`Did you mean ${right}?`)
         expect(whyNot(tokenOf(name, present), right, others)).toBeUndefined()
       }
     })
   }
+})
+
+/** Its numbers as anyone means them: a comma between two digits is a decimal one. */
+const numbersIn = (value: string) =>
+  [
+    ...value
+      .replace(/\([^()]*\)/g, inner => inner.replaceAll(',', ' ; '))
+      .replace(/(^|\s)([-+]?\d+),(?=\d)/g, '$1$2.')
+      .matchAll(/#[\da-f]+|(?:\d*\.)?\d+/gi),
+  ].map(([each]) => (each.startsWith('#') ? each : Number(each)))
+
+const layersIn = (value: string) =>
+  value
+    .replace(/\([^()]*\)/g, '')
+    .replace(/(^|\s)([-+]?\d+),(?=\d)/g, '$1$2.')
+    .split(',').length
+
+describe('whatever is typed, a suggestion', () => {
+  const suggested = MANY.flatMap(([name, present, typed]) => {
+    const why = whyNot(tokenOf(name, present), typed, others)
+    const right = /^Did you mean (.*)\?$/.exec(why ?? '')?.[1]
+
+    return right === undefined ? [] : [{ name, present, typed, right }]
+  })
+  const wrong = (is: (each: (typeof suggested)[number]) => boolean) =>
+    suggested.filter(each => !is(each))
+
+  test('is there for most slips', () => {
+    expect(suggested.length).toBeGreaterThan(300)
+  })
+
+  test('has every number typed, in order', () => {
+    expect(
+      wrong(({ typed, right }) =>
+        numbersIn(typed).join() === numbersIn(right).join(),
+      ),
+    ).toEqual([])
+  })
+
+  test('has as many layers as were meant', () => {
+    expect(
+      wrong(({ typed, right }) => layersIn(typed) === layersIn(right)),
+    ).toEqual([])
+  })
+
+  test('is taken itself', () => {
+    expect(
+      wrong(({ name, present, right }) =>
+        whyNot(tokenOf(name, present), right, others) === undefined,
+      ),
+    ).toEqual([])
+  })
+
+  test('of a time is never a thousand times what it was', () => {
+    const inMs = (time: string) => parseFloat(time) * (/\dms$/.test(time) ? 1 : 1000)
+
+    expect(
+      wrong(({ name, typed, right }) =>
+        name !== '--motion-quick' || !/^[\d.,]+$/.test(typed) || inMs(right) === 0 ||
+        (inMs(right) >= 20 && inMs(right) <= 2000),
+      ),
+    ).toEqual([])
+  })
 })
