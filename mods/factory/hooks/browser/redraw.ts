@@ -73,21 +73,34 @@ const cornersOf = (value: unknown): Corners | undefined =>
     ? (value.map(size) as Corners)
     : undefined
 
-/** A rectangle whose corners are each its own, as path data. */
-function roundedPath({ x, y, w, h }: Rect, [tl, tr, br, bl]: Corners): string {
+/** How far a corner is rounded across and down, which may differ. */
+type Round = [across: number, down: number]
+
+/**
+ * A rectangle whose corners are each its own, as path data. A corner that is
+ * not round both ways is square.
+ */
+function cornersPath({ x, y, w, h }: Rect, rounds: Round[]): string {
+  const [tl, tr, br, bl] = rounds.map(
+    ([across, down]): Round => (across > 0 && down > 0 ? [across, down] : [0, 0]),
+  ) as [Round, Round, Round, Round]
   const right = num(x + w)
   const low = num(y + h)
-  const arc = (r: number, toX: number, toY: number) =>
-    r > 0 ? `A${r} ${r} 0 0 1 ${num(toX)} ${num(toY)}` : ''
+  const arc = ([across, down]: Round, toX: number, toY: number) =>
+    across > 0 ? `A${across} ${down} 0 0 1 ${num(toX)} ${num(toY)}` : ''
 
   return [
-    `M${num(x + tl)} ${y}H${num(right - tr)}`,
-    `${arc(tr, right, y + tr)}V${num(low - br)}`,
-    `${arc(br, right - br, low)}H${num(x + bl)}`,
-    `${arc(bl, x, low - bl)}V${num(y + tl)}`,
-    `${arc(tl, x + tl, y)}Z`,
+    `M${num(x + tl[0])} ${y}H${num(right - tr[0])}`,
+    `${arc(tr, right, y + tr[1])}V${num(low - br[1])}`,
+    `${arc(br, right - br[0], low)}H${num(x + bl[0])}`,
+    `${arc(bl, x, low - bl[1])}V${num(y + tl[1])}`,
+    `${arc(tl, x + tl[0], y)}Z`,
   ].join('')
 }
+
+/** The same, each corner round alike both ways. */
+const roundedPath = (rect: Rect, corners: Corners): string =>
+  cornersPath(rect, corners.map((r): Round => [r, r]))
 
 /** A rectangle, rounded alike or corner by corner. */
 function shape(rect: Rect, r: number, corners?: Corners, more: Attributes = {}) {
@@ -291,10 +304,19 @@ function wedgeOf(at: number, { x, y, w, h }: Rect, widths: number[]): string {
  */
 function roundSides(
   sides: Side[],
-  rect: Rect,
+  box: Rect,
   corners: Corners,
   definitions: Definitions,
 ): string {
+  // A browser paints a border on whole pixels, wherever the box begins: left
+  // between them, a thin side is a blur of two rows.
+  const [x, y] = [Math.round(box.x), Math.round(box.y)]
+  const rect = {
+    x,
+    y,
+    w: Math.round(box.x + box.w) - x,
+    h: Math.round(box.y + box.h) - y,
+  }
   const widths = sides.map(({ width }) => width)
   const [top, right, low, left] = widths as [number, number, number, number]
   const most = Math.min(rect.w, rect.h) / 2
@@ -305,18 +327,21 @@ function roundSides(
     w: size(rect.w - left - right),
     h: size(rect.h - top - low),
   }
+  // Inside the border a corner is rounded less by the side it meets each way.
   const beside = [
     [left, top],
     [right, top],
     [right, low],
     [left, low],
   ]
-  const inner = outer.map((each, at) =>
-    num(Math.max(each - Math.max(...beside[at]!), 0)),
-  ) as Corners
+  const inner = outer.map((each, at): Round => {
+    const [across, down] = beside[at] as Round
+
+    return [num(Math.max(each - across, 0)), num(Math.max(each - down, 0))]
+  })
   const d =
     roundedPath(rect, outer) +
-    (inside.w > 0 && inside.h > 0 ? roundedPath(inside, inner) : '')
+    (inside.w > 0 && inside.h > 0 ? cornersPath(inside, inner) : '')
   const painted = sides.filter(({ width }) => width > 0)
   const count = (colour: string | undefined) =>
     painted.filter(each => each.colour === colour).length

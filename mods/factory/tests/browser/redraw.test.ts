@@ -222,6 +222,19 @@ describe('redraw', () => {
     expect(svg).toMatch(/fill="rgb\(160, 0, 0\)" clip-path="url\(#factory-\d\)"/)
   })
 
+  test('such a border lies on whole pixels, as a browser paints it', () => {
+    const line = 'rgb(94, 103, 133)'
+    const none: [number, string] = [0, line]
+    const svg = drawn(
+      box({ x: 16, y: 107.2, w: 358, h: 48, corners: [8, 8, 0, 0], border: [none, none, [2, line], none] }),
+    )
+
+    // From 107 to 155, the line in the two rows above that.
+    expect(svg).toContain(
+      '<path d="M24 107H366A8 8 0 0 1 374 115V155H16V115A8 8 0 0 1 24 107ZM24 107H366A8 8 0 0 1 374 115V153H16V115A8 8 0 0 1 24 107Z" fill-rule="evenodd" fill="rgb(94, 103, 133)"/>',
+    )
+  })
+
   test('a side whose line is broken, or that has no colour, is drawn as before', () => {
     const line = 'rgb(200, 200, 200)'
     const dotted = drawn(
