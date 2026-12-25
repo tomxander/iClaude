@@ -210,7 +210,7 @@ function pieceSettings(
         // A name for text says nothing of a fill.
         value: isUnsure ? COMING : found && fits(found) ? nameOf(found.token) : (hex?.toUpperCase() ?? 'None'),
         end: (
-          <kit.Svg source={dot(hex ?? '#80808000')} alt="" width={17} height={24} />
+          <kit.Svg source={dot(isUnsure ? '#80808000' : (hex ?? '#80808000'))} alt="" width={17} height={24} />
         ),
         isOpen: now === id,
         toggle: () => openToChange($, studio, id),

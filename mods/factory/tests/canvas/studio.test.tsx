@@ -292,7 +292,7 @@ describe('a part of a screen', () => {
     const { ui, table } = await atCanvas($, on)
     await pick(ui, table, 'home', 'Split it')
     await ui.press({ key: 'hide' })
-    await settled(table)
+    await until(table, () => fileOf(table, 'home') !== HOME)
 
     expect(fileOf(table, 'home')).toContain('Split it')
     expect(fileOf(table, 'home')).not.toBe(HOME)
@@ -839,4 +839,28 @@ describe('what a second look at the studio found', () => {
 
     expect((await read(ui)).match(/\bSent\b/g)).toHaveLength(1)
   })
+})
+
+test('the picked part stays picked while a change to all alike is drawn', async ($, on) => {
+  const { ui, table } = await atCanvas($, on, {
+    files: { [at('home')]: HOME.replace('<button>', '<button>Add</button><button>') },
+  })
+  await pick(ui, table, 'home', 'Split it')
+  await ui.press({ key: 'set-weight' })
+  let letGo = () => {}
+  browserHeld = new Promise(done => { letGo = done })
+  const pressed = ui.press({ key: 'weight-700' })
+  for (let at = 0; at < 12; at++) {
+    await table.clock.advance(20)
+    await table.clock.settle()
+    await aWhile(5)
+  }
+  const text = await read(ui)
+  letGo()
+  browserHeld = undefined
+  await pressed
+
+  expect(fileOf(table, 'home').match(/font-weight/g)).toHaveLength(2)
+  expect(text).toContain('Button, 350 × 44')
+  expect(text).toContain('Split it')
 })

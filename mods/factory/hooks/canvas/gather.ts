@@ -321,10 +321,26 @@ export async function gather(
     ...picture,
     ...of[index]!,
   }))
-  const main = drawn.find(
+  const shownAt = drawn.findIndex(
     each =>
       each.screen === screen && each.state === state && each.pick === 'original',
   )
+  const html =
+    screen === undefined
+      ? ''
+      : await $.fs
+          .read(`${home}/.factory/design/screens/${screen}.html`)
+          .catch(() => '')
+  const taken = drawn[shownAt]
+  const its = shots[shownAt]
+  // The person's change may have been written since the first look at the file:
+  // then this is no picture of it any more, and the next one is to come.
+  const isPast =
+    its !== undefined &&
+    !taken!.isOld &&
+    (await shotPrint($, its.shot)) !== its.print
+  const main: Drawn | undefined =
+    taken && isPast ? { ...taken, isOld: true, isComing: true } : taken
   const all = screens.flatMap(name => {
     const found = drawn.findLast(
       each => each.screen === name && each.pick === 'original',
@@ -344,12 +360,6 @@ export async function gather(
     }
   }
 
-  const html =
-    screen === undefined
-      ? ''
-      : await $.fs
-          .read(`${home}/.factory/design/screens/${screen}.html`)
-          .catch(() => '')
   const isPressed = isWorking(shown.pressed)
   const isClaude = isClaudes(shown.going, shown)
   const isFree =

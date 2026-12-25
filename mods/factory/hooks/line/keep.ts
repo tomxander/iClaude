@@ -533,13 +533,16 @@ export async function readLine(
 }
 
 /** Drops what the last press came to, and leaves one at work alone. */
-export async function dropAnswer($: EngineInterface): Promise<void> {
+export async function dropAnswer(
+  $: EngineInterface,
+  isUnfitKept = false,
+): Promise<void> {
   const { value, version } = await $.state.get({
     plugin: 'factory',
     key: 'pressed',
   })
 
-  if (value?.answer) {
+  if (value?.answer && !(isUnfitKept && value.answer.is === 'unfit')) {
     const { answer: _, ...rest } = value
     await $.state.set({ plugin: 'factory', key: 'pressed' }, rest, {
       ifVersion: version,

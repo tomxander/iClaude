@@ -31,7 +31,7 @@ import {
   windowOf,
 } from './drawn'
 import { gather, showUnsure } from './gather'
-import type { Drawn, Mode, Studio } from './gather'
+import type { Drawn, Mode, Option, Studio } from './gather'
 import { inWords, titleOf } from './names'
 import { panel, tell } from './panel'
 import { RAIL, SIDE, choice, fillOf, tool } from './parts'
@@ -167,6 +167,7 @@ function board(
     picked,
     isPicked = false,
     isWalk = false,
+    hasNote = true,
     spots,
     width: page,
   }: {
@@ -179,6 +180,7 @@ function board(
     picked?: Piece | undefined
     isPicked?: boolean
     isWalk?: boolean
+    hasNote?: boolean // what is wrong with its picture is said after its name
     spots: Spot[]
     width: 390 | 1440
   },
@@ -207,11 +209,13 @@ function board(
         name,
         isOn,
         EDGE,
-        drawn.failure
-          ? 'no picture'
-          : isOn && drawn.isOld && drawn.isComing
-            ? 'drawing it again'
-            : '',
+        !hasNote
+          ? ''
+          : drawn.failure
+            ? 'no picture'
+            : isOn && drawn.isOld && drawn.isComing
+              ? 'drawing it again'
+              : '',
       )}
       <Box position="relative" flexDirection="column">
         {stretches.map(({ source, width, height }, index) => (
@@ -284,17 +288,27 @@ function boards(kit: Kit, studio: Studio, room: Room, scale: number) {
       options.find(each => each.pick === view.pick)?.pick ?? 'original'
     // A name wider than its screen would push the ones beside it.
     const isRoomy = windowOf(view.width).across * scale >= 96
+    const nameOf = ({ pick: its, why, drawn: { failure } }: Option) => {
+      const says = failure
+        ? ', no picture'
+        : why === undefined
+          ? ''
+          : ', recommended'
+
+      return its === 'original'
+        ? 'Now'
+        : `${its.toUpperCase()}${isRoomy ? says : ''}`
+    }
     const drawn = options.map(option =>
       board(kit, {
         key: `pick-${option.pick}`,
-        name:
-          option.pick === 'original'
-            ? 'Now'
-            : `${option.pick.toUpperCase()}${option.why === undefined || !isRoomy ? '' : ', recommended'}`,
+        name: nameOf(option),
+        hasNote: false,
         drawn: option.drawn,
         scale,
         isOn: option.pick === pick,
-        isWhole: true,
+        // Over the panel, whole ones would push what is said of them away.
+        isWhole: room.isBeside,
         isPicked: option.pick === pick,
         spots: whole({ pick: option.pick }),
         width: view.width,
@@ -390,8 +404,9 @@ function instead(
 function highOf(studio: Studio, room: Room, scale: number): number {
   const { main, mode, options, view } = studio
   const { down } = windowOf(view.width)
+  const isWhole = mode !== 'variants' || room.isBeside
   const high = ({ capture }: Drawn) =>
-    Math.round((capture ? heightOn(capture, true) : down) * scale) + EDGE * 2
+    Math.round((capture ? heightOn(capture, isWhole) : down) * scale) + EDGE * 2
   let all = 0
 
   if (mode === 'variants' && options.length > 0) {
@@ -1011,6 +1026,7 @@ function notUsable(
 
   const name = its.pick === 'original' ? 'It' : its.pick.toUpperCase()
   const failure = drawn.failure ?? main?.failure
+  const of = drawn.failure || !main ? 'it' : inWords(main.screen)
   const isSeen = [drawn, main].every(each => each?.capture && !each.isOld)
 
   if (isSeen && !failure) return false
@@ -1019,10 +1035,11 @@ function notUsable(
     <Box key="status" flexDirection="column" gap="xs">
       <Text size="footnote" dimColor>
         {failure
-          ? `${name} can't be used until there is a picture of it: ${plain(failure.failed)}.`
+          ? `${name} can't be used until there is a picture of ${of}: ${plain(failure.failed)}.`
           : `${name} can be used once it is drawn.`}
       </Text>
-      {failure && (
+      {/* Without the screen's own picture the canvas has that button. */}
+      {drawn.failure && !main?.failure && (
         <Box>
           <Button key="again" label="Try again" onPress={() => tryAgain($)} />
         </Box>
@@ -1036,6 +1053,7 @@ function status(
   $: EngineInterface,
   kit: Kit,
   studio: Studio,
+  isBeside: boolean,
 ): RenderElement {
   const { Box, Text } = kit
   const { shown, content, canvas: own, isOpen, usePrint, main, options } = studio
@@ -1095,7 +1113,12 @@ function status(
         studio.undecided.length > 0 &&
         quiet(notChosen(studio.undecided))}
       {(options.length > 0 ? options.map(({ drawn }) => drawn) : [main]).some(
-        each => each?.capture && isCut(each.capture),
+        each =>
+          each?.capture &&
+          (isCut(each.capture) ||
+            (options.length > 0 &&
+              !isBeside &&
+              each.capture.h > windowOf(studio.view.width).down)),
       ) &&
         quiet('The rest of this long screen is not shown.')}
       {studio.isSimpler &&
@@ -1154,7 +1177,7 @@ export async function canvasStudio(
         >
           {canvas($, kit, studio, room, scale)}
           {asking($, kit, studio, room.middle < 60)}
-          {status($, kit, studio)}
+          {status($, kit, studio, isBeside)}
         </Box>
         <Box key="side" flexDirection="column" width={isBeside ? SIDE : columns} flexShrink={0}>
           {panel($, kit, studio)}

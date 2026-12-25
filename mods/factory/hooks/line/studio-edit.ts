@@ -769,8 +769,9 @@ async function make(
     .set(HISTORY, after === undefined ? null : fitting(next(after)))
     .catch(() => undefined)
   await followPiece($, home, step).catch(() => undefined)
-  // What was said last is of the files as they were.
-  await dropAnswer($).catch(() => undefined)
+  // What was said last is of the files as they were; what the design itself
+  // lacks is so still after a step of variants alone.
+  await dropAnswer($, isNone).catch(() => undefined)
   if (!isNone) await checkAsOwn($)
 
   return {
