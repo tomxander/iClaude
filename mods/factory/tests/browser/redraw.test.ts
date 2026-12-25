@@ -198,15 +198,84 @@ describe('redraw', () => {
     const ring =
       'M20 0H20A20 20 0 0 1 40 20V20A20 20 0 0 1 20 40H20A20 20 0 0 1 0 20V20A20 20 0 0 1 20 0ZM20 5H20A15 15 0 0 1 35 20V20A15 15 0 0 1 20 35H20A15 15 0 0 1 5 20V20A15 15 0 0 1 20 5Z'
 
-    // The whole of it in the colour most sides have, and no slivers.
-    expect(svg).toContain(`<path d="${ring}" fill-rule="evenodd" fill="${grey}"/>`)
+    // Each colour has its sides' parts of the ring and no more: nothing is
+    // painted under another side. The parts of one colour are one cut, for no
+    // seam to show between them.
     expect(svg).not.toContain('<rect x="0" y="0" width="40" height="5"')
-    // The top in its own, from its edge to the middle between the diagonals.
     expect(svg).toContain(`<clipPath id="factory-0"><path d="M0 0L40 0L20 20Z"/></clipPath>`)
+    expect(svg).toContain(
+      `<clipPath id="factory-1"><path d="M40 0L40 40L20 20ZM40 40L0 40L20 20ZM0 40L0 0L20 20Z"/></clipPath>`,
+    )
     expect(svg).toContain(
       `<path d="${ring}" fill-rule="evenodd" fill="${blue}" clip-path="url(#factory-0)"/>`,
     )
+    expect(svg).toContain(
+      `<path d="${ring}" fill-rule="evenodd" fill="${grey}" clip-path="url(#factory-1)"/>`,
+    )
     expect(svg.match(/fill-rule="evenodd"/g)).toHaveLength(2)
+  })
+
+  test('a see-through side leaves its part of the ring open', () => {
+    const blue = 'rgb(0, 102, 204)'
+    const sides = (top: string): Box['border'] => [[4, top], [4, blue], [4, blue], [4, blue]]
+    const spinner = (top: string) =>
+      drawn(box({ x: 0, y: 0, w: 40, h: 40, r: 20, border: sides(top) }))
+
+    for (const clear of ['rgba(0, 0, 0, 0)', 'transparent', '#0000', 'rgb(0 0 0 / 0%)']) {
+      const svg = spinner(clear)
+
+      // The usual spinner: three sides, and a gap where the fourth is.
+      expect(svg.match(/fill-rule="evenodd"/g), clear).toHaveLength(1)
+      expect(svg, clear).toContain(
+        '<clipPath id="factory-0"><path d="M40 0L40 40L20 20ZM40 40L0 40L20 20ZM0 40L0 0L20 20Z"/></clipPath>',
+      )
+      expect(svg, clear).toMatch(/fill="rgb\(0, 102, 204\)" clip-path="url\(#factory-0\)"\/>/)
+    }
+
+    // Half see-through, it is painted alone, with no other colour under it.
+    const pink = spinner('rgba(200, 0, 0, 0.3)')
+
+    expect(pink.match(/fill-rule="evenodd"/g)).toHaveLength(2)
+    expect(pink).not.toMatch(/fill-rule="evenodd" fill="[^"]*"\/>/)
+    expect(pink).toMatch(/fill="rgba\(200, 0, 0, 0\.3\)" clip-path="url\(#factory-0\)"\/>/)
+  })
+
+  test('a tab with a see-through bottom has no line there', () => {
+    const line = 'rgb(200, 200, 200)'
+    const svg = drawn(
+      box({
+        corners: [8, 8, 0, 0],
+        border: [[1, line], [1, line], [1, 'rgba(0, 0, 0, 0)'], [1, line]],
+      }),
+    )
+
+    expect(svg.match(/fill-rule="evenodd"/g)).toHaveLength(1)
+    // Top, right and left; of the bottom, nothing.
+    expect(svg).toContain(
+      '<clipPath id="factory-0"><path d="M10 20L110 20L85 45L35 45ZM110 20L110 70L85 45ZM10 70L10 20L35 45Z"/></clipPath>',
+    )
+    expect(svg).toMatch(/fill="rgb\(200, 200, 200\)" clip-path="url\(#factory-0\)"\/>/)
+  })
+
+  test('a corner larger than half its box is kept where the others leave it room', () => {
+    const line = 'rgb(200, 200, 200)'
+    const sides: Box['border'] = [[2, 'rgb(0, 102, 204)'], [2, line], [2, line], [2, line]]
+    // A half-round gauge: both top corners as wide as half the box, and as tall as all of it.
+    const gauge = drawn(box({ x: 0, y: 0, w: 100, h: 50, corners: [50, 50, 0, 0], border: sides }))
+
+    expect(gauge).toContain('M50 0H50A50 50 0 0 1 100 50V50H0V50A50 50 0 0 1 50 0Z')
+    // A quarter circle, one corner as large as the box.
+    const quarter = drawn(box({ x: 0, y: 0, w: 60, h: 60, corners: [60, 0, 0, 0], border: sides }))
+
+    expect(quarter).toContain('M60 0H60V60H0V60A60 60 0 0 1 60 0Z')
+    // Corners that ask for more than a side has are all made smaller alike, as CSS does.
+    const pill = drawn(box({ x: 0, y: 0, w: 100, h: 40, r: 999, border: sides }))
+
+    expect(pill).toContain('M20 0H80A20 20 0 0 1 100 20V20A20 20 0 0 1 80 40H20A20 20 0 0 1 0 20V20A20 20 0 0 1 20 0Z')
+    const lopsided = drawn(box({ x: 0, y: 0, w: 100, h: 40, corners: [80, 40, 0, 0], border: sides }))
+
+    // 80 and 40 share a side of 100, and 80 a side of 40: all by a half.
+    expect(lopsided).toContain('M40 0H80A20 20 0 0 1 100 20V40H0V40A40 40 0 0 1 40 0Z')
   })
 
   test('a thick side of a round card keeps the thin line round its corners', () => {
@@ -216,10 +285,11 @@ describe('redraw', () => {
       box({ r: 8, border: [[1, line], [1, line], [1, line], [6, mark]] }),
     )
 
-    expect(svg).toMatch(new RegExp(`fill-rule="evenodd" fill="${line.replace(/[()]/g, '\\$&')}"/>`))
+    expect(svg).toMatch(/fill="rgb\(200, 200, 200\)" clip-path="url\(#factory-\d\)"/)
     // The left side from its edge inwards, cut along the lines of its corners.
     expect(svg).toContain('<path d="M10 70L10 20L60 28.33L60 61.67Z"/>')
     expect(svg).toMatch(/fill="rgb\(160, 0, 0\)" clip-path="url\(#factory-\d\)"/)
+    expect(svg).not.toMatch(/fill-rule="evenodd" fill="[^"]*"\/>/)
   })
 
   test('such a border lies on whole pixels, as a browser paints it', () => {

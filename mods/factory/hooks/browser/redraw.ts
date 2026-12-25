@@ -298,6 +298,40 @@ function wedgeOf(at: number, { x, y, w, h }: Rect, widths: number[]): string {
   return `M${num(from.x)} ${num(from.y)}L${num(to.x)} ${num(to.y)}L${ends.join('L')}Z`
 }
 
+/** Whether a colour paints nothing at all: none, or one with no strength. */
+function isClear(colour: string | undefined): boolean {
+  if (colour === undefined || /^transparent$/i.test(colour)) return true
+  if (/^#(?:[\da-f]{3}0|[\da-f]{6}00)$/i.test(colour)) return true
+
+  const inner = /^(?:rgb|hsl)a?\((.*)\)$/i.exec(colour)?.[1]
+  const alpha = inner?.includes('/')
+    ? inner.split('/')[1]
+    : inner?.split(',')[3]
+
+  return alpha !== undefined && parseFloat(alpha) === 0
+}
+
+/**
+ * Corners as a box has room for them. One may be larger than half the box
+ * where its neighbours leave it the room; where two ask for more than the
+ * side they share has, all are made smaller alike, as CSS does.
+ */
+function fitted(corners: Corners, { w, h }: Rect): Corners {
+  const [tl, tr, br, bl] = corners
+  const asked = [
+    [w, tl + tr],
+    [h, tr + br],
+    [w, br + bl],
+    [h, bl + tl],
+  ] as const
+  const by = Math.min(
+    1,
+    ...asked.map(([side, sum]) => (sum > 0 ? side / sum : 1)),
+  )
+
+  return corners.map(each => num(each * by)) as Corners
+}
+
 /**
  * The borders of a round box whose sides differ: the border's whole shape in
  * the colour most sides have, and each other side's part of it in its own.
@@ -319,8 +353,7 @@ function roundSides(
   }
   const widths = sides.map(({ width }) => width)
   const [top, right, low, left] = widths as [number, number, number, number]
-  const most = Math.min(rect.w, rect.h) / 2
-  const outer = corners.map(each => Math.min(each, most)) as Corners
+  const outer = fitted(corners, rect)
   const inside = {
     x: num(rect.x + left),
     y: num(rect.y + top),
@@ -342,37 +375,44 @@ function roundSides(
   const d =
     roundedPath(rect, outer) +
     (inside.w > 0 && inside.h > 0 ? cornersPath(inside, inner) : '')
-  const painted = sides.filter(({ width }) => width > 0)
-  const count = (colour: string | undefined) =>
-    painted.filter(each => each.colour === colour).length
-  const [base] = painted.toSorted(
-    (one, other) => count(other.colour) - count(one.colour),
+  const painted = sides.flatMap((side, at) =>
+    side.width > 0 ? [{ ...side, at }] : [],
   )
-
-  if (!base) return ''
-
+  const colours = [...new Set(painted.map(({ colour }) => colour))]
   const area = (more: Attributes) =>
     tag('path', { d, 'fill-rule': 'evenodd', ...more })
 
-  return (
-    area({ fill: base.colour }) +
-    sides
-      .map((side, at) =>
-        side.width === 0 || side.colour === base.colour
-          ? ''
-          : area({
-              fill: side.colour,
-              'clip-path': definitions.add(id =>
-                tag(
-                  'clipPath',
-                  { id },
-                  tag('path', { d: wedgeOf(at, rect, widths) }),
-                ),
-              ),
-            }),
-      )
-      .join('')
-  )
+  // In one colour all round, the shape is the border.
+  if (colours.length === 1 && painted.length === 4) {
+    return isClear(colours[0]) ? '' : area({ fill: colours[0] })
+  }
+
+  // Each colour has the parts of its own sides and nothing of another's, so a
+  // see-through side shows what lies behind the box and not its neighbour.
+  // Those parts are one cut, for no seam to show between two of them.
+  return colours
+    .filter(colour => !isClear(colour))
+    .map(colour => {
+      const own = painted.filter(side => side.colour === colour)
+      const isAll = own.length === painted.length
+
+      return area({
+        fill: colour,
+        // Sides without a width have no part of the shape to keep it from.
+        ...(!isAll && {
+          'clip-path': definitions.add(id =>
+            tag(
+              'clipPath',
+              { id },
+              tag('path', {
+                d: own.map(({ at }) => wedgeOf(at, rect, widths)).join(''),
+              }),
+            ),
+          ),
+        }),
+      })
+    })
+    .join('')
 }
 
 /** The borders of a box, drawn inside its edge as CSS does. */
