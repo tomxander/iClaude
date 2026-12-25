@@ -1,6 +1,6 @@
 # Factory studio as a board: design
 
-Date: 2026-12-25. Status: draft, waits for the owner's approval.
+Date: 2026-12-25. Status: approved 2026-12-25.
 
 **(decided)** marks the owner's own words or choices. **(call)** marks what the
 designer filled in, open to correction. Builds on
@@ -62,6 +62,15 @@ become the panel.
 Not taken: Stitch's free canvas with zoom, its floating glass panels, toolbar,
 colours, icons or wording. The rows by job, the critique and the approval are
 the factory's own.
+
+## Look and feel
+
+"It has to match what Claude looks like be it light or dark modes. It should look
+like its a part of the claude app" **(decided)**. So the studio uses the app's own
+text, buttons, fields, borders and named theme colours only. The one place for
+other colours is the person's own app: its pictures and its swatches. The
+mockup's cream and coral were an impression of the app and are not to be copied.
+Both modes are checked by the owner in the desktop app.
 
 ## Constraints
 
