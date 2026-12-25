@@ -119,6 +119,15 @@ describe('a size, a shadow or a time that a browser would drop', () => {
     expect(whyNot(gap, 'calc(var(--space-1) * 2)', [...tokens, { name: '--space-1', group: 'space', value: '4px' }])).toBeUndefined()
   })
 
+  test('the name of a token alone is taken for its var()', () => {
+    const tokens = [ink, gap, { name: '--color-bg', group: 'color', value: '#fff' }]
+    expect(whyNot(ink, '--color-bg', tokens)).toBe('Did you mean var(--color-bg)?')
+    expect(whyNot(gap, '--color-bg', tokens)).toBe('Did you mean var(--color-bg)?')
+    expect(whyNot(ink, '--color-gone', tokens)).toBe('There is no --color-gone in the design.')
+    expect(whyNot(ink, '--color-ink', tokens)).toBe('A value can’t be made of itself.')
+    expect(whyNot(font, '--font-head')).toBe('Did you mean var(--font-head)?')
+  })
+
   test('nor is a colour that only looks like one', () => {
     expect(whyNot(ink, 'rgb(banana)')).toContain('is not a colour')
     expect(whyNot(ink, 'rgb(1 2)')).toContain('is not a colour')

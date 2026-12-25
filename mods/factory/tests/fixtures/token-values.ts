@@ -81,6 +81,9 @@ export const GOOD_VALUES: [
   ['--space-column', '1fr', 'repeat(3, 1fr)', 'grid-template-columns'],
   ['--space-column', '34rem', 'minmax(0, 1fr) 20rem', 'grid-template-columns'],
   ['--shadow-card', '0 1px 2px #0003', '0 2px 8px CanvasText', 'box-shadow'],
+  // A hue that is left out is none the less one that the rules can read.
+  ['--shadow-card', '0 1px 2px #0003', '0 1px 2px hsl(none 0% 50%)', 'box-shadow'],
+  ['--shadow-card', '0 1px 2px #0003', '0 1px 2px oklch(0.5 0 none / .2)', 'box-shadow'],
   ['--shadow-card', '0 1px 2px #0003', '0 1px,5px 4px #0003', 'box-shadow'],
   ['--shadow-card', '0 1px 2px #0003', 'inset 0 1px 2px tomato', 'box-shadow'],
   ['--shadow-card', '0 1px 2px #0003', 'unset', 'box-shadow'],
@@ -105,7 +108,6 @@ export const SLIPS: [
   ['--text-body', '1rem', '1..5px'],
   ['--text-body', '1rem', '-16px'],
   ['--text-body', '1rem', '16px 18px'],
-  ['--text-body', '1rem', 'clamp(1rem, 2,5vw, 3rem)'],
   ['--text-headline', '2rem', '1.5', '1.5rem'],
   ['--text-lead', '1.5', '1,4', '1.4'],
   ['--space-0', '0', '4', '4px'],
@@ -150,7 +152,6 @@ export const SLIPS: [
   ['--motion-none', '0', '200', '200ms'],
   ['--motion-quick', '200ms', '0', '0ms'],
   ['--motion-quick', '200ms', '4px'],
-  ['--motion-ease', 'cubic-bezier(.2, 0, 0, 1)', 'cubic-bezier(.2, 0, 0)'],
   ['--motion-ease', 'ease-out', '200ms'],
   ['--motion-ease', 'ease-out', 'ease-in ease-out'],
   ['--motion-quick', '.2s', '200', '200ms'],
@@ -169,11 +170,47 @@ export const SLIPS: [
   ['--space-2', '8px', 'calc(8px+ 2px)', 'calc(8px + 2px)'],
   ['--space-2', '8px', 'calc(8px -2px)', 'calc(8px - 2px)'],
   ['--space-2', '8px', 'calc(var(--space-1) +1rem)', 'calc(var(--space-1) + 1rem)'],
+  // A colour that the rules read themselves and find wrong, in a shadow too.
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px rgba(0,0,0,0,2)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px rgb(0 0 0 / 0,2)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px oklch(0,2 0 0 / 0,3)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px rgb(0 0)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2 8 rgba(0,0,0,0,2)'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2,5px 8px rgba(0,0,0,0,2)'],
+  // A number alone has a decimal comma, and is no list of two.
+  ['--motion-press', '0.97', '0,95', '0.95'],
+  ['--motion-rise', '8px', '1,5rem', '1.5rem'],
+  // The name of a token without its var().
+  ['--space-2', '8px', '--space-1', 'var(--space-1)'],
+  // A unit is meant again only by a number near the one it has.
+  ['--space-column', '65ch', '720'],
+  ['--space-column', '65ch', '72', '72ch'],
+  ['--space-column', '80%', '9'],
+]
+
+/**
+ * What the rules let pass and no property of its kind takes: the browser is
+ * asked, and says so. With why the rules leave each alone.
+ */
+export const ONLY_A_BROWSER: [name: string, present: string, typed: string][] = [
+  // Sums and other functions are not read here.
+  ['--text-body', '1rem', 'clamp(1rem, 2,5vw, 3rem)'],
+  ['--text-body', '1rem', 'clamp(2rem,6vw,5)'],
   ['--space-2', '8px', 'calc(1rem 2px)'],
   ['--space-2', '8px', 'calc(1rem +)'],
   ['--space-2', '8px', 'calc(1rem + 2)'],
   ['--space-2', '8px', 'calc(2 (1rem + 2px))'],
-  ['--text-body', '1rem', 'clamp(2rem,6vw,5)'],
+  ['--motion-ease', 'cubic-bezier(.2, 0, 0, 1)', 'cubic-bezier(.2, 0, 0)'],
+  // Nor is what stands between the parts of a value.
+  ['--space-2', '8px', '8px * 2'],
+  ['--space-2', '8px', '16px / 2'],
+  ['--space-2', '8px', '8px + 4px'],
+  ['--space-2', '8px', '1rem*1.2'],
+  ['--space-2', '8px', '2x'],
+  ['--space-2', '8px', '8-12'],
+  ['--shadow-card', '0 1px 2px #0003', '0 2px 8px color-mix(in srgb, banana, red)'],
+  ['--color-ink', '#111', 'color-mix(in srgb, banana, red)'],
+  ['--color-ink', '#111', 'lab(banana)'],
 ]
 
 const NUMBERS = ['0', '1', '1,5', '2,25', '0,5', '4', '8', '0.2', '.2', '0,2', '16', '24', '200', '1200']
@@ -184,7 +221,9 @@ const PRESENTS = [
   ['--radius-m', '6px'], ['--motion-quick', '200ms'], ['--motion-quick', '.2s'],
   ['--motion-none', '0'],
 ] as const
-const COLOURS = ['', ' #0003', ' rgba(0,0,0,.2)', ' rgb(0 0 0 / 20%)', ' hsl(20,30%,40%)']
+/** The last is none: a decimal comma in it makes one number too many. */
+export const NO_COLOUR = ' rgba(0,0,0,0,2)'
+const COLOURS = ['', ' #0003', ' rgba(0,0,0,.2)', ' rgb(0 0 0 / 20%)', ' hsl(20,30%,40%)', NO_COLOUR]
 
 const endings = (number: string) => ['', 'px', ' px', 'rem', 'ms', 's', ' s'].map(unit => number + unit)
 

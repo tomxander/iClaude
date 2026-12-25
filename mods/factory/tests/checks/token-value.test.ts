@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { WORDS, whyNot } from '../../hooks/checks/token-value'
-import { GOOD_VALUES, MANY, SLIPS } from '../fixtures/token-values'
+import {
+  GOOD_VALUES,
+  MANY,
+  NO_COLOUR,
+  ONLY_A_BROWSER,
+  SLIPS,
+} from '../fixtures/token-values'
 
 const others = [
   { name: '--color-ink', group: 'color', value: 'rgb(42 31 26)' },
@@ -45,6 +51,14 @@ describe('a value that a browser would drop for the token', () => {
         expect(why).toBe(`Did you mean ${right}?`)
         expect(whyNot(tokenOf(name, present), right, others)).toBeUndefined()
       }
+    })
+  }
+})
+
+describe('a value of a form that is left to the browser', () => {
+  for (const [name, present, typed] of ONLY_A_BROWSER) {
+    test(`${name}, ${present}: ${typed}`, () => {
+      expect(whyNot(tokenOf(name, present), typed, others)).toBeUndefined()
     })
   }
 })
@@ -96,6 +110,18 @@ describe('whatever is typed, a suggestion', () => {
     expect(
       wrong(({ name, present, right }) =>
         whyNot(tokenOf(name, present), right, others) === undefined,
+      ),
+    ).toEqual([])
+  })
+
+  test('is never made around a colour that is none', () => {
+    const typed = MANY.filter(([, , each]) => each.includes(NO_COLOUR))
+
+    expect(typed.length).toBeGreaterThan(50)
+    expect(
+      typed.filter(
+        ([name, present, each]) =>
+          !whyNot(tokenOf(name, present), each, others)?.includes(' is not a shadow.'),
       ),
     ).toEqual([])
   })

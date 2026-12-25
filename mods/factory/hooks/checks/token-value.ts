@@ -74,65 +74,45 @@ type Sort = 'number' | 'zero' | 'length' | 'time' | 'easing' | 'colour' | 'broke
 const EASING = /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end)$/i
 
 const SUM = /^(calc|min|max|clamp)\(.*\)$/i
-const OPERAND = '[-+]?[\\d.]+(?:e[-+]?\\d+)?[a-z%]*'
 
-/** Numbers with a sign between them each, a plus or a minus apart from both. */
-const JOINED = new RegExp(
-  `^${OPERAND}(?:(?:\\s+[-+]\\s+|\\s*[*/]\\s*)${OPERAND})*$`,
-  'i',
-)
+/** Every number in a sum, with its unit, and every name. */
+const OPERAND = new RegExp(`${NUMBER}[a-z%]*|[a-z][\\w-]*`, 'gi')
 
-/** What a sum comes to, worked out from its innermost brackets. */
+/** A plus or a minus that is not apart from both; no part of a name. */
+const UNSPACED =
+  /var\([^()]*\)(?!\s*[-+])|(var\([^()]*\)|\d(?:(?!e[-+]?\d)[a-z]+|%)?|\))(?!\s+[-+]\s)\s*([-+])\s*(?=[\d.(v])/gi
+
+/** A sum with its signs apart from what they stand between. */
+const spaced = (sum: string) =>
+  sum.replace(UNSPACED, (all, before?: string, sign?: string) =>
+    sign === undefined ? all : `${before} ${sign} `,
+  )
+
+/**
+ * What a sum is of, going by its numbers alone, or none where it has a name
+ * such as `pi`. Whether it adds up is for a browser to say.
+ */
 function sortOfSum(sum: string): Sort | undefined {
-  const [whole, name = '', inner = ''] = /([\w.%-]*)\(([^()]*)\)/.exec(sum) ?? []
+  if (spaced(sum) !== sum) return 'broken'
 
-  if (whole === undefined) return sortOf(sum)
-  if (!/^[-+]?(calc|min|max|clamp)?$/i.test(name)) {
-    return /^[-+]?[\d.]/.test(name) ? 'broken' : undefined
-  }
-  // As in `8 px`.
-  if (partsOf(inner, /[\s,*/+-]/).some(each => UNIT.test(each))) return 'broken'
-  // A name, such as `pi`.
-  if (/(^|[\s,*/+-])[a-z]/i.test(inner)) return undefined
+  const sorts = new Set(
+    [...sum.matchAll(OPERAND)]
+      .filter(([each]) => !/^(calc|min|max|clamp)$/i.test(each))
+      // A unit alone, as in `8 px`, is a slip and no name.
+      .map(([each]) =>
+        isWord(each) && !UNIT.test(each) ? undefined : sortOf(each),
+      ),
+  )
 
-  const all = inner.split(',').map(each => each.trim())
+  if (sorts.has('broken')) return 'broken'
 
-  if (
-    all.length !== (/clamp/i.test(name) ? 3 : /m/i.test(name) ? all.length : 1) ||
-    !all.every(each => JOINED.test(each))
-  ) {
-    return 'broken'
-  }
+  sorts.delete('zero')
+  sorts.delete('number')
 
-  const sorts = new Set<Sort>()
+  const [sort, ...more] = sorts
 
-  // What is added up, or chosen between, is all of one sort.
-  for (const term of all.flatMap(each => each.split(/\s+[-+]\s+/))) {
-    const [first = '', ...rest] = term.split(/\s*(?=[*/])/)
-    const found = [first, ...rest.map(each => each.slice(1).trim())].map(sortOf)
-
-    if (found.includes('broken')) return 'broken'
-    // What is divided by a length may be a number again.
-    if (
-      found.includes(undefined) ||
-      rest.some((each, at) => each.startsWith('/') && !isPlain(found[at + 1]))
-    ) {
-      return undefined
-    }
-
-    sorts.add(found.find(each => !isPlain(each)) ?? 'number')
-  }
-
-  const [sort] = sorts
-
-  if (sort === undefined || sorts.size > 1) return 'broken'
-
-  const one = { number: '1', length: '1px', time: '1s' }[sort as 'number']
-
-  return sortOfSum(sum.replace(whole, `${/^[-+]/.exec(name)?.[0] ?? ''}${one}`))
+  return more.length > 0 ? undefined : (sort ?? 'number')
 }
-
-const isPlain = (sort: Sort | undefined) => sort === 'number' || sort === 'zero'
 
 function sortOf(part: string): Sort | undefined {
   if (isZero(part)) return 'zero'
@@ -144,17 +124,10 @@ function sortOf(part: string): Sort | undefined {
   if (part.startsWith('#')) return HEX.test(part) ? 'colour' : 'broken'
   if (SUM.test(part)) return sortOfSum(part)
 
-  const curve = /^cubic-bezier\((.*)\)$/i.exec(part)?.[1]
-
-  if (curve !== undefined) {
-    const points = splitOutside(curve, /,/).map(each => sortOf(each.trim()))
-
-    return points.length === 4 &&
-      points.every(each => each === undefined || isPlain(each))
-      ? 'easing'
-      : 'broken'
+  if (EASING.test(part) || /^(cubic-bezier|steps|linear)\(.+\)$/i.test(part)) {
+    return 'easing'
   }
-  if (EASING.test(part) || /^(steps|linear)\(.+\)$/i.test(part)) return 'easing'
+  if (SIMPLE.test(part)) return isColour(part) ? 'colour' : 'broken'
 
   return isColour(part) ? 'colour' : undefined
 }
@@ -346,7 +319,10 @@ function isLayer(layer: string, group: string, use: Use): boolean {
   }
 }
 
-const isList = (group: string) => group === 'shadow' || group === 'motion'
+/** Whether commas part layers there: of a shadow, or of what takes its time. */
+const isList = (group: string, use: Use | undefined) =>
+  group === 'shadow' ||
+  (group === 'motion' && use?.takes.includes('time') !== false)
 
 /** Whether nothing in it is known to be a slip. */
 function isRight(value: string, group: string, use: Use | undefined): boolean {
@@ -358,7 +334,7 @@ function isRight(value: string, group: string, use: Use | undefined): boolean {
   const isOther = parts.some(isForm)
 
   // Only words are listed there, such as the names of faces.
-  if (!isList(group) && splitOutside(value, /,/).length > 1) {
+  if (!isList(group, use) && splitOutside(value, /,/).length > 1) {
     return use ? isOther : sorts.includes(undefined)
   }
   if (!use) return true
@@ -377,9 +353,9 @@ function isRight(value: string, group: string, use: Use | undefined): boolean {
     return sides.length <= 2 && sides.every(side => isLayer(side, group, use))
   }
 
-  return (isList(group) ? splitOutside(value, /,/) : [value]).every(layer =>
-    isLayer(layer, group, use),
-  )
+  const layers = isList(group, use) ? splitOutside(value, /,/) : [value]
+
+  return layers.every(layer => isLayer(layer, group, use))
 }
 
 /** How many times as large one may be as the other, to be meant in its place. */
@@ -405,11 +381,13 @@ function unitFor(number: string, group: string, present: string) {
       ? [unit, 'px']
       : [unit]
 
-  if (units.length === 1 || isZero(number)) return unit
+  // A bare number is in px before all else, and nothing is always nothing.
+  if (unit === 'px' || isZero(number)) return unit
 
-  const now = Math.abs(Number(size)) * WORTH[unit]!
+  // A unit that has no worth here is weighed against itself alone.
+  const now = Math.abs(Number(size)) * (WORTH[unit] ?? 1)
   const near = units.filter(each => {
-    const times = (Math.abs(Number(number)) * WORTH[each]!) / now
+    const times = (Math.abs(Number(number)) * (WORTH[each] ?? 1)) / now
 
     return times <= NEAR && times >= 1 / NEAR
   })
@@ -431,10 +409,6 @@ const inParts = (value: string, at: RegExp, mend: (part: string) => string) => {
     .join('')
 }
 
-/** A plus or a minus that is not apart from both; no part of a name. */
-const UNSPACED =
-  /var\([^()]*\)(?!\s*[-+])|(var\([^()]*\)|\d(?:[a-z]+|%)?|\))(?!\s+[-+]\s)\s*([-+])\s*(?=[\d.(v])/gi
-
 /**
  * Slips of a hand, each mended where it is and nowhere else. A comma right
  * between two digits is a decimal one, so that comes first: a unit on either
@@ -455,13 +429,7 @@ const slipsOf = (
         : `${so} ${part}`,
     ),
   value =>
-    inParts(value, /\s/, part =>
-      SUM.test(part)
-        ? part.replace(UNSPACED, (all, before?: string, sign?: string) =>
-            sign === undefined ? all : `${before} ${sign} `,
-          )
-        : part,
-    ),
+    inParts(value, /\s/, part => (SUM.test(part) ? spaced(part) : part)),
   value =>
     inParts(value, /[\s,]/, part =>
       BARE.test(part) && (!isZero(part) || group === 'motion')
@@ -531,7 +499,7 @@ function whyNowhere(
  * undefined where it can: what breaks the file, and what a browser would drop
  * without a word. `tokens` are those it may refer to. Only slips that are known
  * here are refused, and words that say nothing there: a value of any other form
- * is for the design check to judge.
+ * is for the browser to judge, which is asked as the design is checked.
  */
 export function whyNot(
   token: Token,
@@ -553,9 +521,12 @@ export function whyNot(
     return 'A value can’t hold ; { } or a comment, and closes every quote and bracket it opens.'
   }
 
-  const nowhere = tokens && whyNowhere(name, value, tokens)
+  // The name of a token alone is meant as what that token holds.
+  const named = /^--[\w-]+$/.test(value) ? `var(${value})` : undefined
+  const nowhere = tokens && whyNowhere(name, named ?? value, tokens)
 
   if (nowhere !== undefined) return nowhere
+  if (named !== undefined) return `Did you mean ${named}?`
 
   const said = `“${oneLine(value, MOST_SAID)}” is not`
   const whole = tokens ? resolved(value, tokens) : value

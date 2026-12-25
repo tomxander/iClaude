@@ -50,11 +50,12 @@ const amount = (part: string, whole: number) =>
 
 const TURN: Record<string, number> = { deg: 1, turn: 360, rad: 180 / Math.PI, grad: 0.9 }
 
+/** A hue in degrees; one that is left out is at nought. */
 function degrees(part: string): number {
   const [, number, unit = 'deg'] =
     /^([-+\d.e]+)(deg|turn|rad|grad)?$/.exec(part) ?? []
 
-  return Number(number) * TURN[unit]!
+  return part === 'none' ? 0 : Number(number) * TURN[unit]!
 }
 
 /** A share of light, 0 to 1, as a screen is told of it, 0 to 255. */
@@ -115,7 +116,7 @@ export function colourFor(value: string): Colour | undefined {
       break
     case 'oklch': {
       const chroma = amount(second, 0.4)
-      const hue = third === 'none' ? 0 : (degrees(third) * Math.PI) / 180
+      const hue = (degrees(third) * Math.PI) / 180
 
       rgb = fromOklab(
         amount(first, 1),
