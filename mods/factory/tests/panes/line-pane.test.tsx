@@ -464,6 +464,7 @@ describe('the line pane: approving', () => {
       expect(await read(ui)).toContain('Checking the brief')
       expect(table.line()?.status.design).toBe('ready')
       open()
+      await pressDone()
       await still(table.clock)
       expect(await read(ui)).toContain(says)
       expect(table.prompts).toHaveLength(isWhole ? 0 : 1)
