@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Going, Tried } from '../../types'
-import { isAside } from './going'
+import { isAside, isClaudeAtWork } from './going'
 import { fingerprint, isRecord, keepRecord } from './keep'
 import type { Kept, Sums } from './keep'
 import { triedKey } from './place'
@@ -68,9 +68,21 @@ export function heldBy(tried: Tried, print: string | undefined): Tried {
   return earlier ?? { ...rest, print, told: unmade ?? '' }
 }
 
-/** Whether Claude was asked for something that the design is at work for. */
-const isAsked = (going: Going | null | undefined) =>
-  going != null && going.is !== 'missed' && !isAside(going.what)
+/**
+ * Whether Claude was asked for something that the design is at work for. Once
+ * its turn has ended, the design is the person's to change and have checked.
+ */
+async function isAsked(
+  $: EngineInterface,
+  going: Going | null | undefined,
+): Promise<boolean> {
+  return (
+    going != null &&
+    going.is !== 'missed' &&
+    !isAside(going.what) &&
+    (going.is !== 'begun' || (await isClaudeAtWork($)))
+  )
+}
 
 /**
  * The person's own change that has the design at work, where nobody else has
@@ -90,7 +102,8 @@ export async function ownTry(
   const tried = await triedOf($, home)
   const { value: going } = await $.state.get(GOING)
 
-  if (!tried || tried.version !== version || isAsked(going)) return undefined
+  if (!tried || tried.version !== version) return undefined
+  if (await isAsked($, going)) return undefined
   // Not known: the change was cut short, one way or the other.
   if (tried.print === undefined) return tried
 

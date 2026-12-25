@@ -79,7 +79,8 @@ export type Seen = Pick<Line, 'station' | 'systemVersion'> & { print?: string }
 export type Action =
   | { do: 'start'; idea: string }
   | { do: 'approve' | 'accept' | 'end' }
-  | { do: 'back'; to: string }
+  // `isOwn`: to be changed by the person, so Claude is not set to work
+  | { do: 'back'; to: string; isOwn?: true }
 
 /** What a button does, each with what was drawn when it was pressed. */
 export type Pressable =
@@ -673,7 +674,7 @@ async function approve(
 async function back(
   $: EngineInterface,
   place: Place,
-  to: string,
+  { to, isOwn }: Action & { do: 'back' },
 ): Promise<string> {
   const kept = await readLine($, place)
   const { value: going } = await $.state.get({ plugin: 'factory', key: 'going' })
@@ -718,9 +719,9 @@ async function back(
     await forgetCritique($, place.home).catch(() => undefined)
   }
 
-  const { missed } = await setGoing($, line, place.home, {
-    typed: `back ${line.station}`,
-  })
+  const { missed } = isOwn
+    ? { missed: undefined }
+    : await setGoing($, line, place.home, { typed: `back ${line.station}` })
   const isBack = isApprovable(line.station)
     ? `The line is back at ${title}, with its files as they were. App code waits until you approve ${line.station === 'brief' ? 'the brief and then the design' : 'the design'}.`
     : `The line is back at ${title}.`
@@ -946,7 +947,7 @@ export async function act(
       case 'approve':
         return (await approve($, place)).text
       case 'back':
-        return await back($, place, action.to)
+        return await back($, place, action)
       case 'accept':
         return (await accept($, place)).text
       case 'end':

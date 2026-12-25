@@ -24,6 +24,11 @@ export function nameOf({ name, group }: Token): string {
   return (group === 'color' ? ROLES[own] : undefined) ?? inWords(own)
 }
 
+/** The same where it stands by itself: `Quiet text`, `Space 3`. */
+export const spokenOf = (name: string): string =>
+  ROLES[name.replace(/^--color-/, '')] ??
+  inWords(name.replace(/^--(?:color-)?/, ''))
+
 export const AREAS: Record<Finding['area'], string> = {
   hierarchy: 'What leads',
   spacing: 'Spacing',

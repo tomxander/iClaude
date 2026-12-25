@@ -10,6 +10,7 @@ import { engineOver } from '../fixtures/files'
 import { has, read } from '../fixtures/pane'
 import type { Mounted } from '../fixtures/pane'
 import { studio } from '../fixtures/person'
+import { aWhile } from '../fixtures/still'
 import {
   DESIGN,
   VARIANTS,
@@ -45,6 +46,7 @@ function piecesIn(html: string): Piece[] {
       h: 44,
       words,
       ...(to !== undefined && { to }),
+      ...(/display: none/.test(whole) && { isHidden: true }),
       fill: 'rgb(194, 65, 12)',
       ink: 'rgb(255, 255, 255)',
       size: 16,
@@ -60,6 +62,14 @@ const HOME = `<link rel="stylesheet" href="../tokens.css"><section data-state="d
 
 const FLOWS =
   '## Split the bill\n1. [home] Type it\n2. [split] See who owes what\n3. [split:error] It fails\n'
+
+/** The same with nothing missing, for its check to go all the way. */
+const FIT: World = {
+  files: { [`${DESIGN}/flows.md`]: FLOWS.replace(/3\. .*\n/, '') },
+}
+
+/** Until this is done no picture is taken, so that a check goes on. */
+let browserHeld: Promise<void> | undefined
 
 /** The studio of the desktop app, over pages whose parts can be pressed. */
 async function atCanvas(
@@ -78,7 +88,8 @@ async function atCanvas(
     on,
     line,
     { ...world, files: { [at('home')]: HOME, [`${DESIGN}/flows.md`]: FLOWS, ...world.files } },
-    (shot: Shot) => {
+    async (shot: Shot) => {
+      await browserHeld
       const folder = /\/(screens|variants)\//.exec(shot.argv.join(' '))![1]
       const html = files[`${DESIGN}/${folder}/${shot.screen}.html`] ?? ''
 
@@ -693,4 +704,139 @@ test('a design with no screens yet says what comes', async ($, on) => {
   await drawn(table)
 
   expect(await read(ui)).toContain('Claude draws the screens')
+})
+
+describe('what a second look at the studio found', () => {
+  const partOf = (table: Table, screen: string, part: string) =>
+    piecesIn(fileOf(table, screen)).find(({ name }) => name === part)!.at
+
+  test('opened again, the design is the person\'s, and can be approved as it is', async ($, on) => {
+    on('ui.toast', () => ({ value: undefined }) as never)
+    const { ui, table } = await atCanvas(
+      $,
+      on,
+      FIT,
+      { line: atBuild(), isApproved: true },
+    )
+    const asked = table.prompts.length
+    await ui.press({ key: 'reopen' })
+    await until(table, () => table.line()?.station === 'design')
+    await table.clock.advance(5_000)
+    await until(table, () => table.line()?.status.design === 'ready')
+
+    expect(table.prompts.length).toBe(asked)
+    expect(table.line()?.status.design).toBe('ready')
+    expect(await has(ui, 'approve')).toBe(true)
+  })
+
+  test('hidden, shown and hidden again without a wait', async ($, on) => {
+    const { ui, table } = await atCanvas($, on)
+    await pick(ui, table, 'home', 'Split it')
+    for (const isHidden of [true, false, true]) {
+      await ui.press({ key: 'hide' })
+      await settled(table)
+      expect(/display: none/.test(fileOf(table, 'home'))).toBe(isHidden)
+      expect(await label(ui, 'hide')).toBe(isHidden ? 'Show' : 'Hide')
+    }
+  })
+
+  test('after an undo the field holds the words of the file', async ($, on) => {
+    const { ui, table } = await atCanvas($, on)
+    await pick(ui, table, 'home', 'Split it')
+    await enter(ui, 'words-', 'Share')
+    await settled(table)
+    await ui.press({ key: 'take-back' })
+    await settled(table)
+    expect(fileOf(table, 'home')).toBe(HOME)
+    await enter(ui, 'words-', 'Divide')
+    await settled(table)
+
+    expect(fileOf(table, 'home')).toContain('>Divide</button>')
+  })
+
+  test('another part is picked from the list right after a change before it', async ($, on) => {
+    const { ui, table } = await atCanvas($, on)
+    await ui.press({ key: 'rail-layers' })
+    await pick(ui, table, 'home', 'The bill')
+    await enter(ui, 'words-', 'What we owe for it all')
+    await settled(table)
+    await ui.press({ key: `layer-${partOf(table, 'home', 'Split it')}` })
+    await enter(ui, 'words-', 'Share')
+    await settled(table)
+
+    expect(fileOf(table, 'home')).toContain('>Share</button>')
+    expect(fileOf(table, 'home')).toContain('What we owe for it all')
+  })
+
+  test('Use is undone though there are new variants, and those stay', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, { files: VARIANTS })
+    const files = table.files as Record<string, string>
+    await ui.press({ key: 'mode-variants' })
+    await drawn(table)
+    await post(ui, table, { pick: 'b' }, 'pick-b')
+    await ui.press({ key: 'use' })
+    await until(table, () => files[variantAt('home-b')] === undefined)
+    files[variantAt('home-b')] = '<p>New</p>'
+    await drawn(table)
+    await ui.press({ key: 'take-back' })
+    await until(table, () => fileOf(table, 'home') === HOME)
+
+    expect(fileOf(table, 'home')).toBe(HOME)
+    expect(files[variantAt('home-b')]).toBe('<p>New</p>')
+  })
+
+  test('of two things asked during a check, the last is the one that is sent', async ($, on) => {
+    on('ui.toast', () => ({ value: undefined }) as never)
+    const { ui, table } = await atCanvas($, on, FIT)
+    await pick(ui, table, 'home', 'Split it')
+    let letGo = () => {}
+    browserHeld = new Promise(done => { letGo = done })
+    const wait = async () => {
+      for (let at = 0; at < 12; at++) {
+        await table.clock.advance(100)
+        await table.clock.settle()
+        await aWhile(5)
+      }
+    }
+    await ui.press({ key: 'hide' })
+    for (let tries = 0; tries < 20 && !table.pressed(); tries++) await wait()
+    await wait()
+    const blue = enter(ui, 'ask-', 'make it blue')
+    await wait()
+    const green = enter(ui, 'ask-', 'make it green')
+    await wait()
+    const asked = () => table.prompts.filter(each => /make it/.test(each))
+    expect(asked()).toHaveLength(0)
+
+    letGo()
+    browserHeld = undefined
+    for (let tries = 0; tries < 10 && asked().length === 0; tries++) await wait()
+    await wait()
+    await Promise.all([blue, green])
+    expect(asked()).toHaveLength(1)
+    expect(asked()[0]).toContain('make it green')
+  })
+
+  test('Claude is told which variant is looked at', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, { files: VARIANTS })
+    await ui.press({ key: 'mode-variants' })
+    await drawn(table)
+    await post(ui, table, { pick: 'b' }, 'pick-b')
+    await enter(ui, 'ask-', 'make the title bigger')
+    await settled(table)
+
+    expect(table.prompts.at(-1)).toContain('I am looking at variant B')
+  })
+
+  test('one fault sent is not told as sent of the other screens', async ($, on) => {
+    const { ui, table } = await atCanvas($, on, {}, { faults: ['"Split it" is cut off.'] })
+    await ui.press({ key: 'mode-check' })
+    for (let tries = 0; tries < 40 && !(await has(ui, 'fix-0')); tries++) {
+      await drawn(table)
+    }
+    await ui.press({ key: 'fix-0' })
+    await settled(table)
+
+    expect((await read(ui)).match(/\bSent\b/g)).toHaveLength(1)
+  })
 })

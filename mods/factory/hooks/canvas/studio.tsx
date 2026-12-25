@@ -7,12 +7,13 @@ import type { Piece, View } from '../../types'
 import { NO_BROWSER } from '../browser/capture'
 import { SCREEN_NAME } from '../docs/brief'
 import { oneLine, plain } from '../guide/unseen'
-import { act } from '../line/act'
 import { keepWords } from '../line/design-acts'
 import type { DesignAct } from '../line/design-acts'
 import type { LineKept } from '../line/change-design'
+import { TO_REOPEN } from '../line/command'
 import { readLine } from '../line/keep'
 import { placeOf } from '../line/place'
+import { reopenDesign } from '../line/reopen'
 import { redo, undo } from '../line/studio-edit'
 import { buttons, item, working } from '../panes/parts'
 import { thumbOf, tryAgain } from '../panes/pictures'
@@ -29,7 +30,7 @@ import {
   strut,
   windowOf,
 } from './drawn'
-import { gather } from './gather'
+import { gather, showUnsure } from './gather'
 import type { Drawn, Mode, Studio } from './gather'
 import { inWords, titleOf } from './names'
 import { panel, tell } from './panel'
@@ -72,7 +73,10 @@ function roomIn(columns: number, rows: number): Room {
     middle,
     // A column is 7 to 9 pixels in the app: counted small, so nothing is cut.
     width: Math.max(240, middle * 7),
-    height: Math.min(620, Math.max(500, (rows || 44) * 17 - 170)),
+    // Over the panel, it leaves room for the start of that to be in sight.
+    height: isBeside
+      ? Math.min(620, Math.max(500, (rows || 44) * 17 - 170))
+      : 460,
   }
 }
 
@@ -108,11 +112,13 @@ function besideIn(room: Room, page: 390 | 1440, count: number) {
   const { across: w, down: tall } = windowOf(page)
   const across = room.width >= 560 && page === 390 ? count : 2
   const down = Math.ceil(count / across)
+  // Two rows are as high as it takes to tell the screens apart.
+  const height = down > 1 ? Math.max(room.height, 620) : room.height
   const scale =
     Math.floor(
       Math.min(
         ((room.width - 40 - (across - 1) * 20) / across - EDGE * 2) / w,
-        ((room.height - 44) / down - 40 - EDGE * 2) / tall,
+        ((height - 44) / down - 40 - EDGE * 2) / tall,
       ) * 100,
     ) / 100
 
@@ -276,17 +282,19 @@ function boards(kit: Kit, studio: Studio, room: Room, scale: number) {
     const { across, down } = besideIn(room, view.width, options.length)
     const pick =
       options.find(each => each.pick === view.pick)?.pick ?? 'original'
+    // A name wider than its screen would push the ones beside it.
+    const isRoomy = windowOf(view.width).across * scale >= 96
     const drawn = options.map(option =>
       board(kit, {
         key: `pick-${option.pick}`,
         name:
           option.pick === 'original'
             ? 'Now'
-            : `${option.pick.toUpperCase()}${option.why === undefined ? '' : ', recommended'}`,
+            : `${option.pick.toUpperCase()}${option.why === undefined || !isRoomy ? '' : ', recommended'}`,
         drawn: option.drawn,
         scale,
         isOn: option.pick === pick,
-        isWhole: false,
+        isWhole: true,
         isPicked: option.pick === pick,
         spots: whole({ pick: option.pick }),
         width: view.width,
@@ -378,6 +386,36 @@ function instead(
   )
 }
 
+/** How high the canvas is: for whole screens, with no more than room to spare. */
+function highOf(studio: Studio, room: Room, scale: number): number {
+  const { main, mode, options, view } = studio
+  const { down } = windowOf(view.width)
+  const high = ({ capture }: Drawn) =>
+    Math.round((capture ? heightOn(capture, true) : down) * scale) + EDGE * 2
+  let all = 0
+
+  if (mode === 'variants' && options.length > 0) {
+    const { across } = besideIn(room, view.width, options.length)
+
+    for (let at = 0; at < options.length; at += across) {
+      const row = options.slice(at, at + across).map(each => high(each.drawn))
+
+      all += Math.max(...row) + 36
+    }
+    all += AIR - 36
+  } else if (main) {
+    all = high(main) + AIR
+  }
+
+  // A laptop's screen is low where the canvas is narrow.
+  const least =
+    view.width === 1440 && !room.isWide && main?.failure === undefined
+      ? 320
+      : room.height
+
+  return Math.max(least, all)
+}
+
 function canvas(
   $: EngineInterface,
   kit: Kit,
@@ -386,14 +424,8 @@ function canvas(
   scale: number,
 ): RenderElement {
   const { Box, Svg } = kit
-  const { main, mode } = studio
-  const isLong = mode !== 'variants' && main?.capture !== undefined
-  const height = Math.max(
-    room.height,
-    isLong
-      ? Math.round(heightOn(main.capture!, true) * scale) + EDGE * 2 + AIR
-      : 0,
-  )
+  const { mode } = studio
+  const height = highOf(studio, room, scale)
   const rows = instead($, kit, studio) || boards(kit, studio, room, scale)
   const isMessage = !Array.isArray(rows)
 
@@ -550,8 +582,7 @@ function rail(
   height: number,
 ): RenderElement {
   const { Box, Text, Button } = kit
-  const { view, all, screen, main, piece } = studio
-  const pieces = main?.capture?.pieces ?? []
+  const { view, all, screen, pieces, piece } = studio
   const isLayers = view.rail === 'layers'
   const layers = isLayers ? layersOf(pieces, piece) : []
   const most = view.isMore
@@ -629,35 +660,20 @@ function strip(
   kit: Kit,
   studio: Studio,
 ): RenderElement {
-  const { Box, Text, Button } = kit
-  const { all, screen, view } = studio
+  const { Box } = kit
+  const { all, screen } = studio
+
   return (
-    <Box key="strip" gap="xs" flexWrap="wrap">
-      {all.map(each => (
-        <Button
-          key={`screen-${each.screen}`}
-          plain
-          label={`${inWords(each.screen)}${each.screen === screen ? ', chosen' : ''}`}
-          onPress={() => showScreen($, studio, each.screen)}
-        >
-          <Box
-            flexDirection="column"
-            gap="xs"
-            paddingX={1}
-            paddingY={0.25}
-            {...fillOf(each.screen === screen)}
-          >
-            <Text
-              size="footnote"
-              dimColor={each.screen !== screen}
-              wrap="truncate-end"
-            >
-              {oneLine(inWords(each.screen), 20)}
-            </Text>
-            {small(kit, each, view.width, view.width === 390 ? 69 : 40)}
-          </Box>
-        </Button>
-      ))}
+    <Box key="strip" flexWrap="wrap">
+      {all.map(each =>
+        choice(
+          kit,
+          `screen-${each.screen}`,
+          oneLine(inWords(each.screen), 20),
+          each.screen === screen,
+          () => showScreen($, studio, each.screen),
+        ),
+      )}
     </Box>
   )
 }
@@ -732,8 +748,13 @@ function bar(
         Math.max(LEAST_ZOOM, Math.round((scale + step) * 100) / 100),
       ),
     })
-  const back = async () => tell($, await undo($, await placeOf($), seen))
-  const forth = async () => tell($, await redo($, await placeOf($), seen))
+  const go = async (isBack: boolean) => {
+    const place = await placeOf($)
+    const came = isBack ? await undo($, place, seen) : await redo($, place, seen)
+
+    tell($, came)
+    if (came.is === 'done') await showUnsure($)
+  }
 
   return (
     <Box
@@ -776,11 +797,15 @@ function bar(
           </Box>
         )}
         <Box alignItems="center">
+          {/* Under the first of the modes, where they stand over it. */}
+          {!isBeside && (
+            <Svg source={strut(3, 28)} alt="" width={3} height={28} />
+          )}
           {tool(kit, 'take-back', 'undo', 'Undo', history.canUndo && mayEdit, () =>
-            back(),
+            go(true),
           )}
           {tool(kit, 'put-back', 'redo', 'Redo', history.canRedo && mayEdit, () =>
-            forth(),
+            go(false),
           )}
         </Box>
         {/* As wide as the longest of what it says, for the rest to stay. */}
@@ -819,42 +844,57 @@ function enter($: EngineInterface, studio: Studio, mode: Mode) {
 const ASKS_AGAIN_MS = 400
 const MOST_ASKS = 300
 
+type Wish = DesignAct & { do: 'change' }
+
+/** The one thing that waits to be asked; what is asked later takes its place. */
+let waiting: Wish | undefined
+
 /** Asks once the person's own change is checked, which can take a while. */
 function askLater(
   $: EngineInterface,
-  wish: DesignAct & { do: 'change' },
+  wish: Wish,
+  home: string,
   tries = 1,
 ): void {
+  waiting = wish
   $.clock.after(ASKS_AGAIN_MS, () => {
-    void askNow($, wish, tries).catch(() => undefined)
+    void askNow($, wish, home, tries).catch(() => undefined)
   })
 }
 
 async function askNow(
   $: EngineInterface,
-  wish: DesignAct & { do: 'change' },
+  wish: Wish,
+  home: string,
   tries: number,
 ): Promise<void> {
+  if (waiting !== wish) return
+
   const { value } = await $.state.get({ plugin: 'factory', key: 'canvas' })
 
   if (value?.is === 'checking') {
-    if (tries < MOST_ASKS) askLater($, wish, tries + 1)
+    if (tries < MOST_ASKS) askLater($, wish, home, tries + 1)
+    else waiting = undefined
 
     return
   }
 
-  const kept = await readLine($, await placeOf($))
+  waiting = undefined
 
-  if (kept.kind !== 'line') return
+  const place = await placeOf($)
+  const kept = await readLine($, place)
+
+  // Another project may be open by now.
+  if (kept.kind !== 'line' || place.home !== home) return
 
   const { station, systemVersion } = kept.line
 
   await press($, station, { ...wish, seen: { station, systemVersion } })
 }
 
-/** Goes back to Design, as `/factory back design` does. */
+/** Goes back to Design, for the person to change it. */
 async function reopen($: EngineInterface): Promise<void> {
-  $.ui.toast(await act($, { do: 'back', to: 'design' }))
+  $.ui.toast(await reopenDesign($, await placeOf($)))
 }
 
 /** What Claude is asked under the canvas, about what is picked. */
@@ -897,7 +937,8 @@ function asking(
     // First, for them to be there still if this comes to nothing.
     await keepWords($, at, text)
 
-    const wish: DesignAct & { do: 'change' } = {
+    const shown = options.find(each => each.pick === view.pick)?.pick
+    const wish: Wish = {
       do: 'change',
       seen,
       look: at,
@@ -905,6 +946,7 @@ function asking(
         piece && view.isOne && studio.like.parts > 1
           ? `${text} (only this one)`
           : text,
+      ...(shown !== undefined && shown !== 'original' && { beside: shown }),
       ...(piece && {
         piece: {
           name: piece.name,
@@ -917,9 +959,16 @@ function asking(
 
     if (mayAsk) return press($, seen.station, wish)
     if (studio.canvas?.is === 'checking') {
-      $.ui.toast('Claude gets this once your change is checked.')
+      const isInstead = waiting !== undefined
 
-      return askLater($, wish)
+      askLater($, wish, studio.home)
+      $.ui.toast(
+        isInstead
+          ? 'Claude gets this in place of what you asked before, once your change is checked.'
+          : 'Claude gets this once your change is checked.',
+      )
+
+      return
     }
     $.ui.toast(`${studio.notNow} Your words stay in the field.`)
   }
@@ -949,6 +998,39 @@ const notChosen = (screens: string[]) =>
     ? `${inWords(screens[0]!)} has variants. Approving keeps the screen as it is now.`
     : `${screens.length} screens have variants. Approving keeps them as they are now.`
 
+/** Why the variant that is picked can't be used now, and what helps. */
+function notUsable(
+  $: EngineInterface,
+  { Box, Text, Button }: Kit,
+  { options, view, main }: Studio,
+): RenderElement | false {
+  const its = options.find(each => each.pick === view.pick)
+  const drawn = its?.pick === 'original' ? main : its?.drawn
+
+  if (!its || !drawn) return false
+
+  const name = its.pick === 'original' ? 'It' : its.pick.toUpperCase()
+  const failure = drawn.failure ?? main?.failure
+  const isSeen = [drawn, main].every(each => each?.capture && !each.isOld)
+
+  if (isSeen && !failure) return false
+
+  return (
+    <Box key="status" flexDirection="column" gap="xs">
+      <Text size="footnote" dimColor>
+        {failure
+          ? `${name} can't be used until there is a picture of it: ${plain(failure.failed)}.`
+          : `${name} can be used once it is drawn.`}
+      </Text>
+      {failure && (
+        <Box>
+          <Button key="again" label="Try again" onPress={() => tryAgain($)} />
+        </Box>
+      )}
+    </Box>
+  )
+}
+
 /** What goes on, what the last press came to, and what there is to do. */
 function status(
   $: EngineInterface,
@@ -956,7 +1038,7 @@ function status(
   studio: Studio,
 ): RenderElement {
   const { Box, Text } = kit
-  const { shown, content, canvas: own, isOpen, usePrint, main } = studio
+  const { shown, content, canvas: own, isOpen, usePrint, main, options } = studio
   const isChecking = own?.is === 'checking'
   const atWork = isChecking ? null : working(kit, shown)
 
@@ -971,6 +1053,12 @@ function status(
     )
   }
 
+  if (isOpen && options.length > 0 && usePrint === undefined) {
+    const why = notUsable($, kit, studio)
+
+    if (why) return why
+  }
+
   const quiet = (text: string) => (
     <Text size="footnote" dimColor>
       {plain(text)}
@@ -979,7 +1067,8 @@ function status(
   const isPlain =
     !content.isTrouble &&
     (/^ready for you|^needs your|^choose a variant/.test(content.state) || !isOpen)
-  const items = content.body.flat()
+  // There is a button for that here.
+  const items = content.body.flat().filter(({ text }) => text !== TO_REOPEN)
   const rest = content.buttons
     .map((each, at) => ({ each, at }))
     .filter(({ each }) => each.press !== 'approve' && each.press !== 'studio')
@@ -1005,8 +1094,9 @@ function status(
       {usePrint === undefined &&
         studio.undecided.length > 0 &&
         quiet(notChosen(studio.undecided))}
-      {main?.capture &&
-        isCut(main.capture) &&
+      {(options.length > 0 ? options.map(({ drawn }) => drawn) : [main]).some(
+        each => each?.capture && isCut(each.capture),
+      ) &&
         quiet('The rest of this long screen is not shown.')}
       {studio.isSimpler &&
         main?.capture &&

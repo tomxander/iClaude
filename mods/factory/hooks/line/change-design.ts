@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Outcome, Place, TokenEdit, Was } from '../../types'
+import { spokenOf } from '../canvas/names'
 import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
 import type { Checked } from '../checks/station-checks'
 import { IGNORED, ignoredTold } from '../checks/token-ask'
@@ -587,7 +588,7 @@ export async function finishTried(
 
   // The token it was of, where it was of one: said first, as then.
   const own = tried.edits.findLast(({ name }) =>
-    tried.told.startsWith(`${name} is `),
+    [name, spokenOf(name)].some(each => tried.told.startsWith(`${each} is `)),
   )?.name
 
   try {

@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Finding, Letter, Outcome, Place, StateName } from '../../types'
+import { inWords } from '../canvas/names'
 import { activeIn } from '../checks/active'
 import { numbered } from '../checks/station-checks'
 import { SCREEN_NAME } from '../docs/brief'
@@ -50,7 +51,15 @@ export type AskedPiece = { name: string; kind: string; tag: string; at: number }
 
 /** What the studio's own buttons do. */
 export type DesignAct =
-  | { do: 'change'; seen: Seen; look: Look; text: string; piece?: AskedPiece }
+  // `beside`: the variant on show, where they ask with one picked
+  | {
+      do: 'change'
+      seen: Seen
+      look: Look
+      text: string
+      piece?: AskedPiece
+      beside?: Letter
+    }
   | { do: 'variants'; seen: Seen; look: Look }
   // `print` as `pickPrint` was when the two were drawn
   | { do: 'use'; seen: Seen; look: Look; print: string }
@@ -200,7 +209,7 @@ const variantsTold = (screen: string, letters: Letter[]) =>
 export async function changeScreen(
   $: EngineInterface,
   place: Place,
-  { seen, look, text, piece }: DesignAct & { do: 'change' },
+  { seen, look, text, piece, beside: shown }: DesignAct & { do: 'change' },
 ): Promise<Outcome> {
   if (!(await isThere($, place, look))) return isGone(look)
 
@@ -221,7 +230,10 @@ export async function changeScreen(
   // They may ask for the header of A with the list of B.
   const letters =
     pick === 'original' ? await variantsOf($, place.home, screen) : []
-  const beside = letters.length > 0 ? variantsTold(screen, letters) : ''
+  const beside =
+    letters.length > 0
+      ? `${variantsTold(screen, letters)}${shown && letters.includes(shown) ? `; I am looking at variant ${letterOf(shown)}` : ''}`
+      : ''
 
   const sent = `Change ${what} (${state}, ${width}px${beside})${spot}: ${text}`
 
@@ -241,7 +253,12 @@ export async function changeScreen(
         was: found.was,
       },
     },
-    whenTaken: () => keepWords($, look, ''),
+    whenTaken: async () => {
+      // They may have typed other words for it since.
+      if (text.startsWith((await wordsFor($, look)) ?? '')) {
+        await keepWords($, look, '')
+      }
+    },
   })
 }
 
@@ -690,8 +707,8 @@ export async function useVariant(
     })
     const told =
       pick === 'original'
-        ? `${screen}: kept as it was`
-        : `${screen}: ${letterOf(pick)} used`
+        ? `${inWords(screen)} kept as it was`
+        : `${letterOf(pick)} in place of ${inWords(screen)}`
 
     if (first !== undefined && files.length > 0) {
       await addStep($, { told, files }, first, after)

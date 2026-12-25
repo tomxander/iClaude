@@ -20,7 +20,10 @@ const sizeOf = ({ told, files }: Step) =>
     told.length,
   )
 
-/** The steps that there is room for; those nearest to now stay before all. */
+/**
+ * The steps that there is room for; those nearest to now stay before all, and
+ * the nearest one however large it is.
+ */
 export function fitting({ past, future, print }: History): History {
   let left = MOST_KEPT
   let count = MOST_STEPS
@@ -29,7 +32,7 @@ export function fitting({ past, future, print }: History): History {
 
     for (const step of steps.toReversed()) {
       left -= sizeOf(step)
-      if (left < 0 || count-- <= 0) break
+      if ((left < 0 && kept.length > 0) || count-- <= 0) break
       kept.unshift(step)
     }
 

@@ -347,7 +347,7 @@ describe('a change on the canvas', () => {
     expect(await editDesign($, place, first, { ...edit, to: 'bluish' })).toMatchObject({ is: 'failed' })
     const made = await editDesign($, place, first, edit)
     expect(made).toMatchObject({ is: 'done', isWarning: true })
-    expect(made.text).toContain('--color-ink is #eee now. Text in it is hard to read')
+    expect(made.text).toContain('Main text is #eee now. Text in it is hard to read')
     expect(files[TOKENS]).toContain('--color-ink: #eee;')
     expect(await table.edits()).toEqual([{ name: '--color-ink', from: '#111', to: '#eee' }])
     expect((await undo($, place, first)).is).toBe('done')
@@ -387,7 +387,7 @@ describe('changes in a row', () => {
     expect((await undo($, place, first)).text).toBe('There is nothing to undo.')
     expect((await redo($, place, first)).text).toBe('Done again: Split it: colour.')
     expect(countOf(files[at('home')]!, INK)).toBe(2)
-    expect((await redo($, place, first)).text).toBe('Done again: --space-1: value.')
+    expect((await redo($, place, first)).text).toBe('Done again: Space 1.')
     // A change of another kind ends what could be made again.
     await editDesign($, place, first, inked(table, at('home'), 'h1'))
     expect((await redo($, place, first)).text).toBe('There is nothing to redo.')

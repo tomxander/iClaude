@@ -11,6 +11,7 @@ import type {
 } from '../../types'
 import { resolved } from '../checks/token-colour'
 import { whyNot } from '../checks/token-value'
+import { spokenOf } from '../canvas/names'
 import { SCREEN_NAME } from '../docs/brief'
 import { screenNames } from '../docs/files'
 import {
@@ -466,13 +467,13 @@ async function tokenPlan(
 
   return {
     step: {
-      told: `${name}: value`,
+      told: spokenOf(name),
       files:
         next === css
           ? []
           : [{ path: TOKENS, splices: [spliceOf(css, next)] }],
     },
-    now: `${name} is ${oneLine(inOneLine(to), LONGEST_VALUE)} now.`,
+    now: `${spokenOf(name)} is ${oneLine(inOneLine(to), LONGEST_VALUE)} now.`,
     warning: faintIn(tokens, name, to),
     edit: { name, from, to },
   }
@@ -575,28 +576,36 @@ function textIn($: EngineInterface, file: string): Promise<string | undefined> {
   return $.fs.read(file).catch(() => undefined)
 }
 
-/** The files with the step made, or undefined where one does not fit it. */
+/**
+ * The files with the step made, or undefined where one does not fit it. The
+ * variants may have been made anew since: those stay as they are.
+ */
 async function textsOf(
   $: EngineInterface,
   home: string,
-  { files }: Step,
-): Promise<Text[] | undefined> {
+  { told, files }: Step,
+): Promise<{ texts: Text[]; step: Step } | undefined> {
   const texts: Text[] = []
+  const fit: Step['files'] = []
 
-  for (const { path, splices, none } of files) {
+  for (const each of files) {
+    const { path, splices, none } = each
     const file = `${home}/.factory/${path}`
     const before = await textIn($, file)
+    const isThere = (before === undefined) === (none === 'before')
+    const after = isThere ? apply(before ?? '', splices) : undefined
 
-    if ((before === undefined) !== (none === 'before')) return undefined
+    if (after === undefined) {
+      if (path.startsWith('design/variants/')) continue
 
-    const after = apply(before ?? '', splices)
-
-    if (after === undefined) return undefined
+      return undefined
+    }
 
     texts.push({ file, before, after: none === 'after' ? undefined : after })
+    fit.push(each)
   }
 
-  return texts
+  return { texts, step: { told, files: fit } }
 }
 
 /** Where the picked part stood before the changes that moved it to `to`. */
@@ -617,9 +626,6 @@ async function placeNow(
     ? trail.to
     : at
 }
-
-/** Whether the picked part stands there since a change of the person's. */
-export const isFollowed = (piece: number) => trail?.to === piece
 
 /** Keeps the picked part picked, where the change moved it in its file. */
 async function followPiece(
@@ -676,6 +682,12 @@ async function sameDesign(
 }
 
 let latest = 0
+
+/** Has the design checked as one that the person changed. */
+export async function checkAsOwn($: EngineInterface): Promise<void> {
+  await noteCanvas($, 'checking').catch(() => undefined)
+  checkSoon($)
+}
 
 /** Has the design checked once the person has paused. */
 function checkSoon($: EngineInterface): void {
@@ -757,12 +769,9 @@ async function make(
     .set(HISTORY, after === undefined ? null : fitting(next(after)))
     .catch(() => undefined)
   await followPiece($, home, step).catch(() => undefined)
-  if (!isNone) {
-    // Why it could not be approved before is of the files as they were.
-    await dropAnswer($).catch(() => undefined)
-    await noteCanvas($, 'checking').catch(() => undefined)
-    checkSoon($)
-  }
+  // What was said last is of the files as they were.
+  await dropAnswer($).catch(() => undefined)
+  if (!isNone) await checkAsOwn($)
 
   return {
     is: 'done',
@@ -848,9 +857,9 @@ export function editDesign(
       return failed(LED_AWAY)
     }
 
-    const texts = await textsOf($, home, step)
+    const texts = (await textsOf($, home, step))?.texts ?? []
 
-    if (!texts) return failed(PICK_AGAIN)
+    if (texts.length === 0) return failed(PICK_AGAIN)
     // What is no UTF-8 would not be written as it was, nor could be undone.
     if (texts.some(({ before }) => before?.includes('\ufffd'))) {
       return failed(NOT_READ)
@@ -892,16 +901,30 @@ function goThrough(
     if (!history) return failed(`There is nothing to ${way}.`)
 
     const print = await fingerprint($, home, 'design')
-    const { past, future } = history
-    const step = (way === 'undo' ? past : future).at(-1)
     const isOver = history.print !== print
+    let { past, future } = history
+    let step: Step | undefined
+    let fit: Awaited<ReturnType<typeof textsOf>>
 
-    if (!isOver && !step) return failed(`There is nothing to ${way}.`)
+    // One of variants alone, which were made anew since, has nothing left.
+    do {
+      step = (way === 'undo' ? past : future).at(-1)
+      if (!isOver && !step) {
+        await $.state.set(HISTORY, { past, future, print })
 
-    const made = step && (way === 'undo' ? backwards(step) : step)
-    const texts = isOver || !made ? undefined : await textsOf($, home, made)
+        return failed(`There is nothing to ${way}.`)
+      }
+      fit =
+        isOver || !step
+          ? undefined
+          : await textsOf($, home, way === 'undo' ? backwards(step) : step)
+      if (fit?.texts.length === 0) {
+        if (way === 'undo') past = past.slice(0, -1)
+        else future = future.slice(0, -1)
+      }
+    } while (fit?.texts.length === 0)
 
-    if (!step || !made || !texts) {
+    if (!step || !fit) {
       await $.state.set(HISTORY, null)
 
       return failed(
@@ -910,6 +933,8 @@ function goThrough(
           : NOTHING_LEFT.replace('undo', 'redo'),
       )
     }
+    const { texts, step: made } = fit
+    const last = step
     const paths = made.files.map(({ path }) => path)
     const anew = made.files.flatMap(({ path, none }) =>
       none === 'before' ? [path] : [],
@@ -923,8 +948,8 @@ function goThrough(
 
     return make($, place, seen, { step: made, now }, texts, print, after =>
       way === 'undo'
-        ? { past: past.slice(0, -1), future: [...future, step], print: after }
-        : { past: [...past, step], future: future.slice(0, -1), print: after },
+        ? { past: past.slice(0, -1), future: [...future, last], print: after }
+        : { past: [...past, last], future: future.slice(0, -1), print: after },
     )
   })
 }

@@ -16,8 +16,8 @@ import { placeOf } from '../line/place'
 import { press } from '../panes/press'
 import { look } from '../panes/view'
 import { ENDS, dot, icon, swatch } from './drawn'
-import { showNow } from './gather'
-import type { Studio } from './gather'
+import { showNow, showUnsure } from './gather'
+import type { Studio, Trouble } from './gather'
 import { AREAS, inWords, nameOf, px, titleOf } from './names'
 import { chips, heading, line, setting, tool } from './parts'
 import type { Choice, Kit } from './parts'
@@ -106,6 +106,9 @@ function palette(
   )
 }
 
+/** In place of a value that the next picture tells. */
+const COMING = '…'
+
 /** What a token's value is as a length, for those that are one. */
 const lengths = (all: Token[], kind: 'size' | 'space' | 'corner') =>
   tokensFor(kind, all)
@@ -123,7 +126,7 @@ function pieceSettings(
   studio: Studio,
 ): RenderElement {
   const { Box, Text, Input } = kit
-  const { view, system, like, seen, mayEdit } = studio
+  const { view, system, like, seen, mayEdit, isUnsure } = studio
   const piece = studio.piece!
   const screen = studio.screen!
   const isOne = view.isOne === true || like.parts < 2
@@ -145,7 +148,11 @@ function pieceSettings(
       style: change,
     })
     tell($, came)
-    if (came.is === 'done') await showNow($, shown)
+    if (came.is === 'done') {
+      // What it was before is not known here.
+      if (Object.values(change).includes(null)) await showUnsure($)
+      else await showNow($, shown)
+    }
   }
   const say = async (to: string) => {
     if (to.trim() === '' || to.trim() === piece.words) return
@@ -201,7 +208,7 @@ function pieceSettings(
         id,
         name,
         // A name for text says nothing of a fill.
-        value: found && fits(found) ? nameOf(found.token) : (hex?.toUpperCase() ?? 'None'),
+        value: isUnsure ? COMING : found && fits(found) ? nameOf(found.token) : (hex?.toUpperCase() ?? 'None'),
         end: (
           <kit.Svg source={dot(hex ?? '#80808000')} alt="" width={17} height={24} />
         ),
@@ -217,7 +224,7 @@ function pieceSettings(
               id: each.name,
               name: nameOf(each.token),
               colour: hexOf(each.solid as Rgb),
-              isOn: each === found,
+              isOn: !isUnsure && each === found,
               set: () =>
                 edit(
                   { [id]: each.token.name },
@@ -251,7 +258,7 @@ function pieceSettings(
       {
         id,
         name,
-        value,
+        value: isUnsure ? COMING : value,
         isOpen: now === id,
         toggle: () => openToChange($, studio, id),
       },
@@ -259,7 +266,7 @@ function pieceSettings(
         ...all.map(({ token, length: each }) => ({
           id: token.name,
           label: String(Math.round(each * 10) / 10),
-          isOn: Math.abs(each - is) < 0.5,
+          isOn: !isUnsure && Math.abs(each - is) < 0.5,
           set: () =>
             edit(
               { [id]: token.name },
@@ -281,7 +288,9 @@ function pieceSettings(
       {
         id,
         name,
-        value: all.find(([value]) => value === is)?.[1] ?? String(is),
+        value: isUnsure
+          ? COMING
+          : (all.find(([value]) => value === is)?.[1] ?? String(is)),
         isOpen: now === id,
         toggle: () => openToChange($, studio, id),
       },
@@ -289,7 +298,7 @@ function pieceSettings(
         ...all.map(([value, label]) => ({
           id: String(value),
           label,
-          isOn: value === is,
+          isOn: !isUnsure && value === is,
           set: () => edit({ [id]: value }, { [id]: value }),
         })),
         ...asItWas(id),
@@ -342,14 +351,17 @@ function pieceSettings(
             name: 'Applies to',
             value: isOne
               ? 'Only this'
-              : `All ${like.parts}${like.screens > 1 ? `, on ${like.screens} screens` : ' alike'}`,
+              : `All ${like.parts} alike`,
             isOpen: now === 'reach',
             toggle: () => openToChange($, studio, 'reach'),
           },
           chips(kit, 'reach', [
             {
               id: 'all',
-              label: `All ${like.parts} alike`,
+              label:
+                like.screens > 1
+                  ? `All ${like.parts}, on ${like.screens} screens`
+                  : `All ${like.parts} alike`,
               isOn: !isOne,
               set: () => look($, { isOne: false }),
             },
@@ -414,7 +426,8 @@ function pieceSettings(
           isHidden ? 'hidden' : 'shown',
           isHidden ? 'Show' : 'Hide',
           true,
-          () => edit({ isHidden: !isHidden }, isHidden ? {} : { isHidden: true }),
+          // Whether it is hidden is read from its file.
+          () => edit({ isHidden: !isHidden }),
           ENDS.shown,
         ),
       )}
@@ -659,6 +672,39 @@ function sizeSetting(
   )
 }
 
+/** Which of its looks a screen has on show, where it has more than one. */
+function stateSetting(
+  $: EngineInterface,
+  kit: Kit,
+  studio: Studio,
+): RenderElement | false {
+  const { view, state, states } = studio
+
+  return (
+    states.length > 1 &&
+    setting(
+      kit,
+      {
+        id: 'state',
+        name: 'Shows',
+        value: STATES[state],
+        isOpen: view.open === 'state',
+        toggle: () => open($, studio, 'state'),
+      },
+      chips(
+        kit,
+        'state',
+        states.map(each => ({
+          id: each,
+          label: STATES[each],
+          isOn: each === state,
+          set: () => look($, { state: each }),
+        })),
+      ),
+    )
+  )
+}
+
 /** How the screen on show is looked at. */
 function screenSettings(
   $: EngineInterface,
@@ -666,7 +712,7 @@ function screenSettings(
   studio: Studio,
 ): RenderElement {
   const { Box } = kit
-  const { view, state, states, screen, isOpen } = studio
+  const { screen, isOpen } = studio
 
   return (
     <Box flexDirection="column" paddingBottom={1}>
@@ -676,27 +722,7 @@ function screenSettings(
         isOpen ? 'Press a part of it to change it' : 'Press a part of it to look at it',
       )}
       {sizeSetting($, kit, studio)}
-      {states.length > 1 &&
-        setting(
-          kit,
-          {
-            id: 'state',
-            name: 'Shows',
-            value: STATES[state],
-            isOpen: view.open === 'state',
-            toggle: () => open($, studio, 'state'),
-          },
-          chips(
-            kit,
-            'state',
-            states.map(each => ({
-              id: each,
-              label: STATES[each],
-              isOn: each === state,
-              set: () => look($, { state: each }),
-            })),
-          ),
-        )}
+      {stateSetting($, kit, studio)}
     </Box>
   )
 }
@@ -870,6 +896,8 @@ function variantsPanel(
     <Box flexDirection="column">
       {heading(kit, 'Variants', 'Choose one, or ask for a mix')}
       {sizeSetting($, kit, studio)}
+      {stateSetting($, kit, studio)}
+      <Box flexDirection="column" paddingTop={0.5}>
       {options.map(({ pick, bets, why }) =>
         sentence(
           kit,
@@ -887,6 +915,7 @@ function variantsPanel(
           () => look($, { pick }),
         ),
       )}
+      </Box>
       {isOpen && (
         <Box paddingTop={0.5}>
           {asked($, kit, studio, 'variants', 'Draw three more', ask)}
@@ -896,10 +925,20 @@ function variantsPanel(
   )
 }
 
-/** What Claude was asked to fix of the critique there is. */
-let asSent: { at: number | undefined; texts: string } = {
+/** What Claude was asked to fix since the critique there is, in its words. */
+let asSent: { at: number | undefined; all: Set<string> } = {
   at: undefined,
-  texts: '',
+  all: new Set(),
+}
+
+/** What was sent as a list or by itself names the screen before the words. */
+const isIn = (sent: string, screen: string | undefined, text: string) => {
+  const words = oneLine(text, 1000)
+
+  return screen === undefined
+    ? sent.includes(` finding: ${words}`) ||
+        sent.includes(` the design: ${words}`)
+    : sent.includes(` ${screen}: ${words}`)
 }
 
 function checkPanel(
@@ -924,14 +963,22 @@ function checkPanel(
             (unseen > 0
               ? `${unseen} ${unseen === 1 ? 'screen' : 'screens'} could not be measured`
               : 'Nothing found')
-  const sent = studio.shown.going?.wish?.sent ?? ''
+  const { going, isRunning } = studio.shown
+  const sent = going?.wish?.sent
 
-  if (asSent.at !== critique?.at) asSent = { at: critique?.at, texts: '' }
-  if (!asSent.texts.includes(sent)) {
-    asSent = { ...asSent, texts: `${asSent.texts}\n${sent}` }
+  if (asSent.at !== critique?.at) asSent = { at: critique?.at, all: new Set() }
+  // One that Claude never got is as if it was not asked.
+  if (sent !== undefined && going?.is === 'missed') asSent.all.delete(sent)
+  else if (sent !== undefined) asSent.all.add(sent)
+
+  const isAtIt =
+    going?.is === 'asked' || (going?.is === 'begun' && isRunning)
+  const wasSent = (trouble: Trouble) => {
+    const text =
+      trouble.from === 'critic' ? trouble.finding.text : trouble.fault.text
+
+    return [...asSent.all].some(each => isIn(each, trouble.screen, text))
   }
-
-  const wasSent = (text: string) => asSent.texts.includes(oneLine(text, 1000))
   const all = () =>
     press($, seen.station, {
       do: 'findings',
@@ -951,6 +998,7 @@ function checkPanel(
       <Box flexDirection="column">
         {heading(kit, 'Check', hint)}
         {sizeSetting($, kit, studio)}
+        {stateSetting($, kit, studio)}
         {isOpen && (
           <Box gap="xs" paddingTop={0.5}>
             {troubles.length > 0 &&
@@ -1010,13 +1058,9 @@ function checkPanel(
                 </Text>
               ),
               isOpen &&
-                (wasSent(
-                  trouble.from === 'critic'
-                    ? trouble.finding.text
-                    : trouble.fault.text,
-                ) ? (
+                (wasSent(trouble) && isAtIt ? (
                   <Text dimColor>Sent</Text>
-                ) : asked($, kit, studio, `fix-${at}`, 'Fix', () =>
+                ) : asked($, kit, studio, `fix-${at}`, wasSent(trouble) ? 'Fix again' : 'Fix', () =>
                   trouble.from === 'critic'
                     ? press($, seen.station, {
                         do: 'finding',

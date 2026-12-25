@@ -445,13 +445,28 @@ function wordsAt(html: string, element: Element): Splice['at'][] | undefined {
     ...text.matchAll(
       /<!--[\s\S]*?(?:-->|$)|<(?:"[^"]*"|'[^']*'|[^>"'])*>|[^<]+/g,
     ),
-  ].filter(([run]) => !run.startsWith('<') && run.trim() !== '')
+  ].filter(([run]) => !run.startsWith('<') && decoded(run).trim() !== '')
   const [only] = runs
 
   return only && runs.length === 1
     ? [open + only.index, open + only.index + only[0].length]
     : undefined
 }
+
+/** The words an element has that can be other words; undefined without. */
+export function wordsOf(html: string, element: Element): string | undefined {
+  const [from, to] = wordsAt(html, element) ?? []
+
+  return from === undefined || to === undefined
+    ? undefined
+    : decoded(html.slice(from, to)).replace(/\s+/g, ' ').trim()
+}
+
+/** Whether its own `style` hides it. */
+export const isHiddenByHand = ({ attributes }: Element): boolean =>
+  declarationsIn(
+    attributes.find(({ name }) => name === 'style')?.value ?? '',
+  ).some(isHiding)
 
 /**
  * Gives an element other words; undefined where it holds more than words. The

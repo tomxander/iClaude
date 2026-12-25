@@ -14,6 +14,7 @@ import type {
 import { statesOf } from '../checks/design-checks'
 import { parseFlows } from '../docs/flows'
 import type { Flow, Step } from '../docs/flows'
+import { elementsIn, isHiddenByHand, wordsOf } from '../docs/markup'
 import { variantNote } from '../docs/variant-notes'
 import { isOnItsWay } from '../line/act'
 import type { Seen } from '../line/act'
@@ -25,7 +26,7 @@ import { fingerprint } from '../line/keep'
 import type { LineKept } from '../line/change-design'
 import type { Sums } from '../line/keep'
 import { isApprovable } from '../line/moves'
-import { isFollowed, likeCount } from '../line/studio-edit'
+import { likeCount } from '../line/studio-edit'
 import { contentOf } from '../panes/content'
 import type { Content, Shown } from '../panes/content'
 import { isStale } from '../panes/critique-tab'
@@ -75,7 +76,9 @@ export type Studio = {
   main: Drawn | undefined
   isSimpler: boolean // it has shadows or photos, which are not drawn
   all: Drawn[] // each screen as it is at first, in order
+  pieces: Piece[] // of the one on show, each where it stands in the file now
   piece: Piece | undefined // the picked one
+  isUnsure: boolean // its looks are of a picture that is no longer so
   like: { parts: number; screens: number }
   system: System
   options: Option[] // of the variants; none where there are no variants
@@ -104,7 +107,12 @@ export type Studio = {
 }
 
 /** The picked part as it last was seen, while a new picture of it comes. */
-let held: { of: string; piece: Piece } | undefined
+let held:
+  | { of: string; number: number; piece: Piece; isUnsure?: true }
+  | undefined
+
+/** The file that the last picture of what is on show was taken of. */
+let pictured: { of: string; html: string } | undefined
 
 /** Shows a change of the picked part at once, before its new picture is there. */
 export async function showNow(
@@ -115,32 +123,87 @@ export async function showNow(
   await tell($)
 }
 
-function pieceIn(
-  view: View,
-  screen: string | undefined,
-  picture: Drawn | undefined,
-): Piece | undefined {
-  if (view.piece == null) return undefined
+/** Has the looks of the picked part not told until its new picture is there. */
+export async function showUnsure($: EngineInterface): Promise<void> {
+  if (held) held = { ...held, isUnsure: true }
+  await tell($)
+}
 
-  const of = `${screen} ${picture?.state}`
-  const its = picture?.capture?.pieces?.find(({ at }) => at === view.piece)
-  // Picked from the picture that is there while the next one comes.
-  const isOther = view.piece !== held?.piece.at && !isFollowed(view.piece)
-  const found =
-    picture?.isOld && !(picture.isComing && isOther) ? undefined : its
+/**
+ * The parts of the picture, each at its place in the file as it is now: the
+ * person's own changes add and remove no element, so one is found by its
+ * number. None where the file became another one.
+ */
+function piecesNow(
+  of: string,
+  { capture, isOld }: Drawn,
+  html: string,
+): Piece[] {
+  const pieces = capture?.pieces ?? []
 
-  if (found) {
-    held = { of, piece: found }
+  if (!isOld) {
+    if (capture) pictured = { of, html }
 
-    return found
+    return pieces
+  }
+  if (pictured?.of !== of) return []
+  if (pictured.html === html) return pieces
+
+  const before = elementsIn(pictured.html)
+  const now = elementsIn(html)
+
+  if (
+    before.length !== now.length ||
+    before.some(({ tag }, at) => tag !== now[at]!.tag)
+  ) {
+    return []
   }
 
-  // A change of the words before it moves its place in the file.
-  if (!picture?.isComing || held?.of !== of) return undefined
+  const places = new Map(before.map(({ at }, index) => [at, now[index]!]))
 
-  held = { of, piece: { ...held.piece, at: view.piece } }
+  return pieces.flatMap(piece => {
+    const its = places.get(piece.at)
 
-  return held.piece
+    return its ? [{ ...piece, at: its.at }] : []
+  })
+}
+
+function pieceIn(
+  view: View,
+  of: string,
+  picture: Drawn,
+  pieces: Piece[],
+  html: string,
+): { piece: Piece; isUnsure: boolean } | undefined {
+  const its = pieces.find(({ at }) => at === view.piece)
+  const all = its ? elementsIn(html) : []
+  // Its place in the file moves with a change, and its number does not.
+  const number = all.findIndex(({ at }) => at === its?.at)
+
+  if (!its) return undefined
+  if (!picture.isOld) {
+    held = { of, number, piece: its }
+
+    return { piece: its, isUnsure: false }
+  }
+  if (!picture.isComing) return undefined
+
+  // As the person's change left it; of another part only the old look is known.
+  const isSame = held?.of === of && held.number === number
+  const element = all[number]
+  const { isHidden: _, words, ...looks } = isSame ? held!.piece : its
+  const now = element && words !== undefined ? wordsOf(html, element) : words
+  const piece: Piece = {
+    ...looks,
+    at: its.at,
+    ...(now !== undefined && { words: now }),
+    ...(element && isHiddenByHand(element) && { isHidden: true }),
+  }
+  const isUnsure = !isSame || held?.isUnsure === true
+
+  held = { of, number, piece, ...(isUnsure && { isUnsure }) }
+
+  return { piece, isUnsure }
 }
 
 /** What a mockup has that no drawing of it shows. */
@@ -308,7 +371,11 @@ export async function gather(
     // Their own changes are checked beside the next of them.
     (!isPressed ||
       (shown.pressed?.working?.action === 'token' && canvas?.is === 'checking'))
-  const piece = mode === 'design' ? pieceIn(view, screen, main) : undefined
+  const shownAs = `${home} ${screen} ${state} ${view.width}`
+  const pieces = main ? piecesNow(shownAs, main, html) : []
+  const picked =
+    mode === 'design' && main ? pieceIn(view, shownAs, main, pieces, html) : undefined
+  const piece = picked?.piece
   const pick = mode === 'variants' ? (chosen?.pick ?? 'original') : 'original'
   const isPicking = options.length > 0
   // Only what they see is put in place, not what it became meanwhile.
@@ -348,7 +415,9 @@ export async function gather(
     main,
     isSimpler: UNDRAWN.test(html),
     all,
+    pieces,
     piece,
+    isUnsure: picked?.isUnsure === true,
     like:
       piece && screen !== undefined
         ? await likeCount($, home, 'screens', screen, piece.at, piece.tag)
