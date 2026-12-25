@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Finding, Letter, Outcome, Place, StateName } from '../../types'
+import { activeIn } from '../checks/active'
 import { SCREEN_NAME } from '../docs/brief'
 import { screenNames } from '../docs/files'
 import {
@@ -535,6 +536,14 @@ export async function useVariant(
   }
 
   const letter = letterOf(pick)
+  const html = await $.fs.read(fileAt(home, mockup(screen, pick)))
+
+  // Asked here as of every page that can be opened: a screen is one.
+  if (activeIn(html).length > 0) {
+    return failed(
+      `${letter} holds code that would run in a browser, so it was not put in the place of ${screen}. Ask Claude to take it out.`,
+    )
+  }
 
   return changeDesign($, place, seen, {
     make: () =>

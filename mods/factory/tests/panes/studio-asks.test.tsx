@@ -285,6 +285,26 @@ describe('the choice of a variant', () => {
     expect(await read(ui)).toContain('You can choose once Claude is done.')
   })
 
+  test('a variant that holds code is not put in the screen’s place', async ($, on) => {
+    const table = await atStudio(on, designReady(), { files: VARIANTS })
+    const ui = await mounted($)
+    await ui.press({ key: 'look-a' })
+    await drawn(table)
+    table.files[variantAt('home-a')] += '<script>go()</script>'
+    await ui.press({ key: 'look-b' })
+    await ui.press({ key: 'look-a' })
+    await drawn(table)
+    await ui.press({ key: 'use' })
+    await settled(table)
+
+    expect(table.files[at('home')]).toBe(SCREENS[at('home')])
+    expect(table.files[variantAt('home-a')]).toContain('<script>')
+    expect(table.line()?.status.design).toBe('ready')
+    expect(await read(ui)).toContain(
+      'A holds code that would run in a browser, so it was not put in the place of home. Ask Claude to take it out.',
+    )
+  })
+
   test('at a design that is ready a mere question to Claude does not hold it', async ($, on) => {
     const table = await atStudio(on, designReady(), { files: VARIANTS })
     const ui = await mounted($)
