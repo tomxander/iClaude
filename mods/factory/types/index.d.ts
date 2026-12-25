@@ -118,6 +118,7 @@ export type DesignAction =
   | 'browser'
   | 'token'
   | 'finding'
+  | 'findings'
   | 'critique'
 /**
  * What became of a button of the factory's panes. `working` while it is at it, `by`
@@ -232,6 +233,15 @@ export type View = {
   part?: SystemPart // of the design system; its colours without
   editing?: Editing | null
   fields?: number // those drawn for a value so far, each with a key of its own
+  // Of the desktop app's studio alone:
+  mode?: 'design' | 'preview' | 'variants' | 'check' // `design` without
+  rail?: 'screens' | 'layers' // `screens` without
+  piece?: number | null // the picked piece's `at`, on the screen on show
+  isOne?: boolean // a change is for the picked part alone, not all like it
+  open?: string | null // the setting whose choices are open
+  zoom?: number | null // else as it fits
+  job?: number // of the preview, and the step of it
+  step?: number
 }
 /** Radii from the top left on, clockwise. */
 export type Corners = [number, number, number, number]
@@ -336,6 +346,96 @@ export type Capture = {
   // a list as if scrolled there, with only those words and what is by them.
   views?: Paint[][]
   png?: string // base64
+  // The parts of the state on show that can be picked, outermost first. One
+  // the page does not show has no size and is `isHidden`.
+  pieces?: Piece[]
+  // The letters of its words as shapes, by `letterKey` of a text's font: a
+  // machine without the font draws them all the same.
+  letters?: Record<string, Letters>
+  // What is out of place, measured: said to Claude and to the person.
+  faults?: Fault[]
+}
+/** A part of a mockup as the page lays it out, and where its file has it. */
+export type Piece = {
+  // Where its start tag's `<` is in the file, counted as a JS string is.
+  at: number
+  tag: string // `button`
+  kind: 'Button' | 'Link' | 'Field' | 'Heading' | 'Text' | 'Picture' | 'Group'
+  name: string // plain, from its words or its label: `Start cooking`
+  in: number // the piece it is in, by its place in the list, or -1
+  x: number
+  y: number
+  w: number
+  h: number
+  isHidden?: true
+  words?: string // all it holds, where that is words and no other element
+  to?: string // the screen its link leads to
+  // As the browser has it; a colour as in `Paint`, a see-through one left out.
+  fill?: string
+  ink?: string // of words of its own
+  size?: number // of those words, px
+  weight?: number
+  align?: 'left' | 'center' | 'right'
+  padding?: [number, number, number, number]
+  gap?: number // of a flex or grid box with more than one child
+  radius?: number
+}
+/** A font's letters: each its advance and its outline, y down from the line. */
+export type Letters = {
+  em: number // units
+  of: Record<string, [advance: number, path: string]> // `m`, `l`, `q`, `c`, `z`
+}
+export type Fault = {
+  is: 'wide' | 'cut' | 'overlap' | 'uneven'
+  at?: number // of the piece, as in `Piece`
+  text: string // whole, for the person: `"Start cooking" is cut off.`
+}
+/** What a part of a mockup is given: tokens by name, or `null` for as it was. */
+export type PieceStyle = {
+  fill?: string | null // `--color-accent`
+  ink?: string | null
+  size?: string | null // `--text-title`
+  weight?: 400 | 600 | 700 | null
+  align?: 'left' | 'center' | 'right' | null
+  padding?: string | null // `--space-2`
+  gap?: string | null
+  radius?: string | null
+  isHidden?: boolean
+}
+/** A change the person makes on the canvas, without Claude. */
+export type StudioEdit =
+  | {
+      do: 'style'
+      folder: 'screens' | 'variants'
+      name: string // of the file, without `.html`
+      at: number // the piece's
+      tag: string
+      style: PieceStyle
+      isAlike: boolean // and every part like it, on every screen
+    }
+  | {
+      do: 'words'
+      folder: 'screens' | 'variants'
+      name: string
+      at: number
+      tag: string
+      from: string
+      to: string
+      isAlike: boolean // wherever a part like it says the same
+    }
+  | { do: 'token'; name: string; from: string; to: string }
+/** One step of undo: for each file, what stood where, and what stands there. */
+export type Step = {
+  told: string // `Start cooking: colour`
+  files: { path: string; splices: { at: number; was: string; is: string }[] }[]
+}
+/** The person's own changes, to go back and forth through. */
+export type History = {
+  past: Step[] // the last one last
+  future: Step[] // the next one last
+  // The design's print after the last of them: with another one the files were
+  // changed by someone else since, and these steps no longer fit.
+  print: string
 }
 
 declare module 'claude-code' {
@@ -353,6 +453,10 @@ declare module 'claude-code' {
       judging: Judging | null
       // The values the person gave tokens in the studio, the last one last.
       edits: TokenEdit[]
+      // The person's changes on the canvas; null once Claude has changed it.
+      history: History | null
+      // The last change on the canvas: `checking` until the design is checked.
+      canvas: { is: 'checking' | 'checked' | 'failed'; text: string } | null
       // When a station last became ready, or when the turn it did so in ended.
       // `isByApprove` where the person's own approval of the brief did it.
       readied: { at: number; isTurnOver: boolean; isByApprove?: true }
