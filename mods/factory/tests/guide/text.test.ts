@@ -52,6 +52,12 @@ describe('the standing instructions', () => {
     }
   })
 
+  test('at Design Claude is told that the person may set a value themselves', () => {
+    for (const line of [atDesign(), designReady()]) {
+      expect(at(line)).toMatch(/tokens\.css themselves.*their choice.*keep what they set/)
+    }
+  })
+
   test('at Build: code may be written, from the design', () => {
     expect(at(atBuild())).toMatch(/App code may be written.*tokens\.css/)
     expect(at(atBuild())).not.toMatch(/write only under/)

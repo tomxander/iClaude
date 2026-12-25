@@ -179,6 +179,10 @@ const VARIANTS = `Three variants of a screen, where the person asks for them, ar
 const STUDIO =
   'The person looks at the design in /studio: /studio screens, flows, system or critique opens that tab, and /studio followed by the name of a screen opens that screen.'
 
+/** Set by the person in the studio, which Claude sees nothing of. */
+const THEIR_VALUES =
+  'On its System tab they can change a value of design/tokens.css themselves, and you are not told. So a value there that neither you nor the designer wrote is their choice: read the file before you speak of a value, keep what they set, and tell the designer to keep it.'
+
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
   changed:
@@ -201,8 +205,8 @@ function stationText(line: Line): string {
         : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
     case 'design':
       return isReady
-        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO}`
-        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO}`
+        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO} ${THEIR_VALUES}`
+        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO} ${THEIR_VALUES}`
     default:
       return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
   }
