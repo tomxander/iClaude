@@ -8,55 +8,11 @@ import { HOW_TO_LOOK, JUDGE_AGAIN } from '../guide/text'
 import { moveLine } from './act'
 import { makeReady } from './change-design'
 import { AREAS, MOST_FINDINGS, isArea, putCritique, takeJudged } from './critique'
+import { ACTIONS } from './station-tool'
 import { closeField, isRecord, readLine } from './keep'
 import type { Kept } from './keep'
 import { TITLES, isApprovable, reviseStation } from './moves'
 import { placeOf } from './place'
-
-const ACTIONS = ['ready', 'revise', 'critique'] as const
-
-export const TOOL_INPUT = {
-  type: 'object',
-  properties: {
-    action: { type: 'string', enum: ACTIONS },
-    critique: {
-      type: 'object',
-      description:
-        'For "critique" alone: what factory:design-critic answered, unchanged.',
-      properties: {
-        scores: {
-          type: 'object',
-          properties: Object.fromEntries(
-            AREAS.map(area => [
-              area,
-              { type: 'integer', minimum: 1, maximum: 5 },
-            ]),
-          ),
-          required: AREAS,
-          additionalProperties: false,
-        },
-        findings: {
-          type: 'array',
-          maxItems: MOST_FINDINGS,
-          items: {
-            type: 'object',
-            properties: {
-              area: { type: 'string', enum: AREAS },
-              screen: {
-                type: 'string',
-                description: 'A mockup in design/screens/, without .html.',
-              },
-              text: { type: 'string' },
-            },
-            required: ['area', 'text'],
-          },
-        },
-      },
-      required: ['scores', 'findings'],
-    },
-  },
-  required: ['action'],
-}
 
 const NO_LINE =
   'This project has no factory line. The person starts one with /factory and their app idea.'

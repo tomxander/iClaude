@@ -1,18 +1,19 @@
-import type { On } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
 
 import { moveWithLine } from './guard/move'
 import { refusedWrite } from './guard/paths'
 import { refusedCommand } from './guard/shell'
 import { prepare, watchCommand, watchTurn } from './guard/watch'
-import { TOOL_DESCRIPTION, standingText } from './guide/text'
+import { standingText } from './guide/text'
 import { NOT_READ, runFactory } from './line/command'
 import { besidePrompt, noteHeard } from './line/begin'
 import { noteHand } from './line/change-design'
 import { noteCriticOver, noteJudgeStart, withCritic } from './line/critique'
-import { TOOL_INPUT, handOff } from './line/hand-off'
+import { handOff } from './line/hand-off'
 import { readLine } from './line/keep'
 import { placeOf } from './line/place'
 import { noteTurnEnd } from './line/readied'
+import { offerTool } from './line/station-tool'
 import { brokenPane, linePane } from './panes/line-pane'
 import { forgetFaults } from './panes/pictures'
 import { noteTurnOver, noteTurnStart, takeUp } from './panes/press'
@@ -29,6 +30,20 @@ const isDesignFile = (path: string) =>
 /** Whether a path may be of the design, however it is spelled. */
 const isOfDesign = (path: string) => /\bdesign[\\/]/i.test(path)
 
+/** Whether the project has a line, readable or not. */
+async function hasLine($: EngineInterface): Promise<boolean> {
+  return (await readLine($, await placeOf($))).kind !== 'none'
+}
+
+/**
+ * Has the factory's panes drawn again, where there is a line for them to show:
+ * without one nothing is drawn again on its account.
+ */
+async function redraw($: EngineInterface): Promise<void> {
+  // Not known is as good as there: a pane may be open.
+  if (await hasLine($).catch(() => true)) $.ui.invalidate('ui.render')
+}
+
 export function register(on: On) {
   on('tool.call', { tool: ['Write', 'Edit'] }, async ($, e, next) => {
     const refusal = await refusedWrite($, e.file_path)
@@ -41,7 +56,7 @@ export function register(on: On) {
       await noteHand($).catch(() => undefined)
     }
     // The studio reads the files as it is drawn.
-    if (isOfDesign(String(e.file_path))) $.ui.invalidate('ui.render')
+    if (isOfDesign(String(e.file_path))) await redraw($)
 
     return done
   }).catch((_$, e, next) => (next.called ? next(e) : { deny: UNCHECKED }))
@@ -70,7 +85,7 @@ export function register(on: On) {
       )
 
       // It may have changed any file, those of the design too.
-      $.ui.invalidate('ui.render')
+      await redraw($)
 
       return done
     },
@@ -99,12 +114,10 @@ export function register(on: On) {
         'screens | flows | system [part] | critique | <screen> [state] [phone | desktop]',
       immediate: true,
     })
-    await $.tool.register({
-      name: 'station',
-      description: TOOL_DESCRIPTION,
-      inputSchema: TOOL_INPUT,
-      isDeferred: false,
-    })
+    // With no line the factory has its two commands there and nothing else.
+    await hasLine($)
+      .then(isThere => offerTool($, isThere, true))
+      .catch(() => undefined)
 
     // Not waited for: it looks at every screen.
     void takeUp($).catch(() => undefined)
@@ -134,7 +147,11 @@ export function register(on: On) {
 
   on('prompt.submit', async ($, e, next) => {
     const place = await placeOf($)
-    const text = standingText(await readLine($, place), place.home)
+    const kept = await readLine($, place)
+    const text = standingText(kept, place.home)
+
+    // A line that came as a file, or went by another session's doing.
+    await offerTool($, kept.kind !== 'none').catch(() => undefined)
 
     if (text === undefined) return next(e)
 
@@ -185,7 +202,7 @@ export function register(on: On) {
     forgetFaults()
     // Files changed by hand, or by an agent's command still running, move no
     // line, and may have an approval lapse or a picture grow old.
-    $.ui.invalidate('ui.render')
+    await redraw($)
 
     return done
   })

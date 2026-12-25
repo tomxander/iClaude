@@ -357,6 +357,8 @@ declare module 'claude-code' {
       // `isByApprove` where the person's own approval of the brief did it.
       readied: { at: number; isTurnOver: boolean; isByApprove?: true }
       strays: Strays
+      // Whether the station tool is on the session's list: only with a line.
+      tool: boolean
       // What the last check of a design's contrast could not look at, of the
       // version named; null where it saw all.
       // `ignored` is said of values of the person's that a browser drops.

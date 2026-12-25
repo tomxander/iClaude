@@ -98,6 +98,8 @@ export async function atTable(
     judging: () => shown.get('judging') as Judging | null | undefined,
     /** What the last press came to, as the panes would show it. */
     pressed: () => shown.get('pressed') as Pressed | undefined,
+    /** What the mod last kept in its state under a key. */
+    state: (key: string) => shown.get(key),
     /** The line the panes would show; undefined where none was set. */
     shownLine: () => shown.get('line') as Line | null | undefined,
     /** What the factory told Claude where the person does not see it typed. */

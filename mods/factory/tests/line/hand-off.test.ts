@@ -7,8 +7,9 @@ import {
   briefReady,
   designReady,
 } from '../fixtures/lines'
+import { offerTool } from '../../hooks/line/station-tool'
 import { BRIEF } from '../fixtures/design'
-import { atTable, station } from '../fixtures/person'
+import { atTable, factory, station } from '../fixtures/person'
 
 const SCORES = {
   hierarchy: 3,
@@ -22,12 +23,15 @@ const SCORES = {
 
 const FINDING = { area: 'colour', screen: 'home', text: 'Two reds compete.' }
 
+const typed = ($: Parameters<typeof station>[0], text: string) =>
+  $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+
 const start = ($: Parameters<typeof station>[0]) =>
   $.session.start({ cwd: '/work', surface: null, isInteractive: false })
 
 describe('the station tool', () => {
-  test('is listed from the start, with no way to approve', async ($, on) => {
-    const { tools } = await atTable(on)
+  test('is listed from the start where there is a line, with no way to approve', async ($, on) => {
+    const { tools } = await atTable(on, atBrief())
     await start($)
 
     expect(tools).toHaveLength(1)
@@ -39,6 +43,56 @@ describe('the station tool', () => {
         required: ['action'],
       },
     })
+  })
+
+  test('is not there in a project with no line', async ($, on) => {
+    const { tools, commands } = await atTable(on)
+    await start($)
+    await typed($, 'What is a token?')
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+
+    expect(tools).toEqual([])
+    // The two commands are all that the factory has there.
+    expect(commands.map(({ name }) => name)).toEqual(['factory', 'studio'])
+  })
+
+  test('is there before Claude is set going on a line that starts', async ($, on) => {
+    // How many tools there are as each prompt is sent.
+    const there: number[] = []
+    const table = await atTable(on, undefined, {
+      drops: () => (there.push(table.tools.length), false),
+    })
+    await start($)
+    expect(table.tools).toEqual([])
+
+    await factory($, 'a recipe app')
+    await table.clock.advance(1)
+
+    expect(table.prompts).toEqual(['Go on with the brief.'])
+    expect(there).toEqual([1])
+    expect(table.tools).toHaveLength(1)
+    // Once: a line that is there has it already.
+    await typed($, 'And then?')
+    await factory($, 'status')
+    expect(table.tools).toHaveLength(1)
+  })
+
+  test('is there from the prompt on that finds a line which came as a file', async ($, on) => {
+    const { tools, files } = await atTable(on)
+    await start($)
+    expect(tools).toEqual([])
+
+    files['/work/.factory/line.json'] = JSON.stringify(atBrief())
+    await typed($, 'Go on with the brief')
+    expect(tools.map(({ name }) => name)).toEqual(['station'])
+  })
+
+  test('comes back with a session that starts anew, whatever was noted before', async ($, on) => {
+    const { tools } = await atTable(on, atDesign())
+    await start($)
+    await start($)
+
+    expect(tools).toHaveLength(2)
   })
 
   test('no action approves', async ($, on) => {
@@ -330,3 +384,51 @@ describe('the station tool: a critique of a mockup deleted since', () => {
     })
   })
 })
+
+describe('the station tool: taken off the list', () => {
+  /** An engine that keeps its state and says what became of the tool. */
+  const engine = () => {
+    const state = new Map<string, unknown>()
+    const log: string[] = []
+    const $ = {
+      state: {
+        get: async ({ key }: { key: string }) => ({ value: state.get(key), version: 0 }),
+        set: async ({ key }: { key: string }, value: unknown) => {
+          state.set(key, value)
+          return { isSet: true, version: 1 }
+        },
+      },
+      tool: {
+        register: async ({ name }: { name: string }) => {
+          log.push(`register ${name}`)
+          return { tool: name, dispose: async () => void log.push(`dispose ${name}`) }
+        },
+      },
+    }
+
+    return { $: $ as never, log }
+  }
+
+  test('once the line has ended, and not twice', async () => {
+    const { $, log } = engine()
+
+    await offerTool($, true)
+    await offerTool($, true)
+    expect(log).toEqual(['register station'])
+    await offerTool($, false)
+    await offerTool($, false)
+    // Taken off by the answer of a registration, which is all that can.
+    expect(log).toEqual(['register station', 'register station', 'dispose station'])
+    await offerTool($, true)
+    expect(log.at(-1)).toBe('register station')
+  })
+
+  test('/factory end does so', async ($, on) => {
+    const { state } = await atTable(on, atDesign())
+    await start($)
+    expect(state('tool')).toBe(true)
+    await factory($, 'end')
+    expect(state('tool')).toBe(false)
+  })
+})
+

@@ -119,6 +119,44 @@ describe('/factory: which words are commands', () => {
     expect(line()?.idea).toBe('approve expenses')
   })
 
+  test('without a line, a command with only filler after it starts none', async ($, on) => {
+    const { files, prompts } = await atTable(on)
+
+    for (const args of [
+      'approve the design',
+      'approve it',
+      'Approve This Please',
+      'end it',
+      'end the line now',
+      'status please',
+      'accept them all',
+      'back to design',
+      'back to the brief',
+    ]) {
+      expect(await factory($, args), args).toMatch(
+        /^There is no factory line in this project\. Start one with your app idea, like this: \/factory a tip calculator/,
+      )
+    }
+    expect(files).toEqual({})
+    expect(prompts).toEqual([])
+  })
+
+  for (const idea of [
+    'back pain tracker app',
+    'approve expenses',
+    'end of day report for a shop',
+    'status page for my shop',
+    'accept it or not, a voting app',
+    'approve the design of posters',
+  ]) {
+    test(`without a line, "${idea}" is an idea`, async ($, on) => {
+      const { line } = await atTable(on)
+
+      expect(await factory($, idea)).toMatch(/has started, at Brief/)
+      expect(line()?.idea).toBe(idea)
+    })
+  }
+
   test('a phone’s capital and stray spaces do not matter', async ($, on) => {
     const { line } = await atTable(on, briefReady())
 

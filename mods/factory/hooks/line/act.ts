@@ -66,6 +66,7 @@ import {
 import type { Approvable, Moved } from './moves'
 import { placeOf } from './place'
 import { TOO_SOON, isJustReady, noteReadyByApprove } from './readied'
+import { offerTool } from './station-tool'
 
 /**
  * What was shown to the person who presses a button. `print` is of the design
@@ -341,6 +342,17 @@ function commandMeant(line: Line, idea: string): string | undefined {
     : `If you meant the command, type /factory ${word.toLowerCase()} on its own.`
 }
 
+/**
+ * Whether it is a command with nothing after it but words that name no app:
+ * `approve the design`, `end it`, `back to brief`. With no line such a slip
+ * would start one called after it. Anything more is an idea, as `back pain
+ * tracker app` is.
+ */
+const isCommandAlone = (idea: string): boolean =>
+  /^(?:approve|accept|status|end|back)(?:\s+(?:it|this|that|them|all|the|a|my|to|design|brief|line|factory|now|please))+$/i.test(
+    idea.trim(),
+  )
+
 async function start(
   $: EngineInterface,
   place: Place,
@@ -356,6 +368,7 @@ async function start(
     const kept = await readLine($, place)
 
     if (kept.kind === 'damaged') return DAMAGED[kept.what]
+    if (kept.kind === 'none' && isCommandAlone(idea)) return NO_LINE
     if (kept.kind === 'line') {
       const meant = commandMeant(kept.line, idea)
 
@@ -373,6 +386,9 @@ async function start(
       await $.state
         .set({ plugin: 'factory', key: 'edits' }, [])
         .catch(() => undefined)
+      // Before the prompt, for its turn to have the tool it is told to call.
+      await offerTool($, true).catch(() => undefined)
+
       const { missed } = await setGoing($, line, place.home, { typed: 'start' })
 
       return `The factory line "${line.name}" has started, at Brief. ${missed ?? 'Claude may ask you a few questions, then writes .factory/brief.md for you to approve.'} App code waits until you have approved the brief and then the design. Type /factory to see where it is.`
@@ -897,6 +913,7 @@ async function end($: EngineInterface, place: Place): Promise<string> {
   }
 
   await endLine($, place)
+  await offerTool($, false).catch(() => undefined)
   await forgetCritique($, place.home).catch(() => undefined)
   await $.state
     .set({ plugin: 'factory', key: 'strays' }, { paths: [], isWatchOff: false })
