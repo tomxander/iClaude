@@ -8,11 +8,22 @@ You need no design or coding knowledge for it. You read, look, press and say wha
 
 ## Start
 
-Start Claude Code in the folder of your project, an empty one for a new app:
+The factory is a folder inside this repository, and Claude needs its full path. To find the path, open a terminal in the folder of this repository and type `pwd`. The answer is the path to the repository.
+
+Then go to the folder of your own project, outside this repository. For a new app, make an empty one in your home folder:
 
 ```sh
-claude --plugin-dir mods/factory
+cd ~
+mkdir my-app
+cd my-app
+claude --plugin-dir "/path/to/iClaude/mods/factory"
 ```
+
+Put what `pwd` answered in place of `/path/to/iClaude`, and keep `/mods/factory` and the quotes.
+
+**See that it worked.** Type `/factory`. In a new project the answer is "There is no factory line in this project. Start one with your app idea". If it is "Unknown command: /factory", the path is not right: a wrong path gives no other warning. Leave with `/exit` and start again.
+
+**Start Claude this way every time**, in the same folder. After a plain `claude` there is no factory, and nothing holds app code back.
 
 Then type your idea in a sentence. Who it is for and when they use it helps most:
 

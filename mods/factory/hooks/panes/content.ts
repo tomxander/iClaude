@@ -94,20 +94,33 @@ const MAYBE_ANOTHERS = 'Another session may be on it.'
 
 const ANSWER_IT = 'If Claude asks you something, answer it.'
 
-/** What the person waits for while Claude is at work, and how far it is. */
-const atWorkOn = ({ kept: { line }, screens }: Shown): Item[] => [
-  ...(line.station === 'design'
-    ? [
-        {
-          text: `It draws every screen, has them judged and mends them. ${LEAVE_IT}`,
-        },
-        ...(screens > 0
-          ? [{ text: `${screens} ${screens === 1 ? 'screen' : 'screens'} so far.` }]
-          : []),
-      ]
-    : []),
-  { text: ANSWER_IT },
-]
+/**
+ * What the person waits for while Claude is at work, and how far it is. Until
+ * a design was ready once, all of it is still to come, also where it was
+ * stopped on the way. After that Claude changes the one there is, and may
+ * first ask what: its question is not to be missed.
+ */
+function atWorkOn({ kept: { line }, screens }: Shown): Item[] {
+  if (line.station !== 'design') return [{ text: ANSWER_IT }]
+  if (line.systemVersion > 0) {
+    return [
+      { text: ANSWER_IT },
+      {
+        text: 'It changes the design, has it checked, and tells you when to look again.',
+      },
+    ]
+  }
+
+  return [
+    {
+      text: `It works until every screen is drawn, judged and mended. ${LEAVE_IT}`,
+    },
+    ...(screens > 0
+      ? [{ text: `${screens} ${screens === 1 ? 'screen' : 'screens'} so far.` }]
+      : []),
+    { text: ANSWER_IT },
+  ]
+}
 
 const TELL_CLAUDE = 'To change something, tell Claude what.'
 

@@ -127,6 +127,19 @@ describe('what sets Claude going', () => {
     )
   })
 
+  test('the 20 minutes are told of a whole design, not of a change to one', () => {
+    for (const found of [undefined, 'begun', 'foreign'] as const) {
+      expect(stationPrompt(atDesign(), '/work', found)).toMatch(
+        /tell the person that it can take about 20 minutes, and that if .*"accept edits"/,
+      )
+    }
+
+    const change = stationPrompt(atDesign(), '/work', 'made')
+
+    expect(change).not.toContain('20 minutes')
+    expect(change).toMatch(/tell the person what is being changed, and that if .*"accept edits"/)
+  })
+
   test('the critic looks again after the fixes, and once', () => {
     const text = stationPrompt(atDesign(), '/work')
 

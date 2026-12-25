@@ -71,10 +71,12 @@ const designPrompt = (home: string, found?: Found) => {
   const before = found
     ? `\n\nDesign files are there already. ${FOUND[found]}`
     : ''
+  const wait =
+    found === 'made' ? 'what is being changed' : 'that it can take about 20 minutes'
 
   return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code. ${BY_WHICH_TOOL}${before}
 
-1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it. Then tell the person that it can take about 20 minutes, and that if Claude Code asks to write a file they can choose "accept edits" and leave it to work.
+1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it. Then tell the person ${wait}, and that if Claude Code asks to write a file they can choose "accept edits" and leave it to work.
 2. When it is done, delete any mockup in design/screens/ that neither brief.md nor flows.md names; the designer can't delete files. Then start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
 3. Send the designer the findings you agree with, and what the critic said to keep.
 4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.

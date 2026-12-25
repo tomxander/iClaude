@@ -299,6 +299,76 @@ describe('the line pane: while Claude is at work', () => {
     expect(await read(ui)).toContain('If it has stopped')
   })
 
+  /** What is true of a first design alone. */
+  const FIRST = /20 minutes|leave it to work|every screen|so far/
+
+  /** What it says of a change, with its questions first. */
+  const CHANGES =
+    /Claude is at work on the design\s+If Claude asks you something, answer it\.\s+It changes the design, has it checked, and tells you when to look again\./
+
+  test('on a first design that was stopped and set going again: as at first', async ($, on) => {
+    const { line } = await atTable(on, atDesign())
+    const ui = await mounted($)
+
+    await startTurn($)
+    await endTurn($)
+    expect(await read(ui)).toContain('If it has stopped')
+
+    await factory($, 'back design')
+    await startTurn($)
+    expect(line()?.systemVersion).toBe(0)
+    expect(await read(ui)).toMatch(/every screen.*20 minutes.*3 screens so far/s)
+  })
+
+  test('on a change asked for in the chat: that, and not a whole design', async ($, on) => {
+    await atTable(on, designReady())
+    const ui = await mounted($)
+
+    await startTurn($)
+    await station($, { action: 'revise' })
+    expect(await read(ui)).toMatch(CHANGES)
+    expect(await read(ui)).not.toMatch(FIRST)
+  })
+
+  test('on a design gone back to: its question first, and not a whole design', async ($, on) => {
+    await atTable(on, atBuild())
+    const ui = await mounted($)
+
+    await factory($, 'back design')
+    await startTurn($)
+    expect(await read(ui)).toMatch(CHANGES)
+    expect(await read(ui)).not.toMatch(FIRST)
+  })
+
+  test('on a design from another machine: a change of it too', async ($, on) => {
+    const { kept, line } = await atTable(on, await withPrint(designReady()))
+    kept.clear()
+    const ui = await mounted($)
+
+    await factory($, 'approve')
+    expect(line()?.status.design).toBe('ready')
+
+    await startTurn($)
+    await station($, { action: 'revise' })
+    expect(await read(ui)).toMatch(CHANGES)
+    expect(await read(ui)).not.toMatch(FIRST)
+  })
+
+  test('above the prompt: to answer its questions, and no word of having stopped', async ($, on) => {
+    await atTable(on, atDesign())
+    const ui = await mounted($, 'terminal', {
+      placement: 'inline',
+      bodyColumns: 56,
+      bodyRows: 11,
+    })
+    expect(await read(ui)).toContain('If it has stopped')
+
+    await startTurn($)
+    expect(await read(ui)).toContain('Claude is at work on the design')
+    expect(await read(ui)).toContain('If Claude asks you something, answer it.')
+    expect(await read(ui)).not.toContain('If it has stopped')
+  })
+
   test('with files that changed too early, no word of having stopped either', async ($, on) => {
     const { files } = await atTable(on, atDesign())
     await $.session.start({ cwd: '/work', surface: null, isInteractive: false })
@@ -322,6 +392,19 @@ describe('the line pane: while Claude is at work', () => {
     expect(await read(ui)).toContain('Claude is at work on the brief')
     expect(await read(ui)).toContain('If Claude asks you something, answer it.')
     expect(await read(ui)).not.toContain('If it has stopped')
+  })
+
+  test('on a brief gone back to: the same, and nothing of a design', async ($, on) => {
+    await atTable(on, atBuild())
+    const ui = await mounted($)
+
+    await factory($, 'back brief')
+    await startTurn($)
+    expect(await read(ui)).toMatch(
+      /Claude is at work on the brief\s+If Claude asks you something, answer it\./,
+    )
+    expect(await read(ui)).not.toMatch(FIRST)
+    expect(await read(ui)).not.toContain('It changes the design')
   })
 })
 
