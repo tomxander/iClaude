@@ -114,11 +114,11 @@ export async function watchFrozen(
   if (files.length === 0 || held.told === told) return undefined
 
   const { station } = kept.line
-  const [file, it, was] =
-    files.length === 1 ? ['file', 'it', 'was'] : ['files', 'them', 'were']
+  const [file, they, were] =
+    files.length === 1 ? ['file', 'it', 'was'] : ['files', 'they', 'were']
 
   return {
-    note: `${files.length === 1 ? 'An approved file' : 'Approved files'} changed: ${named(files)}. The person's approval of the ${station} no longer holds, and app code is blocked until it does. If a command of yours did it (a formatter or a line-ending fix, say), put the ${file} back exactly as ${it} ${was}, and the approval holds again; don't call the station tool with "revise". If you can't, or it was not you, tell the person, who has to approve the ${station} again. Keep formatters, linters and every other tool off .factory/.`,
+    note: `${files.length === 1 ? 'An approved file' : 'Approved files'} changed: ${named(files)}. The person's approval of the ${station} no longer holds, and app code is blocked until it does. If a command of yours did it (a formatter or a line-ending fix, say), put the ${file} back exactly as ${they} ${were}, and the approval holds again; don't call the station tool with "revise". If you can't, or it was not you, tell the person, who has to approve the ${station} again. Keep formatters, linters and every other tool off .factory/.`,
     tell: async () => {
       await $.state.set(KEY, { files: held.files, told })
     },
@@ -143,10 +143,10 @@ export async function whyLapsed(
         await printsOf($, place.home, kept.claimed ?? kept.line),
       )
     : []
-  const [what, it, was] =
+  const [what, it, they, were] =
     files.length === 1
-      ? [named(files), 'it', 'was']
-      : [files.length === 0 ? 'its files' : named(files), 'them', 'were']
+      ? [named(files), 'it', 'it', 'was']
+      : [files.length === 0 ? 'its files' : named(files), 'them', 'they', 'were']
 
-  return `The person had approved the ${station}, but ${what} changed after that. If a command of yours changed ${it}, put ${it} back exactly as ${it} ${was}, and the approval holds again; don't call the station tool with "revise". Otherwise tell the person, who approves it again with /factory approve.`
+  return `The person had approved the ${station}, but ${what} changed after that. If a command of yours changed ${it}, put ${it} back exactly as ${they} ${were}, and the approval holds again; don't call the station tool with "revise". Otherwise tell the person, who approves it again with /factory approve.`
 }

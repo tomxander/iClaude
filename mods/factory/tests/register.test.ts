@@ -577,6 +577,29 @@ describe('register: an approved file that a command changes', () => {
     ])
   })
 
+  test('several at once are all named, in a sentence that fits them', async ($, on) => {
+    await session(on, {
+      line: atBuild(),
+      shell: (_command, files) => {
+        files[BRIEF] += '\n'
+        files[FLOWS] += '\n'
+      },
+    })
+
+    const [note] = (await bash($, 'npx prettier --write .')).context!
+
+    expect(note).toMatch(
+      /^Approved files changed: \.factory\/brief\.md, \.factory\/design\/flows\.md\. The person's approval of the brief no longer holds/,
+    )
+    expect(note).toContain('put the files back exactly as they were')
+
+    const refusal = said(await write($, '/work/src/b.ts'))
+
+    expect(refusal).toContain(
+      'but .factory/brief.md, .factory/design/flows.md changed after that. If a command of yours changed them, put them back exactly as they were, and the approval holds again',
+    )
+  })
+
   test('at Design the approved brief is watched the same', async ($, on) => {
     await session(on, { line: atDesign(), shell: format })
 
