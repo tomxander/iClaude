@@ -45,46 +45,45 @@ describe('the station tool', () => {
     })
   })
 
-  test('is not there in a project with no line', async ($, on) => {
+  test('in a project with no line it is only a name, behind the search for tools', async ($, on) => {
     const { tools, commands } = await atTable(on)
     await start($)
     await typed($, 'What is a token?')
     await $.tool.call({ tool: 'Bash', command: 'ls' })
 
-    expect(tools).toEqual([])
-    // The two commands are all that the factory has there.
+    // Once, and not in the list that Claude reads at every turn.
+    expect(tools.map(({ name, isDeferred }) => [name, isDeferred])).toEqual([
+      ['station', true],
+    ])
     expect(commands.map(({ name }) => name)).toEqual(['factory', 'studio'])
   })
 
-  test('is there before Claude is set going on a line that starts', async ($, on) => {
-    // How many tools there are as each prompt is sent.
-    const there: number[] = []
+  test('is put in the list before Claude is set going on a line that starts', async ($, on) => {
+    // How it stands as each prompt is sent.
+    const there: (boolean | undefined)[] = []
     const table = await atTable(on, undefined, {
-      drops: () => (there.push(table.tools.length), false),
+      drops: () => (there.push(table.tools.at(-1)?.isDeferred), false),
     })
     await start($)
-    expect(table.tools).toEqual([])
 
     await factory($, 'a recipe app')
     await table.clock.advance(1)
 
     expect(table.prompts).toEqual(['Go on with the brief.'])
-    expect(there).toEqual([1])
-    expect(table.tools).toHaveLength(1)
+    expect(there).toEqual([false])
     // Once: a line that is there has it already.
     await typed($, 'And then?')
     await factory($, 'status')
-    expect(table.tools).toHaveLength(1)
+    expect(table.tools.map(({ isDeferred }) => isDeferred)).toEqual([true, false])
   })
 
-  test('is there from the prompt on that finds a line which came as a file', async ($, on) => {
+  test('is in the list from the prompt on that finds a line which came as a file', async ($, on) => {
     const { tools, files } = await atTable(on)
     await start($)
-    expect(tools).toEqual([])
 
     files['/work/.factory/line.json'] = JSON.stringify(atBrief())
     await typed($, 'Go on with the brief')
-    expect(tools.map(({ name }) => name)).toEqual(['station'])
+    expect(tools.map(({ isDeferred }) => isDeferred)).toEqual([true, false])
   })
 
   test('comes back with a session that starts anew, whatever was noted before', async ($, on) => {
@@ -92,7 +91,18 @@ describe('the station tool', () => {
     await start($)
     await start($)
 
-    expect(tools).toHaveLength(2)
+    expect(tools.map(({ isDeferred }) => isDeferred)).toEqual([false, false])
+  })
+
+  test('the brief’s prompt says how to get at it in the turn that starts a line', async ($, on) => {
+    const { told, clock } = await atTable(on)
+    await start($)
+    await factory($, 'a recipe app')
+    await clock.advance(1)
+
+    expect(told()[0]).toContain(
+      'Call mcp__factory__station with action "ready". Where it is only named among the tools that load on request, load it first.',
+    )
   })
 
   test('no action approves', async ($, on) => {
@@ -385,8 +395,8 @@ describe('the station tool: a critique of a mockup deleted since', () => {
   })
 })
 
-describe('the station tool: taken off the list', () => {
-  /** An engine that keeps its state and says what became of the tool. */
+describe('the station tool: out of the list again', () => {
+  /** An engine that keeps its state and says how the tool was registered. */
   const engine = () => {
     const state = new Map<string, unknown>()
     const log: string[] = []
@@ -399,9 +409,9 @@ describe('the station tool: taken off the list', () => {
         },
       },
       tool: {
-        register: async ({ name }: { name: string }) => {
-          log.push(`register ${name}`)
-          return { tool: name, dispose: async () => void log.push(`dispose ${name}`) }
+        register: async ({ name, isDeferred }: { name: string; isDeferred: boolean }) => {
+          log.push(`${name} ${isDeferred ? 'behind the search' : 'in the list'}`)
+          return { tool: name, dispose: async () => void log.push('taken away') }
         },
       },
     }
@@ -409,26 +419,26 @@ describe('the station tool: taken off the list', () => {
     return { $: $ as never, log }
   }
 
-  test('once the line has ended, and not twice', async () => {
+  test('once the line has ended, and each way only once', async () => {
     const { $, log } = engine()
 
+    await offerTool($, false)
     await offerTool($, true)
     await offerTool($, true)
-    expect(log).toEqual(['register station'])
     await offerTool($, false)
     await offerTool($, false)
-    // Taken off by the answer of a registration, which is all that can.
-    expect(log).toEqual(['register station', 'register station', 'dispose station'])
-    await offerTool($, true)
-    expect(log.at(-1)).toBe('register station')
+    // Never taken away: the turn that starts the next line could not call it.
+    expect(log).toEqual([
+      'station behind the search',
+      'station in the list',
+      'station behind the search',
+    ])
   })
 
   test('/factory end does so', async ($, on) => {
-    const { state } = await atTable(on, atDesign())
+    const { tools } = await atTable(on, atDesign())
     await start($)
-    expect(state('tool')).toBe(true)
     await factory($, 'end')
-    expect(state('tool')).toBe(false)
+    expect(tools.map(({ isDeferred }) => isDeferred)).toEqual([false, true])
   })
 })
-

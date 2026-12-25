@@ -386,7 +386,7 @@ async function start(
       await $.state
         .set({ plugin: 'factory', key: 'edits' }, [])
         .catch(() => undefined)
-      // Before the prompt, for its turn to have the tool it is told to call.
+      // In the list from the next prompt on; this turn loads it by its name.
       await offerTool($, true).catch(() => undefined)
 
       const { missed } = await setGoing($, line, place.home, { typed: 'start' })

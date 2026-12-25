@@ -114,7 +114,8 @@ export function register(on: On) {
         'screens | flows | system [part] | critique | <screen> [state] [phone | desktop]',
       immediate: true,
     })
-    // With no line the factory has its two commands there and nothing else.
+    // With no line the factory has its two commands there, and its tool only
+    // by name, behind the search for tools.
     await hasLine($)
       .then(isThere => offerTool($, isThere, true))
       .catch(() => undefined)

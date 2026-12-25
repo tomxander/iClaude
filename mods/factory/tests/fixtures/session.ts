@@ -59,7 +59,7 @@ export async function session(
   const project = line ? await projectAt(line) : { files: {}, store: {} }
   const all: Files = Object.assign(project.files, files)
   const ran: string[] = []
-  const tools: { name: string; inputSchema?: unknown }[] = []
+  const tools: { name: string; inputSchema?: unknown; isDeferred?: boolean }[] = []
   const commands: { name: string; immediate?: true }[] = []
   const reads: string[] = []
   let at = root

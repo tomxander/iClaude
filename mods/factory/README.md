@@ -94,6 +94,7 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 **Starting**
 - Mods are being rolled out in Claude Code, so yours may not load them yet, and an organization can turn hooks off. Either way `/factory` is an unknown command, the factory does not run, and nothing holds app code back.
 - Mods can also load a moment after a session starts, and the block is not there until then.
+- In a project with no line the factory does nothing. Claude still has its two commands and the name of its one tool there, and loads that tool only when a line starts.
 - Start Claude in the project's own folder. In a git worktree, brief and design are changed from the main checkout.
 - A new machine or a fresh clone asks for your approval once more.
 - A line taken over from a clone does not follow a teammate's newer one. To follow it, type `/factory end`, which removes `.factory/line.json`, then get the teammate's file back from git: pull again, or `git checkout -- .factory/line.json`. The line it describes is taken over at your next prompt.

@@ -51,10 +51,12 @@ export const TOOL_INPUT = {
 const KEY = { plugin: 'factory', key: 'tool' } as const
 
 /**
- * Has the station tool on the session's list while the project has a line, and
- * off it where it has none: a project without a line is to have nothing of the
- * factory's but its two commands. It is on the list from the next prompt on,
- * so this comes before the prompt that sets Claude going on a new line. With
+ * Has the station tool in the list Claude reads while the project has a line,
+ * and behind the search for tools where it has none: there a session carries
+ * no more of the factory than a name. It is not taken away without a line and
+ * given with one, because a tool is on the list only from the prompt after it
+ * was put there, and the turn that starts a line has to be able to call it:
+ * what is behind the search it can load, what is not there it can't. With
  * `isAnew`, as a session starts, what was noted of it before counts for
  * nothing.
  */
@@ -63,19 +65,16 @@ export async function offerTool(
   isThere: boolean,
   isAnew = false,
 ): Promise<void> {
-  const { value: isOn = false } = await $.state.get(KEY)
+  const { value: isListed } = await $.state.get(KEY)
 
-  if (isThere === isOn && !(isAnew && isThere)) return
+  if (isThere === isListed && !isAnew) return
 
-  // Its name in the list, not behind a search: Claude is told to call it.
-  const { dispose } = await $.tool.register({
+  // One of the same name takes the place of the one before.
+  await $.tool.register({
     name: 'station',
     description: TOOL_DESCRIPTION,
     inputSchema: TOOL_INPUT,
-    isDeferred: false,
+    isDeferred: !isThere,
   })
-
-  // Only the answer of a registration takes it off again.
-  if (!isThere) await dispose()
   await $.state.set(KEY, isThere)
 }

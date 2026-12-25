@@ -55,7 +55,7 @@ The line is at Brief. Agree with them what the app is, and write it to ${home}/.
 ${BRIEF_FORM}
 \`\`\`
 
-3. Call ${TOOL} with action "ready". If it lists problems, fix them all and call it again.
+3. Call ${TOOL} with action "ready". Where it is only named among the tools that load on request, load it first. If it lists problems, fix them all and call it again.
 4. Then stop. Sum the brief up in a few lines, name what you assumed, and ask the person to read it and either type /factory approve or say what to change. ${ONLY_THE_PERSON}`
 
 /** What to do with design files there already; the person is told the same. */
