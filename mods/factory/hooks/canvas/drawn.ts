@@ -84,10 +84,11 @@ export function lookFor(
 /** A number on a part, as large on every screen, and the part it is of. */
 export type Pin = { number: number; piece: Piece }
 
-const BADGE = '#1F1E1D'
+/** Read on light and on dark, and white is read on it. */
+const BADGE = '#767570'
 
 const badge = (x: number, y: number, number: number) =>
-  `<circle cx="${round1(x)}" cy="${round1(y)}" r="11" fill="${BADGE}" stroke="#FFF" stroke-width="2"/>` +
+  `<circle cx="${round1(x)}" cy="${round1(y)}" r="11" fill="${BADGE}"/>` +
   `<text x="${round1(x)}" y="${round1(y + 4.2)}" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="#FFF">${number}</text>`
 
 /** The same by itself, beside what is said of it. */
@@ -104,19 +105,73 @@ type Rect = {
   scale: number // of the page it is of
 }
 
-/** Marks what is picked: a line round it, clear of it where there is room. */
-function outline(
-  { left, top, wide, tall }: Rect,
+/** How far the line round what is picked stands off it, where it can. */
+const CLEAR = 3
+/** What stays free between it and the words of a neighbour, and its own. */
+const AIR = 2
+const OWN_AIR = 1
+
+/**
+ * Marks what is picked: a line round it, clear of it where there is room, and
+ * nearer on a side where it would run over words that stand there, or just
+ * inside its own edge.
+ */
+export function outline(
+  { left, top, wide, tall }: Omit<Rect, 'scale'>,
   within: Pick<Rect, 'wide' | 'tall'>,
+  words: Omit<Rect, 'scale'>[] = [], // of its neighbours
+  own?: Omit<Rect, 'scale'>, // words, that it goes round
 ): string {
-  const x = Math.max(left - 3, 1)
-  const y = Math.max(top - 3, 1)
-  const right = Math.min(left + wide + 3, within.wide - 1)
-  const bottom = Math.min(top + tall + 3, within.tall - 1)
+  const low = top + tall
+  const far = left + wide
+  const isOver =
+    (line: Omit<Rect, 'scale'>, air: number) =>
+    (each: Omit<Rect, 'scale'>) =>
+      each.left < line.left + line.wide + air &&
+      line.left < each.left + each.wide + air &&
+      each.top < line.top + line.tall + air &&
+      line.top < each.top + each.tall + air
+  /** The most it can stand off a side with a line so thick, where it can. */
+  const offOf = (
+    lineAt: (off: number) => Omit<Rect, 'scale'>,
+    [air, ownAir]: readonly [number, number],
+  ) =>
+    [CLEAR, 2.5, 2, 1.5, 1, 0.5, 0, -0.5, -1, -1.5, -2].find(
+      each =>
+        !words.some(isOver(lineAt(each), air)) &&
+        !(own && isOver(lineAt(each), ownAir)(own)),
+    )
+  const sidesOf = (thick: number, airs: readonly [number, number]) => {
+    const half = thick / 2
+
+    return [
+      offOf(off => ({ left, top: top - off - half, wide, tall: thick }), airs),
+      offOf(off => ({ left, top: low + off - half, wide, tall: thick }), airs),
+      offOf(off => ({ left: left - off - half, top, wide: thick, tall }), airs),
+      offOf(off => ({ left: far + off - half, top, wide: thick, tall }), airs),
+    ]
+  }
+  // Clear of both, with a thinner line where they stand near, else only not
+  // over them.
+  const [thick, sides] = (
+    [
+      [2, sidesOf(2, [AIR, OWN_AIR])],
+      [1, sidesOf(1, [1, OWN_AIR])],
+      [1, sidesOf(1, [0.5, 0.5])],
+    ] as const
+  ).find(([, all]) => all.every(off => off !== undefined)) ?? [
+    1,
+    sidesOf(1, [0, 0]),
+  ]
+  const [over = 1, under = 1, before = 1, after = 1] = sides
+  const x = Math.max(left - before, 1)
+  const y = Math.max(top - over, 1)
+  const right = Math.min(far + after, within.wide - 1)
+  const bottom = Math.min(low + under, within.tall - 1)
 
   return right <= x || bottom <= y
     ? ''
-    : `<rect x="${round1(x)}" y="${round1(y)}" width="${round1(right - x)}" height="${round1(bottom - y)}" rx="6" fill="none" stroke="${PICKED}" stroke-width="2"/>`
+    : `<rect x="${round1(x)}" y="${round1(y)}" width="${round1(right - x)}" height="${round1(bottom - y)}" rx="6" fill="none" stroke="${PICKED}" stroke-width="${thick}"/>`
 }
 
 /** The size a page's drawing says it has, which here is the canvas's to say. */
@@ -205,14 +260,29 @@ export function screenOf(
   const edge = (inset: number, line: string, thick: number) =>
     `<rect x="${inset}" y="${inset}" width="${width - inset * 2}" height="${height - inset * 2}" rx="${round1(Math.max(radius - inset, 0))}" fill="none" stroke="${line}" stroke-width="${thick}"/>`
   const outlined = rectOf(picked)
+  const beside =
+    picked && outlined
+      ? besideOf(capture.pieces ?? [], picked).flatMap(piece => {
+          const rect = rectOf(piece)
+
+          return rect ? [lettersOf(piece, inkOf(piece, rect))] : []
+        })
+      : []
   const drawn =
     `<defs><clipPath id="board-edge"><rect width="${width}" height="${height}" rx="${radius}"/></clipPath></defs>` +
     `<g clip-path="url(#board-edge)"${isDim ? ' opacity="0.4"' : ''}>${page}</g>` +
     edge(0.5, FAINT, 1) +
-    // Dark with light in it, for the one to be seen where the other is not.
-    (isPicked ? edge(-1, '#FFF', 2) + edge(-3, BADGE, 2) : '') +
+    // One grey, clear of the screen, that is seen on light and on dark.
+    (isPicked ? edge(-3.5, GREY, 3) : '') +
     (outlined && outlined.wide > 0
-      ? outline(outlined, { wide: width, tall: height })
+      ? outline(
+          outlined,
+          { wide: width, tall: height },
+          beside,
+          picked?.words === undefined
+            ? undefined
+            : lettersOf(picked, inkOf(picked, outlined)),
+        )
       : '') +
     badges.map(({ number, x, y }) => badge(x, y, number)).join('')
   return {
@@ -229,10 +299,42 @@ export function screenOf(
   }
 }
 
+/** The words round a part: not its own, and not of what it stands in. */
+function besideOf(pieces: Piece[], picked: Piece): Piece[] {
+  const at = pieces.findIndex(each => each.at === picked.at)
+  const isIn = (piece: Piece, holder: number): boolean =>
+    piece.in >= 0 && (piece.in === holder || isIn(pieces[piece.in]!, holder))
+
+  return pieces.filter(
+    (each, own) =>
+      own !== at &&
+      each.words !== undefined &&
+      !each.isHidden &&
+      !isIn(each, at) &&
+      !isIn(pieces[at] ?? picked, own),
+  )
+}
+
+/** The letters themselves, without the air that their lines have. */
+function lettersOf({ size, leading }: Piece, ink: Rect): Rect {
+  if (size === undefined || leading === undefined) return ink
+
+  const air = Math.max(0, ((leading - size) / 2) * ink.scale)
+
+  return {
+    ...ink,
+    top: ink.top + air,
+    tall: Math.max(0, ink.tall - air * 2),
+  }
+}
+
 type Badge = { number: number; x: number; y: number }
 
 /** What a number takes from its middle on, its line included. */
 const REACH = 12
+
+/** The same from a part it stands beside: clear of a line round that, too. */
+const BESIDE = REACH + 7
 
 /** What of a part is seen: a text no further than its words are long. */
 function inkOf({ kind, words, fill, size, align }: Piece, rect: Rect): Rect {
@@ -311,11 +413,11 @@ function badgesOf(
     const middle = top + tall / 2
     const corners = [
       { x: right, y: top },
-      { x: right + REACH + 4, y: middle },
+      { x: right + BESIDE, y: middle },
       { x: left, y: top },
       { x: right, y: low },
       { x: left, y: low },
-      { x: left - REACH - 4, y: middle },
+      { x: left - BESIDE, y: middle },
     ]
     const places = corners.flatMap(({ x, y }, at) =>
       // Where another has it, further along the part's edge.
@@ -416,14 +518,6 @@ export const sign = (name: Sign) =>
     `<g fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${SIGNS[name]}</g>`,
   )
 
-/** The way from one screen to the next where all are seen, so long. */
-export const longArrow = (long: number) =>
-  svg(
-    long,
-    12,
-    `<path d="M1 6h${long - 3}M${long - 7} 1l5 5-5 5" fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-  )
-
 /** One small drawing in grey lines, for what a setting can be. */
 const drawing = (inner: string, thick = 1.4) =>
   svg(
@@ -440,6 +534,54 @@ const frame = (width: number, height: number, isDashed = false) =>
 
 /** Which way a space goes: at the sides, over and under, or all round. */
 export type Way = 'across' | 'down'
+
+/** As round as it gets: nothing of its two ends is straight. */
+const PILL = '<rect x="1.5" y="4" width="15" height="10" rx="5"/>'
+
+/** The roundest that is still seen as a corner in so small a drawing. */
+const MOST_ROUND = 11
+
+/** One corner of a box, which is filled for its form to be seen. */
+const cornerOf = (round: number) => {
+  const line = `M3 16V${round1(3 + round)}${round ? `A${round1(round)} ${round1(round)} 0 0 1 ${round1(3 + round)} 3` : ''}H16`
+
+  return drawing(
+    `<path d="${line}V16Z" fill="${FAINT}" stroke="none"/><path d="${line}"/>`,
+    1.6,
+  )
+}
+
+/**
+ * A corner as round as it is beside the roundest of them, each of several to
+ * be told from the next.
+ */
+export const cornerSign = (length: number, longest: number, isFull: boolean) =>
+  isFull
+    ? drawing(PILL)
+    : cornerOf((Math.min(1, length / Math.max(longest, 16)) * MOST_ROUND))
+
+/** How large the letters of the smallest and of the largest size are drawn. */
+const LETTER_FROM = 9
+const LETTER_TO = 23
+
+/**
+ * An A for each of some sizes, the smallest first: larger by how much larger
+ * the size is, and always by a little, so that each is told from the next.
+ */
+export function letterSizes(lengths: number[]): number[] {
+  const from = Math.log(Math.max(lengths[0] ?? 1, 1))
+  const far = Math.log(Math.max(lengths.at(-1) ?? 1, 1)) - from
+  const last = lengths.length - 1
+
+  return lengths.map((length, at) => {
+    const share =
+      last < 1 || far <= 0
+        ? 0.4
+        : ((Math.log(Math.max(length, 1)) - from) / far + at / last) / 2
+
+    return round1(LETTER_FROM + share * (LETTER_TO - LETTER_FROM))
+  })
+}
 
 /** The steps of a kind of setting, the first the least of three. */
 export const PICTURES = {
@@ -464,13 +606,8 @@ export const PICTURES = {
 
     return drawing(`<path d="M${9 - half} 3v12M${9 + half} 3v12"/>`, 2)
   },
-  corner: (step: number) => {
-    const round = [0, 5, 12][step] ?? 0
-
-    return drawing(
-      `<path d="M3 15V${3 + round}${round ? `A${round} ${round} 0 0 1 ${3 + round} 3` : ''}H15"/>`,
-    )
-  },
+  corner: (step: number) =>
+    step === 2 ? drawing(PILL) : cornerOf(step === 0 ? 0 : 5),
   lines: (step: number) => {
     const far = 3 + step * 1.8
 
@@ -489,9 +626,40 @@ export const letters = (text: string, size: number, weight: number) =>
     `<text x="10.5" y="12" text-anchor="middle" font-family="system-ui, sans-serif" font-size="${size}" font-weight="${weight}" fill="${GREY}">${escaped(text)}</text>`,
   )
 
-/** A length by itself, as long as it is beside the longest, clear of its name. */
+/** How high a capital is, as a share of the text's size. */
+const CAPITAL = 0.727
+
+/**
+ * The A of a text size: on the line that all of them stand on, side by side,
+ * or level with the letters of its name, which are a little over the middle
+ * of their line, where they stand under each other.
+ */
+export const letterSign = (size: number, isInLine = false) =>
+  svg(
+    28,
+    18,
+    `<text x="0" y="${isInLine ? round1(7.8 + (size * CAPITAL) / 2) : 17}" font-family="Inter, system-ui, sans-serif" font-size="${size}" font-weight="600" fill="${GREY}">A</text>`,
+  )
+
+/** Where the break is in the bar of a length that has no room. */
+const BREAK = 5
+
+/**
+ * A length by itself, as long as it is beside the longest, clear of its name.
+ * One that is longer than that has a break in it.
+ */
 export const lengthBar = (part: number, width: number) => {
   const wide = round1(Math.max(1, Math.min(part, 1) * (width - 6)))
+
+  if (part > 1) {
+    const to = wide - BREAK
+
+    return svg(
+      width,
+      18,
+      `<path d="M1 6H${to}l-2 6H1a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM${to + 3} 6H${wide - 1}a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H${to + 1}z" fill="${GREY}"/>`,
+    )
+  }
 
   return svg(
     width,
@@ -501,13 +669,13 @@ export const lengthBar = (part: number, width: number) => {
 }
 
 /** How wide a minus and a plus are, whose ink ends at the outer edge. */
-export const STEP = 15
+export const STEP = 12
 
 export const stepper = (is: 'minus' | 'plus', isOff: boolean) =>
   svg(
     STEP,
     28,
-    `<path d="${is === 'minus' ? 'M1 14h9' : 'M5 14h9M9.5 9.5v9'}" fill="none" stroke="${GREY}" stroke-width="1.5" stroke-linecap="round"${isOff ? ' opacity="0.4"' : ''}/>`,
+    `<path d="${is === 'minus' ? 'M1 14h8' : 'M3 14h8M7 10v8'}" fill="none" stroke="${GREY}" stroke-width="1.5" stroke-linecap="round"${isOff ? ' opacity="0.4"' : ''}/>`,
   )
 
 /** An arrow at the end of a line, or at its start: its ink ends where it does. */

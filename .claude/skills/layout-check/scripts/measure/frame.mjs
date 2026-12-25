@@ -41,7 +41,11 @@ export function frame(tools) {
   const head = hasRail ? at(strip).top : at(canvas).top
 
   for (const column of [rail, isBeside && side].filter(Boolean)) {
-    const under = at(column).bottom - at(canvas).bottom
+    // Where the panel is longer than the window, the lists go on with it.
+    const { bottom } = at(column)
+    const under = near(bottom, page.bottom, 1.5)
+      ? 0
+      : bottom - at(canvas).bottom
 
     if (!near(under, 0, 1.5)) say('foot of', `${label(column)} ${under}`)
     if (!near(at(column).top, head, 1.5)) say('head of', label(column))

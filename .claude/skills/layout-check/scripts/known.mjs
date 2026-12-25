@@ -10,7 +10,7 @@ export const KNOWN = [
   {
     rule: 'shortened',
     reason:
-      'Lists and the lines of names are narrow, and the person writes the names. A long one ends in three dots where there is no more room.',
+      'Lists and the lines of names are narrow, and the person writes the names. A long one ends in three dots where there is no more room. So does the first line of a finding that is not looked at: a press on it tells the rest.',
   },
   {
     rule: 'taller than the start',
@@ -25,44 +25,6 @@ export const KNOWN = [
     most: 945,
     reason:
       'The tool draws all fields and buttons as large as the one in use, and the app only that one.',
-  },
-  {
-    rule: 'cut while typing',
-    states: ['picked', 'hidden', 'heading', 'alike'],
-    // A number of three digits or more.
-    detail: /^(?=(\D*\d){3})\d+(\.\d+)?$/,
-    isOpen: true,
-    reason:
-      'A number field is 62 px wide, and the sign for sending takes a part of it while someone types. A number of three digits or more is not whole then. It was not seen in the real app.',
-  },
-  {
-    rule: 'taller than the start',
-    states: ['alike'],
-    columns: [72, 110],
-    isTyping: false,
-    most: 22,
-    isOpen: true,
-    reason:
-      'Beside the chat, a part with others like it has one more line in the panel (all alike, or only this one). The page then scrolls by about one line.',
-  },
-  {
-    rule: 'moved screen',
-    states: ['check', 'mark'],
-    columns: [72],
-    cells: [7],
-    detail: /^171,370 to 171,377$/,
-    isOpen: true,
-    reason:
-      'In the narrowest letters the screen shows 7 px more of its foot in Check than in Design. Its width stays.',
-  },
-  {
-    rule: 'screens too close',
-    states: ['all'],
-    columns: [50],
-    cells: [7],
-    detail: /^14( 14)*$/,
-    isOpen: true,
-    reason: 'In See all in the narrowest window the space is 14 px and not 15.',
   },
 ]
 

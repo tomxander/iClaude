@@ -18,6 +18,7 @@ import { failed } from '../line/change-design'
 import { placeOf } from '../line/place'
 import { editDesign } from '../line/studio-edit'
 import { viewOf } from '../panes/view'
+import { windowOf } from './drawn'
 import { showNow, showUnsure } from './gather'
 import type { Studio } from './gather'
 import { isRound } from './names'
@@ -26,7 +27,7 @@ import { isRound } from './names'
 export type Stepped = Exclude<keyof typeof KIND_OF, 'fill' | 'ink'>
 
 const NOT_READ = 'The browser is still reading it. Try again in a moment.'
-const NO_STEPS = 'This one has no steps. Type its value.'
+const NO_STEPS = 'Type a number first. Then plus and minus go on from it.'
 
 /** The picked part, for an edit, and how far a change of it goes. */
 const targetOf = ({ piece, screen, view, like }: Studio) => ({
@@ -228,14 +229,14 @@ export async function putBack(
 /** Gives a token of the app the value typed for it. */
 export async function setValue(
   $: EngineInterface,
-  { mayEdit, notNow, seen, home, system: { tokens } }: Studio,
+  { mayEdit, notNow, seen, home, view, system: { tokens } }: Studio,
   token: Token,
   typed: string,
 ): Promise<Outcome> {
   if (!mayEdit) return failed(notNow)
   if (typed.trim() === '') return failed('Type a value first.')
 
-  const read = tokenFor(token, typed, tokens)
+  const read = tokenFor(token, typed, tokens, windowOf(view.width))
 
   if ('refused' in read) return failed(read.refused)
 
@@ -293,18 +294,25 @@ async function follow(
 }
 
 /** Whether a token goes up and down by steps, for it to have a plus. */
-export const hasSteps = (token: Token, tokens: Token[]): boolean =>
-  tokenStep(token, 1, tokens) !== undefined
+export const hasSteps = (
+  token: Token,
+  { view, system: { tokens } }: Studio,
+  by = 1,
+): boolean =>
+  tokenStep(token, by, tokens, windowOf(view.width)) !== undefined
 
 /** Has a token of the app go up or down, as `stepPiece` does a part. */
 export async function stepValue(
   $: EngineInterface,
-  { mayEdit, notNow, seen, home, system: { tokens } }: Studio,
+  studio: Studio,
   token: Token,
   by: number,
 ): Promise<Outcome> {
+  const { mayEdit, notNow, seen, home, view, system } = studio
+  const { tokens } = system
+
   if (!mayEdit) return failed(notNow)
-  if (!hasSteps(token, tokens)) return failed(NO_STEPS)
+  if (!hasSteps(token, studio, by)) return failed(NO_STEPS)
 
   const { place, now } = await readied($)
   const { name } = token
@@ -312,7 +320,14 @@ export async function stepValue(
     now,
     tokenAim(home, name, ''),
     token.value,
-    from => tokenStep({ ...token, value: from }, by, tokens) ?? from,
+    (from, first) =>
+      tokenStep(
+        { ...token, value: from },
+        by,
+        tokens,
+        windowOf(view.width),
+        first,
+      ) ?? from,
   )
   const edit = editDesign($, place, seen, {
     do: 'token',

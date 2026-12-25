@@ -15,6 +15,8 @@ export const ROWS = 50
 /** States that are told a column of 9 px where none was asked for. */
 const TOLD_NINE = ['known', 'larger', 'smaller', 'allknown']
 
+export const isTold = state => TOLD_NINE.includes(state)
+
 /**
  * The sizes one drawing is measured at. A studio that knows how wide a column
  * is was drawn for that one size; one that does not know it yet, as in its
@@ -26,5 +28,5 @@ export const sizesFor = (cell, state) => {
   // The first one is the size the pictures are taken at.
   const others = Object.values(SIZES).filter(size => size !== SIZES[9])
 
-  return TOLD_NINE.includes(state) ? [SIZES[9]] : [SIZES[9], ...others]
+  return isTold(state) ? [SIZES[9]] : [SIZES[9], ...others]
 }

@@ -8,9 +8,12 @@ const called = (name: string, group: string) =>
 
 describe('what a token is called', () => {
   for (const [name, group, said] of [
-    ['--space-xs', 'space', 'XS'],
-    ['--space-xl', 'space', 'XL'],
-    ['--text-2xl', 'text', '2XL'],
+    ['--space-xs', 'space', 'Extra small'],
+    ['--space-xl', 'space', 'Extra large'],
+    ['--text-s', 'text', 'Small'],
+    ['--radius-m', 'radius', 'Medium'],
+    ['--text-body-l', 'text', 'Body large'],
+    ['--text-2xl', 'text', 'Extra large 2'],
     ['--radius-full', 'radius', 'Round'],
     ['--color-on-accent', 'color', 'Text on accent'],
     ['--color-on-accent-deep', 'color', 'Text on accent deep'],
@@ -22,6 +25,6 @@ describe('what a token is called', () => {
 
   test('and the same where it stands by itself', () => {
     expect(spokenOf('--color-on-accent')).toBe('Text on accent')
-    expect(spokenOf('--space-xl')).toBe('Space XL')
+    expect(spokenOf('--space-xl')).toBe('Space extra large')
   })
 })

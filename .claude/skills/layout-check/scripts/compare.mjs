@@ -6,18 +6,9 @@ const windowOf = size => (size.row === 20 ? 1000 : 900)
 
 const MADE_LARGER = { zoom: 1, larger: 1, smaller: -1 }
 
-/** What may change where a state is there for it. */
-function mayMove(key, name, from, to, isAsHigh) {
-  if (key === 'ask') return !isAsHigh
-  if (key !== 'screen') return false
-  if (/known|lap|variants|zoom|larger|smaller/.test(name)) return true
-
-  // Room for the numbers takes a little of the screens.
-  return (
-    /^(check|mark)$/.test(name) &&
-    to.every((each, i) => Math.abs(each - from[i]) < 4)
-  )
-}
+/** What may change where a state is there for it: a screen that is zoomed. */
+const mayMove = (key, name) =>
+  key === 'screen' && /known|lap|variants|zoom|larger|smaller/.test(name)
 
 /**
  * What is wrong between the states. `states` are measurements by name, and
@@ -38,11 +29,7 @@ export function compared(states, { columns, size, isTyping }) {
   }
 
   for (const [name, { height, places }] of Object.entries(states)) {
-    const mayBeTaller =
-      /^(all|zoom|lapzoom|larger|smaller|check$|mark$)/.test(name) ||
-      (name === 'variants' && columns < 150)
-
-    if (isWide && !mayBeTaller && height > start.height + 1) {
+    if (isWide && height > start.height + 1) {
       say(name, 'taller than the start', String(height - start.height))
     }
 
@@ -57,13 +44,26 @@ export function compared(states, { columns, size, isTyping }) {
       }
     }
 
+    // Where two have room still, the chosen one has the one before it there.
+    const [was] = states.known?.places.chosen ?? []
+    const [is, count] = places.chosen ?? []
+
+    if (/^(larger|smaller)$/.test(name) && was > 0 && is === 0 && count > 1) {
+      say(name, 'jumps aside', `${was + 1} to ${is + 1}`)
+    }
+
     if (isTyping) continue
 
     for (const [key, to] of Object.entries(places)) {
-      const from = start.places[key]
+      if (key === 'chosen') continue
 
-      if (!from || to.every((each, i) => Math.abs(each - from[i]) <= 1)) continue
-      if (mayMove(key, name, from, to, height === start.height)) continue
+      // Not every state has it; then it is held against the first that does.
+      const from =
+        start.places[key] ??
+        Object.values(states).find(each => each.places[key]).places[key]
+
+      if (to.every((each, i) => Math.abs(each - from[i]) <= 1)) continue
+      if (mayMove(key, name)) continue
 
       say(name, `moved ${key}`, `${from} to ${to}`)
     }

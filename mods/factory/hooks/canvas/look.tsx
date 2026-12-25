@@ -4,14 +4,11 @@
 import type { EngineInterface, RenderElement } from 'claude-code'
 
 import type { SystemPart } from '../../types'
-import {
-  ENOUGH,
-  hexOf,
-  lengthAt,
-  lengthIn,
-  resolved,
-} from '../checks/token-colour'
+import { tokensFor } from '../checks/part-value'
+import { ENOUGH, hexOf, lengthIn, resolved } from '../checks/token-colour'
 import type { ColourToken } from '../checks/token-colour'
+import { amountIn, rangeOf } from '../checks/token-sum'
+import type { Amount } from '../checks/token-sum'
 import { inOneLine } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
 import { oneLine } from '../guide/unseen'
@@ -20,6 +17,7 @@ import { hasSteps, setValue, stepValue } from './change'
 import {
   EDGE,
   ENTER,
+  MOST_TOLD,
   OUT,
   caption,
   cardIn,
@@ -35,9 +33,26 @@ import {
   tell,
   valueLine,
 } from './controls'
-import { PICTURES, colourCard, lengthBar, specimen, windowOf } from './drawn'
+import {
+  PICTURES,
+  colourCard,
+  cornerSign,
+  lengthBar,
+  letterSign,
+  letterSizes,
+  letters,
+  specimen,
+  windowOf,
+} from './drawn'
 import type { Studio } from './gather'
-import { amountSaid, isOnColour, isRound, nameOf, typedAs } from './names'
+import {
+  amountSaid,
+  groundName,
+  isOnColour,
+  isRound,
+  nameOf,
+  typedAs,
+} from './names'
 import { room, tile } from './parts'
 import type { Kit } from './parts'
 import { shadesOf } from './shades'
@@ -129,7 +144,7 @@ function colourCards(
       {own.length > 0 && cardsOf($, kit, studio, own)}
       {on.length > 0 && own.length > 0 && room(kit, 1, 10)}
       {on.length > 0 && caption(kit, 'Text on a colour')}
-      {on.length > 0 && cardsOf($, kit, studio, on, true)}
+      {on.length > 0 && cardsOf($, kit, studio, on)}
     </Box>
   )
 }
@@ -139,22 +154,29 @@ function cardsOf(
   kit: Kit,
   studio: Studio,
   all: ColourToken[],
-  isWhole = false, // their names, which are long
 ): RenderElement {
   const wide = cardIn(studio.inner)
 
   return cards(
     kit,
-    all.map(({ token, solid }) => ({
-      id: `set-${token.name}`,
-      label: `${nameOf(token)}, ${solid ? hexOf(solid).toUpperCase() : oneLine(token.value, 30)}`,
-      name: nameOf(token),
-      isOn: false,
-      source: colourCard(solid ? hexOf(solid) : 'none', wide, 34),
-      set: () => openToChange($, studio, token.name),
-    })),
+    all.map(({ token, name, solid, ground }) => {
+      const hex = solid ? hexOf(solid) : 'none'
+      const isOn = isOnColour(name)
+
+      return {
+        id: `set-${token.name}`,
+        label: `${nameOf(token)}${solid ? `, ${hex.toUpperCase()}` : ''}`,
+        name: isOn ? groundName(name) : nameOf(token),
+        isOn: false,
+        // One for text is seen as letters, on the colour that it is for.
+        source:
+          isOn && solid && ground
+            ? colourCard(hexOf(ground), wide, 34, { text: 'Aa', ink: hex })
+            : colourCard(hex, wide, 34),
+        set: () => openToChange($, studio, token.name),
+      }
+    }),
     wide,
-    isWhole,
   )
 }
 
@@ -167,6 +189,12 @@ function oneColour(
 ): RenderElement {
   const { Box, Input, Svg } = kit
   const hex = solid && hexOf(solid)
+  const note = studio.system.notes.get(token.name)
+  const own = inOneLine(token.value)
+  // One that is mixed or made of another is told as what it comes to.
+  const text = /^[a-z]+$/i.test(own)
+    ? own
+    : ((/^#[\da-f]+$/i.test(own) ? own : hex)?.toUpperCase() ?? '')
   const { tones, hues } = solid ? shadesOf(solid) : { tones: [], hues: [] }
   const swatches = (of: string, all: string[]) =>
     inset(
@@ -199,10 +227,12 @@ function oneColour(
       {openedHead(kit, nameOf(token), hex?.toUpperCase() ?? '', () =>
         look($, { open: null }),
       )}
+      {note !== undefined && said(kit, note, true)}
+      {note !== undefined && room(kit, 1, 6)}
       {tones.length > 0 && caption(kit, 'Lighter and darker')}
       {tones.length > 0 && swatches('tone', tones)}
       {hues.length > 0 && room(kit, 1, 8)}
-      {hues.length > 0 && caption(kit, 'Other colours, as strong')}
+      {hues.length > 0 && caption(kit, 'Other colours')}
       {hues.length > 0 && swatches('hue', hues)}
       {isText && ratio !== undefined && room(kit, 1, 12)}
       {isText &&
@@ -222,16 +252,22 @@ function oneColour(
           kit,
           <Input
             key={`value-${token.name}-${studio.view.fields ?? 0}-${token.value}`}
-            value={inOneLine(token.value)}
+            value={text}
             placeholder="Type one, like teal"
             submitLabel={ENTER}
-            onSubmit={typed => void change($, studio, token, typed)}
+            onSubmit={typed =>
+              void (typed.trim() !== text && change($, studio, token, typed))
+            }
           />,
         ),
       )}
     </Box>
   )
 }
+
+/** The fonts of one that is made of another, too, by their names. */
+const fontsOf = ({ value }: Token, { system: { tokens } }: Studio): string =>
+  inOneLine(resolved(value, tokens) ?? '')
 
 /** A font by its name, or by the first that is there of several. */
 function oneFont(
@@ -242,6 +278,7 @@ function oneFont(
 ): RenderElement {
   const { Box, Input, Svg } = kit
   const { inner } = studio
+  const text = fontsOf(token, studio)
 
   return (
     <Box flexDirection="column">
@@ -252,7 +289,7 @@ function oneFont(
       {inset(
         kit,
         <Svg
-          source={specimen(SAMPLE, token.value, inner)}
+          source={specimen(SAMPLE, text, inner)}
           alt={SAMPLE}
           width={inner}
           height={26}
@@ -263,9 +300,11 @@ function oneFont(
         kit,
         <Input
           key={`value-${token.name}-${studio.view.fields ?? 0}-${token.value}`}
-          value={inOneLine(token.value)}
+          value={text}
           submitLabel={ENTER}
-          onSubmit={typed => void change($, studio, token, typed)}
+          onSubmit={typed =>
+            void (typed.trim() !== text && change($, studio, token, typed))
+          }
         />,
       )}
       {room(kit, 1, 8)}
@@ -276,71 +315,89 @@ function oneFont(
 
 const SAMPLE = 'The quick brown fox'
 
-/** An A as large as its place among them, in the app's own letters. */
-const LETTERS = [
-  'caption',
-  'footnote',
-  'body',
-  'heading',
-  'title',
-  'title',
-] as const
-
 /** How wide the picture of a value is. */
 const PICTURE = 28
 
-/** A value drawn: a text by its place among the others, a space as long. */
-function pictured(
-  kit: Kit,
+/** A value of a group, and what it comes to in the window on show. */
+type Valued = { token: Token; now: Amount | undefined }
+
+/** Its length in px, where it is one. */
+const lengthOf = ({ now }: Valued) =>
+  now?.is === 'length' ? now.amount : undefined
+
+const WEIGHT = /-weight(?:-|$)/
+
+/** The sign of each of a group: what a person tells one from another by. */
+function signsOf(
   part: Group,
-  at: number,
-  length = 0,
-  longest = 1,
-): RenderElement {
-  const { Box, Text, Svg } = kit
+  steps: Valued[],
+  rest: Valued[] = [],
+  isList = false, // each on a line of its own
+): (its: Valued) => string {
+  const lengths = steps.map(its => lengthOf(its) ?? 0)
+  const inOrder = lengths.toSorted((one, other) => one - other)
+  const sizes = letterSizes(inOrder)
+  const straight = lengths.filter(length => !isRound(length))
+  const last = Math.max(...(part === 'shape' ? straight : lengths), 1)
+  // One that is not much more than the steps is in proportion with them.
+  const longest = Math.max(
+    last,
+    ...rest
+      .map(its => lengthOf(its) ?? 0)
+      .filter(length => part === 'space' && length <= last * 2),
+  )
 
-  if (part === 'type') {
-    return (
-      <Box alignItems="center" gap={0}>
-        <Text size={LETTERS[Math.min(at, 5)]!} weight="semibold" dimColor>
-          A
-        </Text>
-        {room(kit, 1, 18)}
-      </Box>
-    )
+  return its => {
+    const length = lengthOf(its)
+
+    if (part === 'space') return lengthBar((length ?? 0) / longest, PICTURE)
+    if (part === 'shape') {
+      return cornerSign(length ?? 0, longest, isRound(length ?? 0))
+    }
+    if (length !== undefined && steps.includes(its)) {
+      return letterSign(sizes[inOrder.indexOf(length)]!, isList)
+    }
+
+    return WEIGHT.test(its.token.name)
+      ? letters('Aa', 12, its.now?.amount ?? 400)
+      : PICTURES.lines(1)
   }
+}
 
-  return part === 'space' ? (
-    <Svg
-      source={lengthBar(length / Math.max(longest, 1), PICTURE)}
-      alt=""
-      width={PICTURE}
-      height={18}
-    />
-  ) : (
-    <Svg
-      source={PICTURES.corner(length === 0 ? 0 : isRound(length) ? 2 : 1)}
-      alt=""
-      width={18}
-      height={18}
-    />
+/** How wide and how high the sign is that `source` draws. */
+const drawnSign = ({ Svg }: Kit, source: string): RenderElement => {
+  const [, width = '18', height = '18'] =
+    /width="(\d+)" height="(\d+)"/.exec(source) ?? []
+
+  return (
+    <Svg source={source} alt="" width={Number(width)} height={Number(height)} />
   )
 }
 
 /** So many values stand under each other at once. */
-const MOST_LINES = 15
+const MOST_LINES = 14
+
+/** What the values are that come after the steps of a group. */
+const OTHERS = {
+  type: 'Other text settings',
+  space: 'Named spaces',
+  shape: '',
+}
 
 /** A group's values, the steps before what is one length for one thing. */
 function valuesOf(part: Group, { system: { tokens }, view }: Studio) {
-  const all = tokens
+  const sizes = tokensFor('size', tokens)
+  const all: Valued[] = tokens
     .filter(({ group }) => group === GROUPS[part])
     .map(token => ({
       token,
       // What is worked out from the window as it is in the one on show.
-      length: lengthAt(token.value, tokens, windowOf(view.width)),
+      now: amountIn(token, tokens, windowOf(view.width)),
     }))
-  const isStep = ({ token }: (typeof all)[number]) =>
-    part !== 'space' || /^\d+$/.test(nameOf(token))
+  const isStep = ({ token }: Valued) =>
+    part === 'type'
+      ? sizes.includes(token)
+      : part !== 'space' || /^\d+$/.test(nameOf(token))
   const steps = all.filter(isStep)
 
   return {
@@ -348,6 +405,65 @@ function valuesOf(part: Group, { system: { tokens }, view }: Studio) {
     rest: steps.length > 0 ? all.filter(each => !isStep(each)) : [],
   }
 }
+
+/** A length where a few words are all there is room for. */
+const about = (length: number) =>
+  amountSaid(Math.abs(length) >= 10 ? Math.round(length) : length)
+
+/** What the number of a share is of, by its unit. */
+const SHARES: Record<string, string> = {
+  '%': 'Per cent',
+  em: 'Times the text size',
+  lh: 'Lines high',
+  ch: 'Letters wide',
+  ic: 'Letters wide',
+}
+
+/**
+ * What is to be known of a value beside its number, in few words: how it
+ * goes with the window, else what the design's file says it is for.
+ */
+function noteOf({ token, now }: Valued, studio: Studio): string | undefined {
+  const { tokens, notes } = studio.system
+  const range = rangeOf(token, tokens)
+  const word = inOneLine(token.value)
+
+  if (!now) {
+    return /^[a-z-]{1,12}$/i.test(word)
+      ? `Set as “${word}”`
+      : 'Worked out by a browser'
+  }
+  if (range) {
+    const { from, to } = range
+
+    return `${from < to ? 'Grows' : 'Shrinks'} from ${about(from)} to ${about(to)}`
+  }
+  if (now.is === 'length' && now.more.length > 1) {
+    const all = [...new Set(now.more.map(about))]
+
+    return all.length === 1
+      ? undefined
+      : `Several: ${all.length > 3 ? `${all.slice(0, 3).join(', ')}…` : all.join(', ')}`
+  }
+  if (now.is === 'share' && now.unit !== '') {
+    return SHARES[now.unit.toLowerCase().replace(/^r/, '')] ?? 'Letters high'
+  }
+
+  const note = notes.get(token.name)
+
+  // Whole, or as far as its first comma; cut it would say nothing.
+  return [note, note?.split(/[,;:(]/)[0]!.trim()].find(
+    each => each !== undefined && [...each].length <= MOST_TOLD,
+  )
+}
+
+/** The number a value has now, as its field has it. */
+const numberOf = ({ now }: Valued, part: Group): string =>
+  now === undefined
+    ? ''
+    : now.is === 'length'
+      ? amountSaid(now.amount, part === 'shape')
+      : String(Number(now.amount.toFixed(3)))
 
 /** The values of a group side by side, which open all of them. */
 function valueRow(
@@ -359,10 +475,10 @@ function valueRow(
   const { Box, Text, Button } = kit
   const { steps, rest } = valuesOf(part, studio)
   const few = steps
-    .filter(({ length }) => length !== undefined)
-    .toSorted((one, other) => one.length! - other.length!)
+    .filter(its => lengthOf(its) !== undefined)
+    .toSorted((one, other) => lengthOf(one)! - lengthOf(other)!)
     .slice(0, MOST_VALUES)
-  const longest = few.at(-1)?.length
+  const signOf = signsOf(part, few)
   const wide = Math.floor(studio.inner / MOST_VALUES)
 
   if (steps.length === 0) return false
@@ -379,12 +495,12 @@ function valueRow(
       {inset(
         kit,
         <Box gap={0}>
-          {few.map(({ length }, at) => (
+          {few.map(its => (
             <Box flexDirection="column" flexShrink={0}>
               {room(kit, wide, 1)}
-              {pictured(kit, part, at, length, longest)}
+              {drawnSign(kit, signOf(its))}
               <Text size="caption" dimColor tabular>
-                {amountSaid(length!, part === 'shape')}
+                {numberOf(its, part)}
               </Text>
             </Box>
           ))}
@@ -408,65 +524,53 @@ function allValues(
   const { tokens } = studio.system
   const { steps, rest } = valuesOf(part, studio)
   // The steps are what a bar is seen beside: one large value of the others
-  // would leave nothing of them.
-  const longest = Math.max(
-    ...(steps.length > 0 ? steps : rest).map(({ length = 0 }) => length),
-  )
+  // would leave nothing of them, so its bar is drawn with a break in it.
+  const signOf = signsOf(part, steps, rest, true)
   // They come in two parts where the window has no room for all.
   const all = [...steps, ...rest]
   const isMore = studio.view.isMore === true && all.length > MOST_LINES
   const from = isMore ? MOST_LINES : 0
   const most = isMore ? all.length : MOST_LINES
-  // One that is no step is drawn as the step it comes next to.
-  const lengths = steps.map(({ length = 0 }) => length)
-  const placeOf = (length = 0) =>
-    Math.max(0, lengths.filter(each => each <= length).length - 1)
-  const line = (
-    { token, length }: (typeof steps)[number],
-    at: number,
-    all: typeof steps,
-  ) =>
-    valueLine(
+  const shown = all.slice(from, from + most)
+  const isGrowing = shown.some(({ token }) => rangeOf(token, tokens))
+  const line = (its: Valued) => {
+    const { token } = its
+    const name = nameOf(token)
+
+    return valueLine(
       kit,
-      pictured(kit, part, all === rest ? placeOf(length) : at, length, longest),
-      part === 'space' && /^\d+$/.test(nameOf(token))
-        ? `Step ${nameOf(token)}`
-        : nameOf(token),
+      drawnSign(kit, signOf(its)),
+      part === 'space' && /^\d+$/.test(name) ? `Step ${name}` : name,
       {
         id: token.name,
-        label: nameOf(token),
-        text:
-          length === undefined || !hasSteps(token, tokens)
-            ? inOneLine(
-                hasSteps(token, tokens)
-                  ? (resolved(token.value, tokens) ?? token.value)
-                  : token.value,
-              )
-            : amountSaid(length, part === 'shape'),
+        label: name,
+        text: numberOf(its, part),
+        hint: '–',
         fields: studio.view.fields ?? 0,
         set: typed =>
           change($, studio, token, part === 'shape' ? typedAs(typed) : typed),
-        step: hasSteps(token, tokens)
-          ? by => move($, studio, token, by)
-          : undefined,
+        step: by => move($, studio, token, by),
+        isStill: !hasSteps(token, studio),
       },
-      length === undefined ? undefined : `${amountSaid(length)} now`,
+      noteOf(its, studio),
     )
+  }
 
   return (
     <Box flexDirection="column">
       {openedHead(kit, TITLES[part], '', () => goToPart($, 'components'))}
       {room(kit, 1, 4)}
-      {all.slice(from, from + most).map((each, at) => {
-        const place = from + at - steps.length
-
-        return [
-          place === 0 && caption(kit, 'Each for one thing only'),
-          place < 0
-            ? line(each, from + at, steps)
-            : line(each, Math.max(0, place), rest),
-        ]
-      })}
+      {shown.map((each, at) => [
+        from + at === steps.length && caption(kit, OTHERS[part]),
+        line(each),
+      ])}
+      {isGrowing && room(kit, 1, 8)}
+      {isGrowing &&
+        said(
+          kit,
+          `What grows follows the size of the window. Its number is the one on this ${studio.view.width === 390 ? 'phone' : 'laptop'}.`,
+          true,
+        )}
       {all.length > MOST_LINES &&
         inset(
           kit,
@@ -510,9 +614,9 @@ function overview($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
       {fonts.length > 0 &&
         section(
           kit,
-          'Lettering',
+          'Fonts',
           <Box flexDirection="column">
-            {fonts.map(token => (
+            {fonts.map((token, at) => (
               <Button
                 key={`set-${token.name}`}
                 plain
@@ -523,15 +627,19 @@ function overview($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
                   kit,
                   <Box flexDirection="column">
                     <Svg
-                      source={specimen(SAMPLE, token.value, studio.inner)}
+                      source={specimen(
+                        SAMPLE,
+                        fontsOf(token, studio),
+                        studio.inner,
+                      )}
                       alt=""
                       width={studio.inner}
                       height={26}
                     />
                     <Text size="footnote" dimColor wrap="truncate-end">
-                      {`${nameOf(token)}, ${oneLine(token.value.split(',')[0]!.replace(/["']/g, ''), 24)}`}
+                      {`${nameOf(token)}, ${oneLine(fontsOf(token, studio).split(',')[0]!.replace(/["']/g, ''), 24)}`}
                     </Text>
-                    {room(kit, 1, 4)}
+                    {at < fonts.length - 1 && room(kit, 1, 4)}
                   </Box>,
                 )}
               </Button>

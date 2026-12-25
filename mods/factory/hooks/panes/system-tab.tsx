@@ -17,7 +17,7 @@ import type { ColourToken } from '../checks/token-colour'
 import { whyNot } from '../checks/token-value'
 import { componentsIn } from '../docs/system'
 import type { Component } from '../docs/system'
-import { inOneLine, parseTokens } from '../docs/tokens'
+import { inOneLine, notesIn, parseTokens } from '../docs/tokens'
 import type { Token } from '../docs/tokens'
 import { oneLine, plain } from '../guide/unseen'
 import { rowsOf, rowsWrapped } from './fold'
@@ -73,6 +73,7 @@ export type System = {
   problems: string[]
   colours: ColourToken[]
   components: Component[]
+  notes: Map<string, string> // what the file says a token is for
 }
 
 export async function readSystem(
@@ -90,6 +91,7 @@ export async function readSystem(
     problems: css === undefined ? [] : problems,
     colours: coloursIn(tokens),
     components: componentsIn((await read('system.md')) ?? ''),
+    notes: notesIn(css ?? ''),
   }
 }
 

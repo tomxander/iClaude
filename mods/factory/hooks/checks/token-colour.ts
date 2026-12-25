@@ -233,7 +233,7 @@ export const lengthIn = (value: string, tokens: Token[]): number | undefined =>
   pixels((resolved(value, tokens) ?? '').trim())
 
 /** A number with its unit, a word before a bracket, or a sign. */
-const PART = /\s*(?:(\d+\.?\d*|\.\d+)(px|rem|em|vw|vh|vmin|vmax)?|(calc|min|max|clamp)?(\()|([-+*/),]))/iy
+const PART = /\s*(?:(\d+\.?\d*|\.\d+)([a-z]+|%)?|(calc|min|max|clamp)?(\()|([-+*/),]))/iy
 
 /**
  * How long a value is on a window of a size, in px, also where it is worked
@@ -242,13 +242,31 @@ const PART = /\s*(?:(\d+\.?\d*|\.\d+)(px|rem|em|vw|vh|vmin|vmax)?|(calc|min|max|
 export function lengthAt(
   value: string,
   tokens: Token[],
-  { across, down }: { across: number; down: number },
+  {
+    across,
+    down,
+    whole = NaN,
+  }: { across: number; down: number; whole?: number | undefined },
 ): number | undefined {
   const text = (resolved(value, tokens) ?? '').trim()
   const units: Record<string, number> = {
-    ...{ px: 1, rem: REM, em: REM, vw: across / 100, vh: down / 100 },
-    vmin: Math.min(across, down) / 100,
-    vmax: Math.max(across, down) / 100,
+    ...{ px: 1, rem: REM, em: REM, '%': whole / 100 },
+    // On a screen as print has them.
+    ...{ in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 4 / 3, pc: 16 },
+    // Of the letters, about: a browser has them from the font.
+    ...{ ch: REM / 2, ex: REM / 2, cap: REM * 0.7, ic: REM, lh: REM * 1.5 },
+  }
+  const sides: Record<string, number> = {
+    ...{ w: across / 100, h: down / 100, i: across / 100, b: down / 100 },
+    min: Math.min(across, down) / 100,
+    max: Math.max(across, down) / 100,
+  }
+  const unitOf = (unit: string): number => {
+    const side = /^(?:[sld]?v|cq)(w|h|i|b|min|max)$/.exec(unit)?.[1]
+
+    return side === undefined
+      ? (units[unit.replace(/^r(?=ch|ex|cap|ic|lh)/, '')] ?? NaN)
+      : sides[side]!
   }
   const parts: RegExpExecArray[] = []
 
@@ -275,7 +293,7 @@ export function lengthAt(
     const [, number, unit, name = 'calc', bracket] = parts[at++] ?? []
 
     if (number !== undefined) {
-      return Number(number) * (unit ? units[unit.toLowerCase()]! : 1)
+      return Number(number) * (unit ? unitOf(unit.toLowerCase()) : 1)
     }
     if (bracket === undefined) return NaN
 

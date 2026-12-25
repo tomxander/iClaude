@@ -6,9 +6,12 @@ import {
   colourFor,
   coloursIn,
   hexOf,
+  lengthAt,
   lengthIn,
   resolved,
 } from './token-colour'
+import { amountIn, broughtTo, isSame, lined, typable } from './token-sum'
+import type { Amount, Window } from './token-sum'
 import { whyNot } from './token-value'
 
 /** The most of a wrong value that is said back. */
@@ -539,43 +542,244 @@ function whyUnder(token: Token, typed: string, tokens: Token[]): string | undefi
     : px < least
   const now = lengthIn(token.value, tokens)
 
-  return isUnder && (now === undefined || now >= least)
+  return isUnder && (now === undefined || now >= least - 0.05)
     ? `${capital(KINDS[kind].what)} can’t be less than ${isTimes ? 0.1 : least}.`
     : undefined
 }
 
-/** What was typed for a token as it is written, or why it can't be. */
-export function tokenFor(token: Token, typed: string, tokens: Token[]): Read {
+/** Under this a line's height in per cent is none that anyone means. */
+const LEAST_LINE = 50
+
+/**
+ * A number typed alone for what is a share, with the unit it was most likely
+ * meant in: `1.5` beside `150%` is so many times the text, `20` beside `1.2em`
+ * is in px, and so is `24` beside a line height of `1.5`.
+ */
+function meantBy(
+  token: Token,
+  typed: string,
+  tokens: Token[],
+  at: Window,
+): string {
+  const number = numberIn(typed)
+  const now = amountIn(token, tokens, at)
+
+  if (!number || number.unit !== '' || number.amount === 0) return typed
+  if (now?.is !== 'share') return typed
+
+  const { amount } = number
+  const kind = kindOf(token)
+  const px = `${amount}px`
+
+  if (kind === 'leading') {
+    if (now.unit !== '%') return amount >= MOST_TIMES ? px : typed
+
+    return amount > 0 && amount < MOST_TIMES
+      ? `${tidy(amount * 100)}%`
+      : amount < LEAST_LINE
+        ? px
+        : typed
+  }
+  if (now.unit === '' || now.unit === '%') return typed
+  // Letters are never so far apart as their own size.
+  if (TRACKING.test(token.name)) return Math.abs(amount) >= 1 ? px : typed
+
+  const one = lengthAt(`1${now.unit}`, tokens, at)
+  const far = (times: number) => Math.abs(Math.log(Math.abs(times)))
+
+  return one !== undefined &&
+    now.amount !== 0 &&
+    far(amount / (now.amount * one)) < far(amount / now.amount)
+    ? px
+    : typed
+}
+
+/** What was typed as a number for a value that is worked out, or is a share. */
+function amountTyped(
+  token: Token,
+  typed: string,
+  tokens: Token[],
+  at: Window,
+): number | undefined {
+  const number = numberIn(typed)
+  const now = amountIn(token, tokens, at)
+  const present = resolved(token.value, tokens)?.trim() ?? ''
+
+  // A length or a number by itself is written as such.
+  if (
+    !number ||
+    !now ||
+    lengthIn(present, tokens) !== undefined ||
+    /^[-+]?(?:\d*\.)?\d+$/.test(present)
+  ) {
+    return undefined
+  }
+
+  const { amount, unit } = number
+
+  if (now.is === 'share') {
+    return unit === '' || unit === now.unit.toLowerCase() ? amount : undefined
+  }
+
+  return unit === 'rem'
+    ? amount * REM
+    : /^(?:px)?$/.test(unit)
+      ? amount
+      : undefined
+}
+
+/**
+ * What was typed for a token as it is written, or why it can't be. With the
+ * window that is on show, a number is what one that is worked out comes to
+ * there, and all of it goes along.
+ */
+export function tokenFor(
+  { value: own, ...its }: Token,
+  asked: string,
+  all: Token[],
+  at?: Window,
+): Read {
+  // As it is now it may stand in several lines, or with a comment.
+  if (asked === own) return { value: own }
+
+  const tokens = lined(all)
+  const token: Token = { ...its, value: typable(own) }
+  const typed = at ? meantBy(token, asked, tokens, at) : asked
+  const amount = at && amountTyped(token, typed, tokens, at)
+
+  if (at && amount !== undefined) {
+    const [least, most] = amountLimits(token, tokens, at)
+    const what = KINDS[kindOf(token) ?? 'around'].what
+
+    if (amount < least) {
+      return { refused: `${capital(what)} can’t be less than ${least}.` }
+    }
+    if (amount > most) {
+      return {
+        refused: `“${oneLine(asked.trim(), MOST_SAID)}” is too large for ${what}.`,
+      }
+    }
+
+    const value = broughtTo(token, amount, tokens, at)
+
+    if (value === token.value) return { value: own }
+    // The number alone would make an end of all else that it is made of.
+    if (value === undefined) {
+      return {
+        refused: 'One number can’t say all of this. Type the whole value.',
+      }
+    }
+
+    const why = whyNot(token, value, tokens)
+
+    return why === undefined ? { value } : { refused: why }
+  }
+
   const value = tokenText(token, typed, tokens)
   const why =
     whyUnder(token, typed, tokens) ??
     // Said of what was typed, and not of what it would be written as.
     whyNot(token, value, tokens)?.replaceAll(
       `“${value}”`,
-      `“${oneLine(typed.trim(), MOST_SAID)}”`,
+      `“${oneLine(asked.trim(), MOST_SAID)}”`,
     )
 
-  return why === undefined ? { value } : { refused: why }
+  return why === undefined
+    ? { value: value === token.value ? own : value }
+    : { refused: why }
+}
+
+const TRACKING = /-(?:track|tracking|spacing|letter|letters|kerning)(?:-|$)/
+
+/** Under its least by more than what is lost as numbers are rounded. */
+const isUnderBy = (now: Amount, least: number) =>
+  now.amount < least - (now.is === 'length' ? 0.05 : least * 0.05)
+
+/** How little and how much one that is worked out can be. */
+function amountLimits(
+  token: Token,
+  tokens: Token[],
+  at: Window,
+): [least: number, most: number] {
+  const now = amountIn(token, tokens, at)
+  const { name, group } = token
+  const unit = now?.is === 'share' ? now.unit : undefined
+  const least = WEIGHT.test(name)
+    ? 100
+    : group === 'text'
+      ? unit !== undefined && unit !== '%'
+        ? 0.1
+        : 1
+      : 0
+
+  return [
+    // One that is less already is so on purpose.
+    TRACKING.test(name) || (now && isUnderBy(now, least)) ? -MOST : least,
+    WEIGHT.test(name) ? 900 : group === 'radius' && unit === '%' ? 100 : MOST,
+  ]
+}
+
+/** How far a press goes with one that is worked out, or is a share. */
+function strideOf({ name, group }: Token, unit: string | undefined): number {
+  if (WEIGHT.test(name)) return 100
+  if (unit === undefined || unit === '%') return 1
+  // As many letters or lines: a tenth of one can't be seen.
+  if (group !== 'text' && /^r?(?:ch|ic|lh)$/i.test(unit)) return 1
+
+  return TRACKING.test(name) ? 0.01 : 0.1
 }
 
 /**
  * A token's value after a press of plus or minus: a length by 1 px, a weight
- * by 100, any other number by a tenth. Undefined for what has no steps.
+ * by 100, any other number by a tenth. Undefined for what has no steps. With
+ * the window on show it has them too where it is worked out from that. `first`
+ * is what it was before the presses that this one goes on from: each step is
+ * worked out from that, and one that comes back to it is just that again.
  */
 export function tokenStep(
+  { value: own, ...its }: Token,
+  by: number,
+  all: Token[],
+  at?: Window,
+  first = own,
+): string | undefined {
+  if (!['text', 'space', 'radius'].includes(its.group)) return undefined
+
+  const tokens = lined(all)
+  const token: Token = { ...its, value: typable(own) }
+  const from: Token = { ...its, value: typable(first) }
+  const next = nextOf(token, by, tokens, at, from)
+
+  if (next === undefined) return undefined
+  if (next === token.value) return own
+  if (!at) return next
+
+  const [one, other] = [from, { ...its, value: next }].map(each =>
+    amountIn(each, tokens, at),
+  )
+
+  return one &&
+    one.is === other?.is &&
+    isSame(one.amount, other.amount, one.is === 'length')
+    ? from.value
+    : next
+}
+
+function nextOf(
   token: Token,
   by: number,
   tokens: Token[],
+  at: Window | undefined,
+  first: Token,
 ): string | undefined {
   const { name, group, value } = token
   const px = lengthIn(value, tokens)
-  if (!['text', 'space', 'radius'].includes(group)) return undefined
+
   if (px !== undefined) {
-    const isTracking =
-      /-(?:track|tracking|spacing|letter|letters|kerning)(?:-|$)/.test(name)
+    const isTracking = TRACKING.test(name)
     const its = group === 'text' ? 1 : 0
     // One that is less already is so on purpose.
-    const least = isTracking || px < its ? -MOST : its
+    const least = isTracking || px < its - 0.05 ? -MOST : its
     const next = Math.min(Math.max(px + by, least), MOST)
 
     return tokenText(token, `${tidy(next)}px`, tokens)
@@ -583,7 +787,19 @@ export function tokenStep(
 
   const text = resolved(value, tokens)?.trim() ?? ''
 
-  if (!/^(?:\d*\.)?\d+$/.test(text)) return undefined
+  if (!/^(?:\d*\.)?\d+$/.test(text)) {
+    const now = at && amountIn(token, tokens, at)
+
+    if (!at || !now) return undefined
+
+    const [least, most] = amountLimits(token, tokens, at)
+    const stride = strideOf(token, now.is === 'share' ? now.unit : undefined)
+    const to = tidy(Math.min(Math.max(now.amount + by * stride, least), most))
+
+    return isSame(now.amount, to, now.is === 'length')
+      ? value
+      : (broughtTo(first, to, tokens, at) ?? broughtTo(token, to, tokens, at))
+  }
 
   return WEIGHT.test(name)
     ? String(Math.min(Math.max(Number(text) + by * 100, 100), 900))

@@ -20,9 +20,19 @@ export const inWords = (name: string): string => {
 /** A size by its letters, as on a label in clothes: `xl`, `2xl`, `s`. */
 const LABEL = /\b(?:\d*x+[sl]|[sml])\b/g
 
-/** What a value is called; `2xl` is one that is written large. */
-const asValue = (own: string) =>
-  inWords(own.replace(LABEL, size => size.toUpperCase()))
+const LETTERS: Record<string, string> = { s: 'small', m: 'medium', l: 'large' }
+
+/** Such a size in words: `xl` is `extra large`, and `2xl` `extra large 2`. */
+const inLetters = (label: string): string => {
+  const [, times = '', extra = '', size = ''] =
+    /^(\d*)(x*)([sml])$/.exec(label) ?? []
+  const more = Number(times || extra.length)
+
+  return `${extra && 'extra '}${LETTERS[size]}${more > 1 ? ` ${more}` : ''}`
+}
+
+/** What a value is called, its size in words. */
+const asValue = (own: string) => inWords(own.replace(LABEL, inLetters))
 
 /** A colour by what it is for, and what is written on one by that one. */
 const asColour = (own: string): string =>
@@ -30,6 +40,9 @@ const asColour = (own: string): string =>
   (isOnColour(own)
     ? `Text on ${asColour(own.slice(3)).toLowerCase()}`
     : inWords(own))
+
+/** What the colour is called that a colour for text is written on. */
+export const groundName = (own: string) => asColour(own.slice(3))
 
 /** Whether a colour is for text on another, by its name without its group. */
 export const isOnColour = (own: string) => own.startsWith('on-')
@@ -57,7 +70,7 @@ export const spokenOf = (name: string): string =>
 export const PROBLEMS: Record<Finding['area'], string> = {
   hierarchy: 'It is unclear what leads',
   spacing: 'The space is off',
-  type: 'The lettering is off',
+  type: 'The text style is off',
   colour: 'The colours are off',
   consistency: 'Not alike everywhere',
   accessibility: 'Hard to use or read',

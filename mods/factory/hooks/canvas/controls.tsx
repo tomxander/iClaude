@@ -19,12 +19,13 @@ export const EDGE = 16
 /** What a list's tile stands out by, for its words to be in line. */
 export const OUT = 8
 export const INNER = SIDE - EDGE * 2
-const NAMES = 72
+const NAMES = 66
 /** What is free between a name and the first of the ready values. */
-export const CLEAR = 8
+export const CLEAR = 6
 const CHOICES = 91
 const APART = 5
-const FIELD = 62
+/** Four figures are whole in it, also beside the sign for sending. */
+const FIELD = 76
 const NUMBERS = FIELD + STEP * 2
 
 /** One of the ready values: three of them stand in their column. */
@@ -34,7 +35,10 @@ const READY = 29
 const AIR = 3
 
 /** How high a line of the panel is, whatever stands in it. */
-const LINE = 40
+const LINE = 39
+
+/** The same where it has only colours, which are lower than a field. */
+export const LOW_LINE = 33
 
 /** What Enter does in a field for one value, as short as it can be said. */
 export const ENTER = '↵'
@@ -70,6 +74,7 @@ export function section(
   title: string,
   children: RenderElement,
   end?: RenderElement | false,
+  under = 8, // what is free under it, less where its last line has air
 ): RenderElement {
   return (
     <kit.Box flexDirection="column">
@@ -78,7 +83,7 @@ export function section(
       {inset(kit, titled(kit, title, end))}
       {room(kit, 1, 3)}
       {children}
-      {room(kit, 1, 8)}
+      {room(kit, 1, under)}
     </kit.Box>
   )
 }
@@ -97,7 +102,7 @@ function titled(
         <Text size="footnote" weight="semibold" wrap="truncate-end">
           {title}
         </Text>
-        {room(kit, 1, 24)}
+        {room(kit, 1, 22)}
       </Box>
       {end}
     </Box>
@@ -169,14 +174,14 @@ export function openedHead(
 }
 
 /** What a group of choices has in common. */
-export const caption = (kit: Kit, text: string): RenderElement =>
+export const caption = (kit: Kit, text: string, high = 28): RenderElement =>
   inset(
     kit,
     <kit.Box alignItems="center" gap={0}>
       <kit.Text size="footnote" dimColor>
         {text}
       </kit.Text>
-      {room(kit, 1, 28)}
+      {room(kit, 1, high)}
     </kit.Box>,
   )
 
@@ -186,14 +191,13 @@ export function heading(
   title: string,
   hint: string,
   onClose?: () => unknown,
-  isWhole = false, // in as many lines as it takes
+  end?: RenderElement | false, // of the line of the hint
 ): RenderElement {
   const { Box, Text } = kit
 
   return inset(
     kit,
     <Box flexDirection="column">
-      {isWhole && room(kit, 1, 4)}
       <Box alignItems="center" gap={0}>
         <Box
           alignItems="center"
@@ -202,15 +206,10 @@ export function heading(
           minWidth={0}
           gap={0}
         >
-          <Text
-            size="heading"
-            weight="semibold"
-            wrap={isWhole ? 'wrap' : 'truncate-end'}
-          >
+          <Text size="heading" weight="semibold" wrap="truncate-end">
             {title}
           </Text>
-          {/* The first of several lines is level with one alone. */}
-          {!isWhole && room(kit, 1, 28)}
+          {room(kit, 1, 28)}
         </Box>
         {onClose &&
           tool(
@@ -223,14 +222,17 @@ export function heading(
             CLOSE_END,
           )}
       </Box>
-      {isWhole && room(kit, 1, 4)}
       <Box alignItems="center" gap={0}>
-        <Text size="footnote" dimColor wrap="truncate-end">
-          {hint}
-        </Text>
+        <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Text size="footnote" dimColor wrap="truncate-end">
+            {hint}
+          </Text>
+        </Box>
         {room(kit, 1, 18)}
+        {end}
       </Box>
-      {room(kit, 1, 12)}
+      {/* What is pressed there is higher than words, and nothing moves. */}
+      {room(kit, 1, end ? 6 : 12)}
     </Box>,
   )
 }
@@ -308,28 +310,26 @@ export type Amount = {
   hint?: string // in its place
   fields: number // those drawn so far, for one to have its text anew
   set: (typed: string) => unknown
-  step?: ((by: number) => unknown) | undefined
+  step: (by: number) => unknown
+  isStill?: boolean // it has no steps, and a press says why
 }
 
 /** The field with its minus and plus, as wide in every line. */
 function amount(
   kit: Kit,
-  { id, label, text, hint = '', fields, set, step }: Amount,
+  { id, label, text, hint = '', fields, set, step, isStill = false }: Amount,
 ): RenderElement {
   const { Box, Button, Input, Svg } = kit
-  const press = (is: 'minus' | 'plus', by: number) =>
-    step ? (
-      <Button
-        key={`${is}-${id}`}
-        plain
-        label={`${label}, ${is === 'plus' ? 'more' : 'less'}`}
-        onPress={() => void step(by)}
-      >
-        <Svg source={stepper(is, false)} alt="" width={STEP} height={28} />
-      </Button>
-    ) : (
-      room(kit, STEP, 28)
-    )
+  const press = (is: 'minus' | 'plus', by: number) => (
+    <Button
+      key={`${is}-${id}`}
+      plain
+      label={`${label}, ${is === 'plus' ? 'more' : 'less'}`}
+      onPress={() => void step(by)}
+    >
+      <Svg source={stepper(is, isStill)} alt="" width={STEP} height={28} />
+    </Button>
+  )
 
   return (
     // Where an app has buttons with air of their own, the field gives way.
@@ -345,7 +345,10 @@ function amount(
             value={text}
             placeholder={hint}
             submitLabel={ENTER}
-            onSubmit={typed => void set(typed)}
+            // Sent as it stands there it is no change, though it is rounded.
+            onSubmit={typed =>
+              void ((text === '' || typed.trim() !== text) && set(typed))
+            }
           />,
         )}
       </Box>
@@ -362,6 +365,7 @@ export const named = (
   kit: Kit,
   name: string,
   after?: RenderElement,
+  high = LINE,
 ): RenderElement =>
   bounded(
     kit,
@@ -374,7 +378,7 @@ export const named = (
       </kit.Box>
       {after && room(kit, 6, 1)}
       {after}
-      {room(kit, 1, LINE)}
+      {room(kit, 1, high)}
     </kit.Box>,
   )
 
@@ -464,51 +468,41 @@ function choice(
   )
 }
 
+/** How many letters of what is told of a value have room under its name. */
+export const MOST_TOLD = 24
+
 /** A value of the app: what it is called, and its number in the same column. */
 export function valueLine(
   kit: Kit,
   picture: RenderElement,
   name: string,
   its: Amount,
-  now?: string, // beside what is worked out from the window
+  note?: string, // what it is for, or what it follows
 ): RenderElement {
-  const { Box, Text, Input } = kit
+  const { Box, Text } = kit
 
   return inset(
     kit,
-    <Box flexDirection="column">
-      <Box alignItems="center" gap={0}>
-        {bounded(kit, 28, <Box>{picture}</Box>)}
-        <Box
-          alignItems="center"
-          flexGrow={1}
-          flexShrink={1}
-          minWidth={0}
-          gap={0}
-        >
-          <Text size="footnote" wrap="truncate-end">
-            {name}
+    <Box alignItems="center" gap={0}>
+      {bounded(kit, 28, <Box>{picture}</Box>)}
+      <Box
+        flexDirection="column"
+        flexGrow={1}
+        flexShrink={1}
+        minWidth={0}
+        overflow="hidden"
+      >
+        <Text size="footnote" wrap="truncate-end">
+          {name}
+        </Text>
+        {note !== undefined && (
+          <Text size="caption" dimColor wrap="truncate-end">
+            {note}
           </Text>
-          {room(kit, 1, LINE)}
-        </Box>
-        {its.step
-          ? amount(kit, its)
-          : now !== undefined && (
-              <Text size="footnote" dimColor tabular>
-                {now}
-              </Text>
-            )}
+        )}
       </Box>
-      {/* What is worked out from the window is changed as it is written. */}
-      {!its.step && (
-        <Input
-          key={`value-${its.id}-${its.fields}-${its.text}`}
-          value={its.text}
-          submitLabel={ENTER}
-          onSubmit={typed => void its.set(typed)}
-        />
-      )}
-      {!its.step && room(kit, 1, 8)}
+      {room(kit, 4, LINE + 1)}
+      {amount(kit, its)}
     </Box>,
   )
 }
@@ -561,10 +555,7 @@ const RING = 2
 export const cardIn = (inner: number) =>
   Math.max(CARD, Math.floor((inner - 7 * 2) / 3))
 
-/**
- * Colours as cards, three to a row, under each other. Where the names are
- * long, each is told in as many lines as it takes.
- */
+/** Colours as cards, three to a row, under each other, each name one line. */
 export function cards(
   kit: Kit,
   all: {
@@ -576,7 +567,6 @@ export function cards(
     set: () => unknown
   }[],
   wide = CARD,
-  isWhole = false,
 ): RenderElement {
   const { Box, Text, Svg } = kit
   const rows = Array.from({ length: Math.ceil(all.length / 3) }, (_, at) =>
@@ -607,7 +597,7 @@ export function cards(
                         <Text
                           size="caption"
                           dimColor={!its.isOn}
-                          wrap={isWhole ? 'wrap' : 'truncate-end'}
+                          wrap="truncate-end"
                         >
                           {its.name}
                         </Text>,

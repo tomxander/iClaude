@@ -1,3 +1,5 @@
+import { plain } from '../guide/unseen'
+
 export type Token = { name: string; group: string; value: string }
 
 /** Where a piece of the file starts and ends. */
@@ -177,6 +179,34 @@ export function parseTokens(css: string): {
   }
 
   return { tokens, problems }
+}
+
+/** Longer than that it is no use told in a word or two, but an account. */
+const LONGEST_NOTE = 160
+
+/**
+ * What the file says each token is for: the comment behind it on its line,
+ * where that is plain words.
+ */
+export function notesIn(css: string): Map<string, string> {
+  const notes = new Map<string, string>()
+
+  for (const { name, value } of read(css).declared) {
+    const [, text = ''] =
+      /^[ \t]*;?[ \t]*\/\*([^\n]*?)\*\//.exec(css.slice(value[1])) ?? []
+    const said = plain(text).replace(/\s+/g, ' ').trim()
+
+    notes.delete(name)
+    if (
+      /\p{L}/u.test(said) &&
+      said.length <= LONGEST_NOTE &&
+      !/[{}<>`=]|--|\w\(|#[\da-f]{3}/i.test(said)
+    ) {
+      notes.set(name, said.charAt(0).toUpperCase() + said.slice(1))
+    }
+  }
+
+  return notes
 }
 
 /** Whether `value` stays inside its own declaration. */

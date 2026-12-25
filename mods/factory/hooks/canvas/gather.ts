@@ -165,6 +165,7 @@ export type Studio = {
   isOpen: boolean // the design is still to be approved
   inner: number // the width of what is in the panel, in px
   down: number // how much of a screen its window has on show
+  deep?: number // what the panel has beside the canvas, in px
   mayEdit: boolean // the person's own changes, without Claude
   mayAsk: boolean // Claude can be asked for something
   mayCheck: boolean // and has nothing else to do
@@ -246,9 +247,13 @@ function pieceIn(
 
   if (!its) return undefined
   if (!picture.isOld) {
-    held = { of, number, piece: its }
+    // Its file says so, whatever its picture has of it.
+    const isHidden = all[number] !== undefined && isHiddenByHand(all[number])
+    const piece: Piece = { ...its, ...(isHidden && { isHidden }) }
 
-    return { piece: its, isUnsure: false }
+    held = { of, number, piece }
+
+    return { piece, isUnsure: false }
   }
   if (!picture.isComing) return undefined
 

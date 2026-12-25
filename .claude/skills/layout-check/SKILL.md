@@ -11,7 +11,7 @@ A screen is done when it was drawn, measured, looked at by you, and looked at by
 
 **Alignment comes first.**
 
-1. Things that belong together share an edge. The toolbar, the screens and the ask field stand on one left line in every view.
+1. Things that belong together share an edge. The toolbar, the screens and the ask field stand on one left line in every view. The ask field goes on to the right line of the canvas.
 2. Columns stand in columns: signs, numbers, ready values and buttons each on one line down.
 3. What stands in a row has one middle.
 4. A name over a screen is left-aligned with that screen.
@@ -30,7 +30,7 @@ A screen is done when it was drawn, measured, looked at by you, and looked at by
 
 **From one view to the next**
 
-11. Nothing jumps. The same control has the same place, size and look in every state and view.
+11. Nothing jumps. The same control has the same place, size and look in every state and view. The ask field stays at the foot of the window and the zoom in its place in the toolbar, whatever is on show. What has no room is cut, with a "More below" right under every screen that is cut, that goes on to it.
 12. Undo and redo are always there.
 13. A button that can't act yet says why.
 
@@ -71,7 +71,7 @@ Run one at a time: each already uses three processors. A shell command is often 
 | option | what it does |
 | --- | --- |
 | `--app cook` or `seven` | one sample app; both if left out |
-| `--columns 72,159` | widths of the pane. 159 is a full window, 72 is beside the chat |
+| `--columns 72,159` | widths of the pane. 159 is a full window, 72 to 88 is beside the chat |
 | `--cell 9,7` | px of one column, which differs with the app's text size. `unknown` is the first moment, before the studio has measured it |
 | `--state picked,all` | only these states. They are told below. The first view always comes along |
 | `--shots <folder>` | saves pictures, in light and dark, at twice the size and at the first `--cell` |
@@ -98,13 +98,13 @@ What is allowed or known is in `scripts/known.mjs`. Don't add one to get a clean
 | `first`, `below` | another screen; one that is longer than the window (full window only) |
 | `picked`, `heading`, `alike` | a button picked; a heading; a part that has others like it |
 | `open`, `words`, `sides` | a button picked, with all fill colours, all text colours, or each side open |
-| `hidden` | after Hide it was pressed. The test reads a fixed picture of the app, so the part is still in it and the button still says "Hide it" |
+| `hidden` | after Hide it was pressed: the button says "Show it". The test reads a fixed picture of the app, so the part is still seen in the screen |
 | `value` | a colour of the app opened to change it |
 | `space`, `look`, `sizes`, `colours` | the app's look: spaces, corners, text sizes, all colours |
 | `all`, `allknown` | See all; the same after the studio was told a column of 9 px |
-| `preview`, `variants` | those two views |
-| `check`, `mark` | Check; Check with a finding chosen |
-| `zoom`, `zoomtoo`, `lapzoom` | larger by two steps, by five, and the laptop by one (full window only) |
+| `preview`, `variants` | those two views. In a narrow window `variants` shows the ones that "More below" goes on to |
+| `check`, `mark`, `good` | Check; Check with a finding chosen; what is good, opened |
+| `zoom`, `zoomtoo`, `lapzoom` | larger by two steps, by five, and the laptop by one (full window only). What has no room is cut |
 | `known`, `larger`, `smaller` | told a column of 9 px; then one step larger, one smaller (full window only) |
 
 The app is always called "A recipe app" in the bar. That comes from the test data.
@@ -120,7 +120,7 @@ The piece for `crop.mjs` is in px of the screen, as in the report. For pictures 
 
 **What it can't tell you.** The tool lays the drawing out as the app does, as far as that is known. It is not the app. It does not measure whether colours fit or can be read, wording, hover, scrolling or how a press feels. Of these it knows only a little: that what is chosen has one look, that no name is a file name, that no box has a strip on its edge. It measures the box of a sign and not the drawing in it.
 
-Where rules 1 and 11 pull apart, the tool keeps to rule 1: the ask field ends with the screens, so it moves when one zooms or when the screens change size. The tool does not report that. Look at it yourself.
+The ask field is as wide as the canvas, and not as the screens over it. So it does not move when one zooms, or when the screens change size, and the tool reports it if it does. In See all and in Variants there is no panel: the canvas is wider there, and the field with it.
 
 ## When to add a rule to the tool
 

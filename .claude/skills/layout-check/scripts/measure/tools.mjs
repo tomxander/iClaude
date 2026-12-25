@@ -4,8 +4,8 @@
 /**
  * Finds the studio's parts in the page. `about` says what is on show: `name`
  * of the state, `columns`, `size` of a column and row, `rows`, `isTyping`,
- * `perRow` in See all, the `files` of its screens by name, and what the `app`
- * has that a rule can count on.
+ * `isFirst` in the moment before the studio has measured a column, the `files`
+ * of its screens by name, and what the `app` has that a rule can count on.
  */
 export function toolsOf(about) {
   /** The rules that hold too while someone types and the fields are larger. */
@@ -47,6 +47,11 @@ export function toolsOf(about) {
 
     return range.getBoundingClientRect()
   }
+  /** Words with less room than they take, be it by a part of a pixel. */
+  const isCut = words =>
+    getComputedStyle(words).display !== 'inline' &&
+    (words.scrollWidth > words.clientWidth + 1 ||
+      (words.matches('.t') && inked(words).width > at(words).width + 0.2))
   const isClear = colour => /^(transparent|rgba\(.*, 0\))$/.test(colour)
   /** Whether a part itself is seen: it has a fill or an edge. */
   const isSeen = part => {
@@ -76,14 +81,14 @@ export function toolsOf(about) {
   const ask = by('asking')
 
   const isAll = /^all/.test(name)
-  const isChecking = /^(check|mark)$/.test(name)
+  const isChecking = /^(check|mark|good)$/.test(name)
   const isVariants = name === 'variants'
   const hasRail = columns >= 128
   const isBeside = columns >= 70
   const boards = canvas ? all('[data-k^="board-"]', canvas) : []
 
   /** What a picture has round its screen: a ring, or room for numbers. */
-  const ring = isVariants ? 5 : isChecking ? 8 : 0
+  const ring = isVariants ? 5 : isAll || about.isFirst ? 0 : 8
   /** The screen itself on a board, without what is drawn round it. */
   const screenOf = board => {
     const picture = all('.svg', board).find(each =>
@@ -111,7 +116,7 @@ export function toolsOf(about) {
   return {
     ...about,
     ...{ found, places, say, all, at, near, middle, short, list, spread },
-    ...{ inked, isClear, isSeen, leavesOf },
+    ...{ inked, isCut, isClear, isSeen, leavesOf },
     ...{ label, by, root, bar, rail, strip, canvas, side, ask },
     ...{ isAll, isChecking, isVariants, hasRail, isBeside, boards, rows },
     screenOf,

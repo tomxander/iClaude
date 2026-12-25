@@ -19,6 +19,7 @@ import type { Stepped } from './change'
 import {
   CLEAR,
   ENTER,
+  LOW_LINE,
   caption,
   cardIn,
   cards,
@@ -48,7 +49,7 @@ import {
   nameOf,
   typedAs,
 } from './names'
-import { room } from './parts'
+import { room, tile } from './parts'
 import type { Kit } from './parts'
 
 /** In place of a value that the next picture tells. */
@@ -311,7 +312,7 @@ function lettering(
 
   return section(
     kit,
-    'Lettering',
+    'Text style',
     <Box flexDirection="column">
       {size !== undefined &&
         setting(
@@ -487,7 +488,15 @@ function spaces($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
 }
 
 const SIDE_NAMES = ['Top', 'Right', 'Bottom', 'Left']
+/** Two by two, as they are read, each called as the sides over them are. */
+const CORNER_PAIRS = [
+  { name: 'Corners at the top', of: [0, 1] },
+  { name: 'Corners at the bottom', of: [3, 2] },
+]
 const CORNER_NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
+
+/** Twelve lines and four names over them have to fit a low window. */
+const LOW_CAPTION = 24
 
 /** Each side and each corner alone. */
 function eachSide($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
@@ -506,7 +515,7 @@ function eachSide($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
         return (
           piece[its] !== undefined && (
             <Box flexDirection="column">
-              {caption(kit, label)}
+              {caption(kit, label, LOW_CAPTION)}
               {SIDES.map((side, at) =>
                 lengthLine($, kit, studio, {
                   id: `${its}-${side}`,
@@ -525,21 +534,23 @@ function eachSide($: EngineInterface, kit: Kit, studio: Studio): RenderElement {
       })}
       {piece.radius !== undefined && (
         <Box flexDirection="column">
-          {caption(kit, 'Corners')}
-          {CORNERS.map((corner, at) =>
-            lengthLine($, kit, studio, {
-              id: `radius-${corner}`,
-              name: CORNER_NAMES[at]!,
-              label: `Corner, ${CORNER_NAMES[at]!.toLowerCase()}`,
-              look: 'radius',
-              edges: [corner],
-              steps: now => cornersOf(tokens, now),
-              picture: PICTURES.corner,
-            }),
-          )}
+          {CORNER_PAIRS.map(({ name, of }) => [
+            caption(kit, name, LOW_CAPTION),
+            ...of.map((at, place) =>
+              lengthLine($, kit, studio, {
+                id: `radius-${CORNERS[at]!}`,
+                name: place === 0 ? 'Left' : 'Right',
+                label: `Corner, ${CORNER_NAMES[at]!.toLowerCase()}`,
+                look: 'radius',
+                edges: [CORNERS[at]!],
+                steps: now => cornersOf(tokens, now),
+                picture: PICTURES.corner,
+              }),
+            ),
+          ])}
         </Box>
       )}
-      {room(kit, 1, 16)}
+      {room(kit, 1, 4)}
     </Box>
   )
 }
@@ -604,7 +615,7 @@ function shadesFor(studio: Studio, id: Painted): Shade[] {
 
 const MOST_SWATCHES = 5
 
-const PAINTED: Record<Painted, string> = { fill: 'Fill', ink: 'Words' }
+const PAINTED: Record<Painted, string> = { fill: 'Fill', ink: 'Text' }
 
 /** The first of the colours in a row, and an arrow to all of them. */
 function colourLine(
@@ -623,7 +634,7 @@ function colourLine(
   return inset(
     kit,
     <Box alignItems="center" gap={0}>
-      {named(kit, PAINTED[id])}
+      {named(kit, PAINTED[id], undefined, LOW_LINE)}
       {room(kit, CLEAR - 2, 1)}
       <Box flexGrow={1} gap={0}>
         {few.map(({ colour, hex, isOn }, at) => [
@@ -723,11 +734,11 @@ function allColours(
             : 'Easy to read here',
         )}
       {!hasWords && room(kit, 1, 8)}
-      {cards(kit, easy.map(card), wide, true)}
+      {cards(kit, easy.map(card), wide)}
       {faint.length > 0 && room(kit, 1, 8)}
       {faint.length > 0 &&
         caption(kit, id === 'fill' ? 'Too faint on these' : 'Too faint here')}
-      {cards(kit, faint.map(card), wide, true)}
+      {cards(kit, faint.map(card), wide)}
       {room(kit, 1, 14)}
       {section(
         kit,
@@ -854,46 +865,46 @@ export function pickedPanel(
     piece.margin !== undefined ||
     piece.gap !== undefined ||
     piece.radius !== undefined
-  const more =
-    like.parts > 1
-      ? `, ${like.parts} alike${like.screens > 1 ? ` on ${like.screens} screens` : ''}`
-      : ''
+  const isMany = like.parts > 1
+  const where = like.screens > 1 ? `, on ${like.screens} screens` : ''
+  const all = like.parts === 2 ? 'Both' : `All ${like.parts}`
+  // How far a change goes, in the line of the hint: the panel stays as high.
+  const reach = (
+    id: string,
+    label: string,
+    whole: string,
+    isOn: boolean,
+    to: boolean,
+  ) =>
+    tile(
+      kit,
+      { id, label, whole, isOn, isSmall: true, high: 26 },
+      () => look($, { isOne: to }),
+    )
 
   return (
     <Box flexDirection="column">
       {heading(
         kit,
         piece.name,
-        `${piece.kind} on ${inWords(oneLine(screen ?? '', 24))}${more}`,
+        isMany && where !== ''
+          ? `${piece.kind}${where}`
+          : `${piece.kind} on ${inWords(oneLine(screen ?? '', 24))}`,
         () => look($, { piece: null, open: null }),
+        isMany && (
+          <Box flexShrink={0} gap={0}>
+            {room(kit, 6, 1)}
+            {reach('reach-all', all, `${all} alike${where}`, !isOne, false)}
+            {room(kit, 2, 1)}
+            {reach('reach-one', 'Only this', 'Only this one', isOne, true)}
+          </Box>
+        ),
       )}
-      {like.parts > 1 &&
-        halves(kit, [
-          {
-            id: 'reach-all',
-            label: like.parts === 2 ? 'Both alike' : `All ${like.parts} alike`,
-            isOn: !isOne,
-            isEdged: false,
-            press: () => look($, { isOne: false }),
-          },
-          {
-            id: 'reach-one',
-            label: 'Only this one',
-            isOn: isOne,
-            isEdged: false,
-            press: () => look($, { isOne: true }),
-          },
-        ])}
-      {like.parts > 1 && room(kit, 1, 14)}
       {isHidden
         ? section(
             kit,
             'Hidden',
-            said(
-              kit,
-              'It is not on the screen now. Show it to change it.',
-              true,
-            ),
+            said(kit, 'Not on the screen. Show it to change it.', true),
           )
         : (opened($, kit, studio) ?? (
             <Box flexDirection="column">
@@ -908,6 +919,8 @@ export function pickedPanel(
                     {piece.ink !== undefined &&
                       colourLine($, kit, studio, 'ink')}
                   </Box>,
+                  undefined,
+                  4,
                 )}
               {hasLetters && lettering($, kit, studio)}
               {hasSpaces && spaces($, kit, studio)}

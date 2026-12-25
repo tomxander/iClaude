@@ -22,7 +22,7 @@ const HELP = `Draws the studio of mods/factory in every state and measures its l
 
   --app cook|seven     one sample app; both where it is left out
   --columns 72,159     widths of the pane in columns
-                       (50,72,110,130,159,180 where it is left out)
+                       (50,72,88,110,130,159,180 where it is left out)
   --cell 9,7           widths of a column in px: ${Object.keys(SIZES).join(', ')},
                        or "unknown" for the first moment, before the studio
                        has measured it (9,7 where it is left out)
@@ -53,7 +53,7 @@ function asked() {
     ;({ values } = parseArgs({
       options: {
         app: { type: 'string' },
-        columns: { type: 'string', default: '50,72,110,130,159,180' },
+        columns: { type: 'string', default: '50,72,88,110,130,159,180' },
         cell: { type: 'string', default: '9,7' },
         state: { type: 'string', default: '' },
         shots: { type: 'string' },

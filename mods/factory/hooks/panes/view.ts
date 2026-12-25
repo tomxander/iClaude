@@ -56,12 +56,20 @@ export async function look(
 
   for (;;) {
     const { value, version } = await $.state.get(VIEW)
+    const before = { ...START, ...value }
+    // How far one went on is of one screen, of the variants, or of all.
+    const isAnew =
+      'isAll' in change ||
+      (before.isAll && ('mode' in change || 'piece' in change)) ||
+      (change.mode !== undefined &&
+        change.mode !== before.mode &&
+        [change.mode, before.mode].includes('variants'))
 
     view = {
       ...START,
       ...value,
       ...(isOther && { pick: 'original' as const }),
-      ...((isTaller || 'pick' in change) && { section: 0 }),
+      ...((isTaller || isAnew || 'pick' in change) && { section: 0 }),
       ...(isLeft && { editing: null }),
       ...('tab' in change && { mode: modeOf(change) }),
       // What a long list was opened for is done with, and a zoom was of a width.

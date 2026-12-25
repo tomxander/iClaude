@@ -62,10 +62,10 @@ export function panel(tools) {
 
   function values() {
     one('number left', lefts(fields))
-    one('number right', rights(fields), right - 15)
-    one('number width', widths(fields), 62)
+    one('number right', rights(fields), right - 12)
+    one('number width', widths(fields), 76)
     one('number height', heights(fields))
-    one('minus', lefts(seen('minus-')), right - 92)
+    one('minus', lefts(seen('minus-')), right - 100)
     one('plus', rights(seen('plus-')), right)
     one('field left', lefts(wideFields), left)
     one('field right', rights(wideFields), right)
@@ -101,7 +101,7 @@ export function panel(tools) {
           say('choice middle', label(tile))
         }
       }
-      const toMinus = right - 92 - at(tiles[2]).right
+      const toMinus = right - 100 - at(tiles[2]).right
 
       if (toMinus < 4.5 && !isTyping) say('choice near minus', toMinus)
       for (let i = 1; i < 3; i++) {
@@ -161,7 +161,8 @@ export function panel(tools) {
 
         for (const inner of all('.svg,.t', tile)) {
           const its = inked(inner)
-          const isSmall = its.width > 1 && its.width < 26
+          // What holds a tile open is as wide as all of it.
+          const isSmall = its.width > 1 && its.width < box.width - 2.5
           const beside = Math.min(
             its.left - box.left - 1,
             box.right - 1 - its.right,
@@ -200,7 +201,7 @@ export function panel(tools) {
 
     one(
       'tiles left',
-      lefts(seenOf('hide', 'reach-all', 'before', 'fix-all', 'variants')),
+      lefts(seenOf('hide', 'before', 'fix-all', 'variants')),
       left,
     )
     if (isBeside) {
@@ -213,7 +214,7 @@ export function panel(tools) {
       'half widths',
       widths(
         seenOf(
-          ...['hide', 'as-it-was', 'reach-all', 'reach-one', 'before'],
+          ...['hide', 'as-it-was', 'before'],
           ...['next', 'fix-all', 'critique', 'variants'],
         ),
       ),
@@ -233,6 +234,47 @@ export function panel(tools) {
       rights(seenOf('fix-').filter(each => !each.closest('[data-k="fix-all"]'))),
       right,
     )
+  }
+
+  // What stands over the first buttons is as near them in every view, and the
+  // letter of a size is in the middle of its line, wherever its picture is.
+  function middles() {
+    const [first] = seenOf('before', 'fix-all', 'variants')
+
+    if (first) {
+      const over = all('.t', side)
+        .map(each => at(each).bottom)
+        .filter(bottom => bottom <= at(first).top)
+      const free = at(first).top - Math.max(...over)
+
+      if (free > 20) say('hole over the buttons', free)
+    }
+
+    for (const field of fields) {
+      let line = field
+      let sign
+
+      while (line !== side && !sign) {
+        line = line.parentElement
+        sign = all('.svg:not([data-empty])', line).find(
+          each => !each.closest('.card') && at(each).width === 28,
+        )
+      }
+      if (!sign) continue
+
+      const source = atob(sign.src.split(',')[1])
+      const [, y, size] =
+        /<text x="0" y="([\d.]+)"[^>]*font-size="([\d.]+)"/.exec(source) ?? []
+
+      if (!y) continue
+
+      // A capital is 0.727 of the size in the font that these are drawn in,
+      // and the letters of the name stand 1.2 px over the middle of their line.
+      const off =
+        at(sign).top + Number(y) - Number(size) * 0.3635 - middle(field) + 1.2
+
+      if (!near(off, 0, 0.8)) say('letter middle', off)
+    }
   }
 
   // Colours: three to a row, from line to line, as far apart.
@@ -300,6 +342,12 @@ export function panel(tools) {
         say('name', words.textContent)
       }
     }
+    // What a person reads or types over: a value as code is neither.
+    for (const words of [...all('.t', side), ...inputs]) {
+      if (/\b(?:clamp|calc|var|min|max)\(/.test(words.textContent)) {
+        say('code', words.textContent.slice(0, 40))
+      }
+    }
     for (const field of inputs) {
       if (field.textContent !== 'Full') continue
 
@@ -316,6 +364,7 @@ export function panel(tools) {
   readyValues()
   namesOfValues()
   edges()
+  middles()
   colours()
   foot()
   wording()

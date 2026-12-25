@@ -31,11 +31,13 @@ export const RULES = {
   'group over the edge': ['The screens begin left of the canvas', PX],
   'first screen off the toolbar line': ['The first screen is off the left line of the toolbar', OFF],
   'variants short of the right line': ['The last variant does not end on the right line', OFF],
-  'all from line to line': ['In See all the screens or the ask field do not reach from line to line', 'px off: screens left, right, field left, right'],
-  'ask edges': ['The ask field does not begin and end with the screens', 'px off left and right'],
+  'all from line to line': ['In See all the screens do not reach from line to line', 'px off left and right'],
+  'ask edges': ['The ask field does not reach from the left line of the canvas to the right one', 'px off left and right'],
+  'status squeezed': ['What is said under the ask field has not as much room over it as under it', 'px over, under'],
   'room for one more': ['There is room for one more screen beside these', 'px to spare'],
   'second row edge': ['The second row begins off the line of the first'],
   'screen cut': ['A screen goes past the right line', PX],
+  'hole between small screens': ['In See all one more screen has room between two', 'gaps in px'],
   gaps: ['Screens are not evenly apart', 'gaps in px'],
   'screens far apart': ['Screens are too far apart', 'gaps in px'],
   'screens too close': ['Less than 15 px between two screens', 'gaps in px'],
@@ -49,10 +51,15 @@ export const RULES = {
   'ask heights': ['The ask field and its button differ in height', PX],
   'ask not on the panels fill': ['The ask field or its button stands on another fill than the panels'],
   'zoom number': ['The zoom number is not the size the screen has', '%'],
-  'zoomed screen without its foot': ['A larger screen has lost its foot', 'height to width'],
+  'cut with no way on': ['A screen is cut, and nothing under it goes on to the rest', 'height to width'],
+  'groups of the strip too close': ['The button for more variants is too near the arrows beside it', 'px between'],
+  'see all in words': ['The way into See all, or back, does not say so in words'],
   'number in the picture': ['A number of a finding lies inside the screen'],
   'no loose number': ['The finding without a place has no number by the name'],
-  'arrow words': ['The words of an arrow are cut or take two lines'],
+  'arrow words': ['The words of an arrow are cut, off the line of their screen, or one line of them wraps'],
+  'arrow alone': ['An arrow has no words that say what leads on'],
+  'more below apart': ['More below does not stand 18 px under what is cut', 'px from there to its middle'],
+  'arrow words apart': ['The words of the arrows do not all stand at one place', 'px from the left and the foot of the screen'],
   'arrow cut': ['An arrow goes past the canvas'],
 
   // The list on the left
@@ -108,6 +115,8 @@ export const RULES = {
   'tiles left': ['Buttons do not begin on the left line of the panel', PX],
   'tiles right': ['Buttons do not end on the right line of the panel', PX],
   'look again': ['The button to look again does not end on the right line', PX],
+  'hole over the buttons': ['Too much is free over the first buttons of the panel', PX],
+  'letter middle': ['The letter of a text size is not in the middle of its line', OFF],
   'half widths': ['Buttons that share a line are not one width', PX],
   'links right': ['Arrows and links do not end on the right line', PX],
   'fixes right': ['The buttons to fix a finding do not end on the right line', PX],
@@ -117,11 +126,13 @@ export const RULES = {
   'foot vs field': ['The last buttons of the panel are not level with the ask field', OFF],
   'foot at edge': ['The last buttons of the panel touch the foot of the window', 'px between'],
   name: ['A name is a code word and not plain words'],
+  code: ['A value is told as code and not as a number'],
   'Full twice': ['The word Full stands twice in one line'],
 
   // From one state to the next
   'start taller than the window': ['The first view does not fit the window', 'px high'],
   'taller than the start': ['The page grows in this state, so it has to scroll', 'px taller'],
+  'jumps aside': ['The chosen screen goes to another place as it is zoomed', 'place in the row, before and after'],
   'goes the wrong way': ['Plus made the screen no larger, or minus no smaller', 'px wide'],
 }
 
@@ -137,6 +148,10 @@ const MOVED = {
   'width-390': 'The switch to the phone',
   'width-1440': 'The switch to the laptop',
   'see-all': 'See all',
+  'zoom-out': 'The minus of the zoom',
+  'zoom-fit': 'The number of the zoom',
+  'zoom-in': 'The plus of the zoom',
+  'state-default': 'As usual',
 }
 
 /** The sentence of a rule, and what its numbers are. */

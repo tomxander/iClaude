@@ -36,8 +36,11 @@ const press = (key: string) => (ui: Ui) => ui.press({ key })
 const post = (ui: Ui, data: unknown, from: string) =>
   ui.post(data as never, { in: from } as never)
 
+const isThere = async (ui: Ui, key: string) =>
+  (await buttons(ui)).some(each => each.key === key)
+
 async function pressIfThere(ui: Ui, key: string) {
-  if ((await buttons(ui)).some(each => each.key === key)) await ui.press({ key })
+  if (await isThere(ui, key)) await ui.press({ key })
 }
 
 /** Picks a part, as a press on it in the picture does. */
@@ -100,6 +103,10 @@ const STATES: Record<string, Way> = {
   preview: press('mode-preview'),
   variants: async ui => {
     await ui.press({ key: 'mode-variants' })
+    // In a narrow window it is among those that one goes on to.
+    for (let page = 0; !(await isThere(ui, 'use-b')) && page < 3; page++) {
+      await pressIfThere(ui, 'look-on')
+    }
     await post(ui, { pick: 'b' }, 'canvas-pick-b')
   },
   check: press('mode-check'),
@@ -108,6 +115,10 @@ const STATES: Record<string, Way> = {
     const mark = (await buttons(ui)).find(each => /^at-/.test(String(each.key)))!
 
     await ui.press({ key: String(mark.key) })
+  },
+  good: async ui => {
+    await ui.press({ key: 'mode-check' })
+    await pressIfThere(ui, 'all-good')
   },
   space: press('part-space'),
   look: press('part-shape'),
@@ -210,8 +221,8 @@ async function print($: Engine, on: On, name: string, go: Way) {
   const ui = await mounted($, 'desktop', { bodyColumns: COLUMNS, bodyRows: 50 })
 
   await drawn(table)
-  // Beside the chat the ruler has the panel to lie over; below it has not.
-  if (CELL !== undefined && COLUMNS >= 70) {
+  // The ruler lies over the panel, which has to be wide enough for it.
+  if (CELL !== undefined && COLUMNS * 7 > 300) {
     await tellCell(ui)
     await drawn(table)
   }

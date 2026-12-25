@@ -21,6 +21,7 @@ export type Aim = {
   at: number // of the part in the file; 0 for a token
   before: number[] // where it was
   value: Amount
+  first: Amount // what the run began with
   run: string // the one step of undo that they are
   reach: string // what they are a change of; with another a new run begins
   until: number
@@ -41,26 +42,31 @@ const find = (file: string, what: Aim['what'], at: number, now: number) => {
   )
 }
 
-/** Notes a press: `step` makes the next value of the one there is now. */
+/**
+ * Notes a press: `step` makes the next value of the one there is now, and is
+ * told what the presses before it began with.
+ */
 export function aimAt<T extends Amount>(
   now: number,
   { file, what, at, reach }: Pick<Aim, 'file' | 'what' | 'at' | 'reach'>,
   from: T,
-  step: (value: T) => T,
+  step: (value: T, first: T) => T,
 ): { aim: Aim; was: T; value: T } {
   const known = find(file, what, at, now)
   const was = (known?.value ?? from) as T
-  const value = step(was)
+  const isOn = known !== undefined && known.reach === reach
+  const first = (isOn ? known.first : was) as T
+  const value = step(was, first)
 
   aims = aims.filter(aim => aim !== known && isLive(aim, now))
 
   const aim: Aim = known ?? {
-    file, what, at, before: [], value, run: '', reach, until: 0, flying: 0,
+    file, what, at, before: [], value, first, run: '', reach, until: 0, flying: 0,
   }
 
   if (aim.run === '' || aim.reach !== reach) aim.run = crypto.randomUUID()
   Object.assign(aim, {
-    value, reach, until: now + TOGETHER_MS, flying: aim.flying + 1,
+    value, first, reach, until: now + TOGETHER_MS, flying: aim.flying + 1,
   })
   aims.push(aim)
 

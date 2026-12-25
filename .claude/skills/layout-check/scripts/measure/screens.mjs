@@ -3,14 +3,18 @@
 /** From edge to edge, evenly apart, at one height, and large enough to read. */
 export function screens(tools) {
   const { say, all, at, near, middle, list, spread } = tools
-  const { name, columns, cell, app, perRow, screenOf, rows, left, right } = tools
-  const { isAll, isVariants, ask } = tools
+  const { name, columns, app, screenOf, rows, left, right } = tools
+  const { isAll, isVariants, ask, canvas } = tools
 
   function firstRow(boards, its) {
     const from = its[0].left
     const to = its.at(-1).right
     const field = at(ask)
 
+    // It stands from line to line in every view, whatever is over it.
+    if (!near(field.left, left, 0.6) || !near(field.right, right, 0.6)) {
+      say('ask edges', list([field.left - left, field.right - right]))
+    }
     if (from < left - 1.5) say('group over the edge', from - left)
     if (!near(from, left, 0.6)) say('first screen off the toolbar line', from - left)
     if (isVariants && boards.length > 1 && !near(to, right, 0.6)) {
@@ -18,21 +22,12 @@ export function screens(tools) {
     }
 
     if (isAll) {
-      const isFull = boards.length >= perRow
+      // It ends on the line, or leaves the place of one more.
+      const isFull = rows.length > 1 || right - to < its[0].width + 15
 
-      if (
-        !near(from, left, 0.6) ||
-        !near(field.left, left, 0.6) ||
-        !near(field.right, right, 0.6) ||
-        (isFull && !near(to, right, 0.6))
-      ) {
-        say(
-          'all from line to line',
-          list([from - left, to - right, field.left - left, field.right - right]),
-        )
+      if (!near(from, left, 0.6) || (isFull && !near(to, right, 0.6))) {
+        say('all from line to line', list([from - left, to - right]))
       }
-    } else if (!near(field.left, from, 0.6) || !near(field.right, to, 0.6)) {
-      say('ask edges', list([field.left - from, field.right - to]))
     }
 
     const isFitted = !/^(all|variants|laptop|lapzoom|zoom|larger|smaller)/.test(name)
@@ -54,9 +49,16 @@ export function screens(tools) {
 
     if (most - least > 1) say('screen sizes', list(widths))
     if (isAll) {
-      const readable = columns >= 128 && cell >= 8 ? 150 : 104
+      // As large as the canvas lets all of those on show be.
+      const fit = (free, each) => Math.floor((free + 24) / (each + 24))
+      const high = at(ask).top - at(canvas).top - 64
+      const isRoomy =
+        fit(right - left, 152) * fit(high, 152 * (844 / 390) + 56) >=
+        tools.boards.length
 
-      if (least < readable || most > 153) say('small screens', list(widths))
+      if (least < (isRoomy ? 150 : 104) || most > 153) {
+        say('small screens', list(widths))
+      }
     } else if (!/lap/.test(name) && least < (columns < 128 ? 160 : 185)) {
       say('screen small', least)
     }
@@ -67,7 +69,7 @@ export function screens(tools) {
     const screen = screenOf(board)
     const over = screen.top - middle(words)
 
-    if (!near(at(words).left, screen.left, 1.6)) {
+    if (!near(at(words).left, screen.left, 0.6)) {
       say('name vs screen', at(words).left - screen.left)
     }
     if (!near(over, 22, 1.6)) say('name height', over)
@@ -92,6 +94,10 @@ export function screens(tools) {
     if (!isAll && gaps.some(gap => gap > most)) {
       say('screens far apart', list(gaps))
     }
+    // One more would stand in the hole, as far from both as they can be.
+    if (isAll && gaps.some(gap => gap > its[0].width + 48)) {
+      say('hole between small screens', list(gaps))
+    }
     if (gaps.some(gap => gap < 15)) say('screens too close', list(gaps))
 
     sizes(its.map(each => each.width))
@@ -110,6 +116,19 @@ export function asking(tools) {
     at(ask).bottom > at(boards[0]).top
   ) {
     say('field over screens')
+  }
+
+  // What is said under the field has as much room over it as under it.
+  const status = all('[data-k="status"] .t', canvas)
+
+  if (status.length === 1 && field) {
+    const { top, bottom } = at(status[0])
+    const over = top - at(field).bottom
+    const under = at(canvas).bottom - bottom
+
+    if (over < 5 || under < 5 || !near(over, under, 3)) {
+      say('status squeezed', list([over, under]))
+    }
   }
 
   for (const use of all('[data-k^="use-"]', canvas)) {
@@ -145,8 +164,9 @@ export function asking(tools) {
 
 /** What is drawn on and round the screens: the zoom, numbers and arrows. */
 export function onScreens(tools) {
-  const { say, all, at, near, label, by, short } = tools
+  const { say, all, at, near, middle, label, by, short, list } = tools
   const { name, app, canvas, boards, screenOf, isAll, isChecking } = tools
+  const { isCut, isVariants } = tools
   const zoom = by('zoom-fit')
 
   if (zoom && /^(known|larger|smaller)$/.test(name) && boards[0]) {
@@ -155,12 +175,40 @@ export function onScreens(tools) {
 
     if (!near(is, told, 2)) say('zoom number', `${told} where it is ${short(is)}`)
   }
-  if (/^(zoom|zoomtoo|larger|smaller)$/.test(name) && boards[0]) {
-    const { width, height } = screenOf(boards[0])
+  // What has no room at its size is cut, and one can go on to see it: under
+  // every screen that is, and not the chosen one alone.
+  for (const board of isAll || isVariants ? [] : boards) {
+    const { width, height } = screenOf(board)
+    const isPhone = height > width
+    const whole = isPhone ? 844 / 390 : 900 / 1440
+    const isLong = all('[data-k^="look-on"],[data-k^="look-back"]', board).length
 
-    if (!near(height / width, 844 / 390, 0.02)) {
-      say('zoomed screen without its foot', height / width)
+    if (height / width < whole - 0.02 && !isLong) {
+      say('cut with no way on', `${label(board)} ${short(height / width)}`)
     }
+  }
+
+  // It stands as far under what is cut in every view and at every size.
+  for (const on of all('[data-k^="look-on"],[data-k^="look-back"]', canvas)) {
+    const own = on.closest('[data-k^="board-"]')
+
+    if (isVariants) continue
+
+    const foot = own
+      ? screenOf(own).bottom
+      : Math.max(...boards.map(each => at(each).bottom))
+    const off = middle(all('.t', on)[0]) - foot
+
+    if (!near(off, 18, 1.5)) say('more below apart', `${label(on)} ${short(off)}`)
+  }
+
+  const more = by('variants')
+  const next = by('screen-before')
+  // The sign of an arrow has so much air in its own picture.
+  const air = 10
+
+  if (more && next && at(next).left + air - at(more).right < 15) {
+    say('groups of the strip too close', at(next).left + air - at(more).right)
   }
 
   // Numbers stand on the edge of a part, or on the line of the names.
@@ -179,18 +227,43 @@ export function onScreens(tools) {
     }
   }
 
+  // The way in and the way back say so in words.
+  const way = by('see-all')
+
+  if (way && way.textContent !== (isAll ? 'Back' : 'See all')) {
+    say('see all in words', way.textContent)
+  }
+
   if (!isAll) return
 
+  const under = []
   for (const arrow of all('.svg', canvas)) {
     if (arrow.dataset.alt !== 'leads on') continue
 
-    const words = all('.t', arrow.parentElement)[0]
-    const isCut =
-      words &&
-      words.scrollWidth > words.clientWidth + 1 &&
-      getComputedStyle(words).display !== 'inline'
+    // The name of the screen, then what leads on, in a line or two.
+    const [, ...lines] = all('.t', arrow.closest('[data-k^="board-"]'))
+    const [words] = lines
 
-    if (words && (at(words).height > 21 || isCut)) say('arrow words', label(words))
+    for (const line of lines) {
+      if (at(line).height > 21 || isCut(line)) say('arrow words', label(line))
+    }
     if (at(arrow).right > at(canvas).right) say('arrow cut')
+    if (!words) {
+      say('arrow alone', label(arrow.closest('[data-k^="board-"]')))
+      continue
+    }
+
+    const screen = screenOf(arrow.closest('[data-k^="board-"]'))
+
+    if (!near(at(words).left, screen.left, 0.6)) {
+      say('arrow words', label(words))
+    }
+    under.push([
+      at(words).left - screen.left,
+      at(words).top - screen.bottom,
+    ])
+  }
+  if (under.some(each => each.some((off, i) => !near(off, under[0][i], 1)))) {
+    say('arrow words apart', under.map(list).join(', '))
   }
 }

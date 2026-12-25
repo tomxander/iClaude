@@ -172,13 +172,14 @@ export function tool(
   isOn: boolean,
   onPress: () => unknown,
   width = 28,
+  why?: () => unknown, // it does nothing now
 ): RenderElement {
   return (
     <Button
       key={id}
       plain
       label={label}
-      onPress={() => void (isOn && onPress())}
+      onPress={() => void (isOn ? onPress() : why?.())}
     >
       <Svg
         source={icon(name, !isOn, width)}

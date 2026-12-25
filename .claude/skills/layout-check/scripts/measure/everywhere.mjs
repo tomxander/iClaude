@@ -42,7 +42,7 @@ export function insideItsBox(tools) {
 
 export function wholeWords(tools) {
   const { say, all, at, label, hasRail, isSeen, inked, leavesOf, root } = tools
-  const isCut = each => each.scrollWidth > each.clientWidth + 1
+  const { isCut } = tools
   const parts = leavesOf(root)
 
   /** How far it is from the end of cut words to the next thing seen. */
@@ -69,11 +69,12 @@ export function wholeWords(tools) {
   }
 
   for (const words of all('.t')) {
-    if (!isCut(words) || getComputedStyle(words).display === 'inline') continue
+    if (!isCut(words)) continue
 
     const mayBeShort =
       words.closest('[data-k="rail"]') ||
       words.closest('[data-k^="board-"],[data-k^="set-"]') ||
+      words.closest('[data-k^="first-line-"]') ||
       (!hasRail && words.closest('[data-k^="job-"],[data-k^="step-"]'))
     const free = freeAfter(words)
 

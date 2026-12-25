@@ -74,7 +74,7 @@ function pressesOn({ pieces }: Studio): Presses {
 /** So many of what does nothing are named, for the list to be read. */
 const MOST_IDLE = 8
 
-/** A job in a few words, for a line that has no more room. */
+/** So much of a job is told. */
 const MOST_JOB = 200
 
 /**
@@ -93,7 +93,7 @@ function previewPanel(
   if (!job) {
     return (
       <Box flexDirection="column">
-        {heading(kit, 'Preview', 'There are no jobs to walk through yet')}
+        {heading(kit, 'Preview', 'There are no jobs to try yet')}
         {pressing(kit, studio)}
       </Box>
     )
@@ -151,12 +151,10 @@ function previewPanel(
     <Box flexDirection="column">
       {heading(
         kit,
-        oneLine(job.job, MOST_JOB),
+        'Preview',
         step < 0
-          ? 'Off the way of this job'
+          ? 'Not a step of this job'
           : `Screen ${step + 1} of ${job.steps.length}`,
-        undefined,
-        true,
       )}
       {start >= 0 &&
         halves(kit, [
@@ -173,6 +171,8 @@ function previewPanel(
           },
         ])}
       {start >= 0 && room(kit, 1, 14)}
+      {/* It can take two lines, and what is over it stays where it is. */}
+      {section(kit, 'The job', said(kit, oneLine(job.job, MOST_JOB)))}
       {text &&
         section(
           kit,
@@ -239,7 +239,7 @@ function pressing(kit: Kit, studio: Studio): RenderElement | false {
     kit,
     leading.length > 0
       ? 'Press any of these on the screen'
-      : 'Nothing on this screen leads on',
+      : 'No button here goes further yet',
     inset(
       kit,
       <Box flexDirection="column">
@@ -257,7 +257,7 @@ function pressing(kit: Kit, studio: Studio): RenderElement | false {
         {leading.length > 0 && idle.length > 0 && room(kit, 1, 10)}
         {idle.length > 0 && (
           <Text size="footnote" dimColor>
-            {`${leading.length > 0 ? 'These do' : 'In the picture these do'} nothing yet: ${idle
+            {`${idle.length > 1 ? 'These do' : 'This does'} nothing yet: ${idle
               .slice(0, MOST_IDLE)
               .map(name => shortened(oneLine(name, 200), 30))
               .join(', ')}${more > 0 ? ` and ${more} more` : ''}.`.replace(
@@ -339,11 +339,12 @@ function variantsPanel(
 
 /** What each kind of fault is called, and what is so where there is none. */
 const FAULTS: Record<Fault['is'], [name: string, none: string]> = {
-  // Dots that a page ends its words in are its own wish, and not told here.
+  // Dots that a page ends its words in are its own wish, and not told here:
+  // so what is said where there is none is of the box alone.
   cut: ['Words are cut off', 'No words run out of their box'],
-  overlap: ['One lies on another', 'Nothing lies on something else'],
-  wide: ['Wider than the screen', 'Every screen fits its width'],
-  uneven: ['A row is uneven', 'What is in a row is even'],
+  overlap: ['Things overlap', 'Nothing overlaps'],
+  wide: ['Wider than the screen', 'Nothing is wider than its screen'],
+  uneven: ['A row is uneven', 'Every row is even'],
 }
 
 /** What was looked at and is as it should be; nothing that was not measured. */
@@ -449,8 +450,79 @@ const isIn = (sent: string, screen: string | undefined, text: string) => {
     : sent.includes(` ${screen}: ${words}`)
 }
 
-/** So many are told in full; of more only the one that is looked at. */
+/** So many are told in full; of more only the one that is looked at, and of
+ * the others the first line. */
 const MOST_TOLD = 3
+
+/** How high the parts of the check are: one in short, and a line of it more. */
+const IN_SHORT = 86
+const LINE_TOLD = 20
+const LETTERS_IN_LINE = 36
+
+/** Its head with the buttons, what stands under the list, and what goes on. */
+const HEAD = 124
+const LIST_END = 116
+const GO_ON = 34
+
+const linesOf = (text: string) => Math.ceil(text.length / LETTERS_IN_LINE)
+
+/**
+ * How many of what was found have room in the panel, whichever of them is told
+ * in full, and whether all can be: the page never grows for them.
+ */
+function roomFor(
+  says: string[],
+  deep: number | undefined, // what the panel has, where that is bounded
+  others: number, // lines of what is missing
+): { count: number; isAllTold: boolean } {
+  if (deep === undefined) {
+    return { count: says.length, isAllTold: says.length <= MOST_TOLD }
+  }
+
+  const free =
+    deep - HEAD - LIST_END - (others > 0 ? 42 + others * LINE_TOLD : 0)
+  const more = says.map(text => (linesOf(text) - 1) * LINE_TOLD)
+  const whole = more.reduce((sum, each) => sum + IN_SHORT + each, 0)
+  const left = free - Math.max(0, ...more)
+  const fits = Math.floor(left / IN_SHORT)
+
+  return says.length <= MOST_TOLD && whole <= free
+    ? { count: says.length, isAllTold: true }
+    : {
+        count:
+          fits >= says.length
+            ? says.length
+            : Math.max(1, Math.floor((left - GO_ON) / IN_SHORT)),
+        isAllTold: false,
+      }
+}
+
+/** What was found, in its own words. */
+const saysOf = (trouble: Trouble): string =>
+  oneLine(
+    trouble.from === 'measure' ? trouble.fault.text : trouble.finding.text,
+    1000,
+  ).replaceAll('`', '')
+
+/** What is as it should be, each with a tick. */
+const ticked = (kit: Kit, good: string[]): RenderElement => {
+  const { Box, Text, Svg } = kit
+
+  return inset(
+    kit,
+    <Box flexDirection="column">
+      {good.map(text => (
+        <Box alignItems="center" gap={0}>
+          {/* In line with the words beside the numbers. */}
+          {room(kit, 4, 24)}
+          <Svg source={sign('tick')} alt="" width={16} height={16} />
+          {room(kit, 10, 24)}
+          <Text size="footnote">{text}</Text>
+        </Box>
+      ))}
+    </Box>,
+  )
+}
 
 function checkPanel(
   $: EngineInterface,
@@ -519,6 +591,29 @@ function checkPanel(
 
   const good = inOrder(studio)
   const again = critique ? 'Look again' : 'Look it all through'
+  const missed = asSentence(oneLine(missing.map(inWords).join(', '), 300))
+  const { count: fits, isAllTold } = roomFor(
+    troubles.map(saysOf),
+    studio.deep,
+    missing.length > 0 ? linesOf(missed) : 0,
+  )
+  const marked = troubles[view.mark ?? 0] ? (view.mark ?? 0) : 0
+  // Those on show are the ones round the one that is looked at.
+  const from = marked - (marked % fits)
+  const to = Math.min(from + fits, troubles.length)
+  const goTo = (at: number) =>
+    void look($, { ...showing(studio, troubles[at]!), piece: null, mark: at })
+
+  if (view.open === 'good' && good.length > 0 && troubles.length > 0) {
+    return (
+      <Box flexDirection="column">
+        {heading(kit, title, hint)}
+        {openedHead(kit, 'All good', '', () => look($, { open: null }))}
+        {room(kit, 1, 4)}
+        {ticked(kit, good)}
+      </Box>
+    )
+  }
 
   return (
     <Box flexDirection="column">
@@ -552,21 +647,16 @@ function checkPanel(
       {troubles.length > 0 && rule(kit)}
       {troubles.length > 0 && room(kit, 1, 7)}
       {troubles.map((trouble, at) => {
+        if (at < from || at >= to) return null
+
         const shown = showing(studio, trouble)
         const isOn = view.mark === at
-        const isTold =
-          troubles.length <= MOST_TOLD ||
-          at === (troubles[view.mark ?? 0] ? (view.mark ?? 0) : 0)
+        const isTold = isAllTold || at === marked
         const name =
           trouble.from === 'measure'
             ? FAULTS[trouble.fault.is][0]
             : (trouble.finding.title ?? PROBLEMS[trouble.finding.area])
-        const says = oneLine(
-          trouble.from === 'measure'
-            ? trouble.fault.text
-            : trouble.finding.text,
-          1000,
-        ).replaceAll('`', '')
+        const says = saysOf(trouble)
         const named = (
           <Box alignItems="center" gap={0}>
             <Svg source={numbered(at + 1)} alt="" width={24} height={24} />
@@ -633,9 +723,7 @@ function checkPanel(
                         ? `${name}, show ${inWords(shown.screen!)}`
                         : `${name}, read it`
                     }
-                    onPress={() =>
-                      void look($, { ...shown, piece: null, mark: at })
-                    }
+                    onPress={() => goTo(at)}
                   >
                     {named}
                   </Button>
@@ -651,8 +739,16 @@ function checkPanel(
                   >
                     {within(
                       kit,
-                      <Box flexDirection="column">
-                        {isTold && <Text size="footnote">{says}</Text>}
+                      <Box
+                        key={`${isTold ? 'told' : 'first-line'}-${at}`}
+                        flexDirection="column"
+                      >
+                        <Text
+                          size="footnote"
+                          {...(!isTold && { wrap: 'truncate-end' as const })}
+                        >
+                          {says}
+                        </Text>
                         <Text size="footnote" dimColor>
                           {whereOf(studio, trouble)}
                         </Text>
@@ -668,36 +764,53 @@ function checkPanel(
           EDGE - OUT,
         )
       })}
+      {troubles.length > fits &&
+        inset(
+          kit,
+          tile(
+            kit,
+            {
+              id: 'more-troubles',
+              label:
+                to < troubles.length
+                  ? `${troubles.length - to} more`
+                  : 'The first ones',
+              isOn: false,
+              isSmall: true,
+              isRow: true,
+              high: 28,
+            },
+            () => goTo(to < troubles.length ? to : 0),
+          ),
+          EDGE - OUT - 1,
+        )}
       {troubles.length > 0 && room(kit, 1, 12)}
       {missing.length > 0 &&
         section(
           kit,
           'Missing',
-          said(kit, asSentence(oneLine(missing.map(inWords).join(', '), 300))),
+          said(kit, missed),
           isOpen &&
             asked($, kit, studio, 'missing', 'Add', () =>
               press($, seen.station, { do: 'missing', seen, missing }),
             ),
         )}
+      {/* Beside what is to be mended it is a line, and there on a press. */}
       {good.length > 0 &&
-        section(
-          kit,
-          'In order',
-          inset(
-            kit,
-            <Box flexDirection="column">
-              {good.map(text => (
-                <Box alignItems="center" gap={0}>
-                  {/* In line with the words beside the numbers. */}
-                  {room(kit, 4, 24)}
-                  <Svg source={sign('tick')} alt="" width={16} height={16} />
-                  {room(kit, 10, 24)}
-                  <Text size="footnote">{text}</Text>
-                </Box>
-              ))}
-            </Box>,
-          ),
-        )}
+        (troubles.length > 0
+          ? section(
+              kit,
+              'All good',
+              room(kit, 1, 1),
+              opener(
+                kit,
+                'all-good',
+                `${good.length} ${good.length === 1 ? 'thing' : 'things'}`,
+                () => look($, { open: 'good' }),
+              ),
+              3,
+            )
+          : section(kit, 'All good', ticked(kit, good)))}
       {studio.isSimpler &&
         looked.length > 0 &&
         section(
