@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, RenderSurface } from 'claude-code'
 
 /** The factory's panes, by the names Claude Code knows them by. */
 export type PaneId = 'factory' | 'studio'
@@ -10,6 +10,21 @@ const SEATS: Record<PaneId, { title: string; columns: number; rows: number }> = 
   factory: { title: 'Factory', columns: 52, rows: 20 },
   // Pictures take all the room there is.
   studio: { title: 'Studio', columns: 120, rows: 60 },
+}
+
+/**
+ * What to ask for now. The desktop app's studio is a canvas between two lists,
+ * which takes the window the person called it in; a terminal's stays beside
+ * the chat.
+ */
+async function seatOf($: EngineInterface, id: PaneId) {
+  const surfaces = await $.session
+    .surfaces()
+    .catch((): RenderSurface[] => [])
+
+  return id === 'studio' && surfaces.includes('desktop')
+    ? { ...SEATS.studio, columns: 160, placement: 'full' as const }
+    : SEATS[id]
 }
 
 /**
@@ -28,7 +43,8 @@ export async function showPane(
   // One behind another pane is only brought forward by opening it anew.
   if (pane) await $.ui.close({ id }).catch(() => undefined)
 
-  const isPlaced = await $.ui.open({ id, ...SEATS[id] }).then(
+  const seat = await seatOf($, id)
+  const isPlaced = await $.ui.open({ id, ...seat }).then(
     opened => opened.isPlaced,
     () => false,
   )
@@ -49,7 +65,7 @@ export async function takeKeys(
   key: string,
 ): Promise<void> {
   try {
-    await $.ui.open({ id, ...SEATS[id], focus: true })
+    await $.ui.open({ id, ...(await seatOf($, id)), focus: true })
     await $.ui.focus({ requestId: id, key })
   } catch {
     // The field is there to be clicked.

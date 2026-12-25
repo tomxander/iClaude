@@ -11,7 +11,8 @@ import type { Mounted, Seat } from './pane'
 import { atTable } from './person'
 import { aWhile, still } from './still'
 
-export const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+/** What draws the studio in tabs; the desktop app has the canvas. */
+export const SURFACES = ['terminal', 'vscode', 'mobile'] as const
 
 export const DESIGN = '/work/.factory/design'
 export const at = (name: string) => `${DESIGN}/screens/${name}.html`

@@ -2,7 +2,10 @@
 // Reads one state of a mockup as Chrome lays it out, and prints it as one line
 // of JSON: the `Capture` of types/index.d.ts.
 //
-//   node capture.mjs <browser> <file> <width> <state> <png|nopng> [question]
+//   node capture.mjs <browser> <file> <width> <state> <png|nopng> [question] [letters]
+//
+// `letters` has the letters of its words come along as shapes, which takes a
+// little longer.
 //
 // A question is `{"value": "8px", "properties": ["padding"]}`: whether Chrome
 // takes the value for any of the properties is answered as `isTaken`. A list
@@ -47,7 +50,9 @@ function questionIn(text) {
   }
 }
 
-function argumentsOf([browser, file, width, state, png, asked]) {
+function argumentsOf([browser, file, width, state, png, ...more]) {
+  const isLettered = more.at(-1) === 'letters'
+  const [asked, ...others] = isLettered ? more.slice(0, -1) : more
   const question = asked === undefined ? undefined : questionIn(asked)
 
   if (
@@ -56,10 +61,11 @@ function argumentsOf([browser, file, width, state, png, asked]) {
     !HEIGHTS[width] ||
     !/^(default|empty|loading|error)$/.test(state) ||
     !/^(no)?png$/.test(png) ||
-    (asked !== undefined && !question)
+    (asked !== undefined && !question) ||
+    others.length > 0
   ) {
     throw new Failure(
-      'usage: capture.mjs <browser> <file> <390|1440> <default|empty|loading|error> <png|nopng> [question]',
+      'usage: capture.mjs <browser> <file> <390|1440> <default|empty|loading|error> <png|nopng> [question] [letters]',
     )
   }
 
@@ -70,6 +76,7 @@ function argumentsOf([browser, file, width, state, png, asked]) {
     state,
     isPng: png === 'png',
     question,
+    isLettered,
   }
 }
 

@@ -57,11 +57,14 @@ const MOST_NAMED = 3
 const MOST_LISTED = 100
 
 type Shot = { screen: string; state: StateName; width: 390 | 1440 }
-type Seen = (Found & { taken?: boolean[] }) | Failed
+/** What one picture shows: `faults` are what is out of place on it. */
+type Look = Found & { faults?: string[]; taken?: boolean[] }
+type Seen = Look | Failed
 
 /**
- * What the contrast check finds in one picture, or why there is none, with
- * what its browser said of the value asked about.
+ * What the contrast check finds in one picture and what its browser measured
+ * to be out of place, or why there is none, with what that browser said of the
+ * value asked about.
  */
 async function look(
   $: EngineInterface,
@@ -75,6 +78,7 @@ async function look(
     ? seen
     : {
         ...contrastIn(screen, seen, `, state "${state}"`),
+        ...(seen.faults && { faults: seen.faults.map(({ text }) => text) }),
         ...(seen.taken !== undefined && { taken: seen.taken }),
       }
 }
@@ -125,11 +129,40 @@ async function lookAtAll(
   return seen
 }
 
-const isFound = (seen: Seen | undefined): seen is Found =>
+const isFound = (seen: Seen | undefined): seen is Look =>
   seen !== undefined && !('failed' in seen)
 
+const DEVICES = { 390: 'phone', 1440: 'laptop' } as const
+
+type LookAt = Look & Pick<Shot, 'state' | 'width'>
+
+/**
+ * What is out of place on a screen, each once: with the widths it shows at,
+ * and the states where it is not so in the one that is there first.
+ */
+function faultsOn(screen: string, found: LookAt[]): string[] {
+  const shown = new Map<string, LookAt[]>()
+
+  for (const each of found) {
+    for (const fault of each.faults ?? []) {
+      shown.set(fault, [...(shown.get(fault) ?? []), each])
+    }
+  }
+
+  return [...shown].map(([fault, looks]) => {
+    const devices = new Set(looks.map(({ width }) => DEVICES[width]))
+    const states = new Set(looks.map(({ state }) => state))
+    const where = [
+      [...devices].join(' and '),
+      ...(states.has('default') ? [] : [[...states].join(' and ')]),
+    ]
+
+    return `${screen} (${where.join(', ')}): ${fault}`
+  })
+}
+
 /** What was found on a screen, each once, with the widths it shows at. */
-function atWidths(found: (Found & { width: number })[]): Found {
+function atWidths(screen: string, found: LookAt[]): Found {
   const widths = new Map<string, number[]>()
 
   for (const { width, problems } of found) {
@@ -139,13 +172,16 @@ function atWidths(found: (Found & { width: number })[]): Found {
   }
 
   return {
-    problems: [...widths].map(([problem, at]) =>
-      // The text it quotes may hold the same words, but only further on.
-      problem.replace(
-        ': the text "',
-        () => `, at ${at.join(' and ')} px: the text "`,
+    problems: [
+      ...[...widths].map(([problem, at]) =>
+        // The text it quotes may hold the same words, but only further on.
+        problem.replace(
+          ': the text "',
+          () => `, at ${at.join(' and ')} px: the text "`,
+        ),
       ),
-    ),
+      ...faultsOn(screen, found),
+    ],
     unmeasured: [...new Set(found.flatMap(({ unmeasured }) => unmeasured))],
   }
 }
@@ -263,8 +299,9 @@ async function takenBy(
 
 /**
  * What only a drawn screen shows, asked once the files are in order: the
- * contrast of every screen in every state it has, at both widths. A screen
- * seen before is not looked at again while nothing it is made of has changed.
+ * contrast of every screen in every state it has, at both widths, and what is
+ * cut off, overlaps or stands out of line on it. A screen seen before is not
+ * looked at again while nothing it is made of has changed.
  */
 async function drawnProblems(
   $: EngineInterface,
@@ -311,16 +348,16 @@ async function drawnProblems(
     seen = await lookAtAll($, home, shots, ask)
     failures = untold(shots, seen)
     for (const name of fresh) {
-      const own = shots.flatMap(({ screen, width }, at) => {
+      const own = shots.flatMap(({ screen, state, width }, at) => {
         const each = seen[at]
 
         if (screen !== name) return []
         if (!isFound(each)) failed.add(name)
 
-        return isFound(each) ? [{ ...each, width }] : []
+        return isFound(each) ? [{ ...each, state, width }] : []
       })
 
-      known.set(name, atWidths(own))
+      known.set(name, atWidths(name, own))
     }
   }
 

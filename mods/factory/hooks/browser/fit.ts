@@ -128,9 +128,53 @@ export function asLongAsFits(
 
   return {
     kept: items.filter(item => !dropped.has(item)),
+    left: room - length,
     leftOut:
       dropped.size > 0
         ? { drawings: count('svg'), texts: count('text'), boxes: count('box') }
         : undefined,
   }
+}
+
+/** Less room than this is too little for a word as shapes. */
+const LEAST_SHAPE = 100
+
+/**
+ * The things of `kept` with the larger words as `draw` has them, for as long
+ * as there is room left. `isWhole` asks for all of them: undefined as soon as
+ * one does not go in, for drawing the rest would be for nothing.
+ */
+export function withShapes(
+  kept: Drawn[],
+  draw: (item: Drawn) => Drawn | undefined,
+  definitions: Map<string, string>,
+  left: number,
+  isWhole: boolean,
+): Drawn[] | undefined {
+  const used = new Set(kept.flatMap(({ uses }) => uses))
+  const taken = new Map<Drawn, Drawn>()
+  const words = kept.filter(({ paint }) => paint.k === 'text')
+
+  for (const item of words.sort((a, b) => byWorth(b, a))) {
+    const isFull = left + item.markup.length < LEAST_SHAPE
+    const other = isFull ? undefined : draw(item)
+
+    if (!other) continue
+
+    const more = other.uses.filter(id => !used.has(id))
+    const length = more.reduce(
+      (sum, id) => sum + definitions.get(id)!.length,
+      other.markup.length - item.markup.length,
+    )
+
+    if (length > left) {
+      if (isWhole) return undefined
+      continue
+    }
+    left -= length
+    more.forEach(id => used.add(id))
+    taken.set(item, other)
+  }
+
+  return kept.map(item => taken.get(item) ?? item)
 }

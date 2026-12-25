@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import type { On, RenderSurface } from 'claude-code'
 
-import { CHROME, browserOn, pictureOf } from '../fixtures/browser'
+import { CHROME, pictureOf } from '../fixtures/browser'
 import { recordApproval } from '../../hooks/line/keep'
 import { engineOver } from '../fixtures/files'
 import type { Files } from '../fixtures/files'
@@ -187,66 +186,6 @@ for (const surface of SURFACES) {
   })
 }
 
-describe('the studio: a desktop on the same machine', () => {
-  const on_ = (
-    on: On,
-    {
-      surfaces = ['desktop'] as RenderSurface[],
-      sysname = 'Darwin',
-      isHosted = false,
-    } = {},
-  ) => {
-    on('session.surfaces', () => ({ value: surfaces }))
-    on('session.machine', () => ({
-      value: {
-        sysname,
-        release: '24',
-        machine: 'arm64',
-        packageManagers: [],
-        runtimes: [],
-      },
-    }))
-    on('session.info', (_$, _e) => ({ value: { isHosted } as never }))
-  }
-
-  const typeIn = async (
-    $: Engine,
-    on: On,
-    given: Parameters<typeof on_>[1],
-    png = PNG,
-  ) => {
-    on_(on, given)
-    const { shots, at: runs } = browserOn(on, shot =>
-      JSON.stringify({ ...answerOf(shot), png }),
-    )
-    const table = await atTable(on, designReady(), {
-      env: { PATH: '/usr/bin' },
-      files: { [CHROME]: '', ...SCREENS },
-    })
-    const ui = await mounted($, 'desktop')
-    await drawn({ ...table, shots, runs })
-    expect(shots.length).toBeGreaterThan(0)
-
-    return (await picture(ui))?.type
-  }
-
-  test('gets the screenshot', async ($, on) => {
-    expect(await typeIn($, on, {})).toBe('Image')
-  })
-  test('a cloud session gets the drawing', async ($, on) => {
-    expect(await typeIn($, on, { sysname: 'Linux' })).toBe('Svg')
-  })
-  test('so does a hosted one', async ($, on) => {
-    expect(await typeIn($, on, { isHosted: true })).toBe('Svg')
-  })
-  test('so does one that looks on at a terminal', async ($, on) => {
-    expect(await typeIn($, on, { surfaces: ['terminal', 'desktop'] })).toBe('Svg')
-  })
-  test('so does one whose picture is too heavy', async ($, on) => {
-    expect(await typeIn($, on, {}, PNG + 'A'.repeat(2_796_300))).toBe('Svg')
-  })
-})
-
 describe('the studio: pictures', () => {
   test('what is drawn is said at once, and the outline is there', async ($, on) => {
     let letGo = () => {}
@@ -363,7 +302,7 @@ describe('the studio: pictures', () => {
           png: PNG,
         })
       })
-      const ui = await mounted($, 'desktop')
+      const ui = await mounted($, 'vscode')
       await drawn(table)
       expect(await words(ui)).toContain('take 1')
       expect(await read(ui)).not.toContain('before the last change')
@@ -392,7 +331,7 @@ describe('the studio: pictures', () => {
         png: PNG,
       })
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
 
     expect(await words(ui)).toContain('take 2')
@@ -406,7 +345,7 @@ describe('the studio: pictures', () => {
         ? { exitCode: 1, stderr: 'the page took longer than 25 seconds to read' }
         : JSON.stringify(answerOf(shot)),
     )
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
     await table.clock.advance(60_000)
     const text = await read(ui)
@@ -486,7 +425,7 @@ describe('the studio: pictures', () => {
         png: PNG,
       })
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
     const text = await read(ui)
 
@@ -784,7 +723,7 @@ describe('the studio: variants', () => {
         ),
       },
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'prev' })
     await ui.press({ key: 'look-c' })
     await drawn(table)
@@ -844,7 +783,7 @@ describe('the studio: approving', () => {
       if (isShut) await held
       return JSON.stringify(answerOf(shot))
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
     isShut = true
     table.files[at('home')] = page(['default', 'by hand'])

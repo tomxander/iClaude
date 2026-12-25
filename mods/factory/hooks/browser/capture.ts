@@ -4,7 +4,9 @@ import type { Capture, Paint, Question, StateName } from '../../types'
 import { NAME_FORM, SCREEN_NAME } from '../docs/brief'
 import { isRecord } from '../line/keep'
 import { statOf } from '../line/place'
+import { lettersFrom } from './letters'
 import type { Folder } from './mockups'
+import { faultsFrom, piecesFrom } from './parts'
 
 /**
  * Names a browser goes by on the path, in the order to try them: Chrome, then
@@ -181,6 +183,8 @@ function captureFrom(text: string): Answered | undefined {
     isPaints(value.paint) &&
     (value.views === undefined ||
       (Array.isArray(value.views) && value.views.every(isPaints))) &&
+    // Taken for none they would let a design through.
+    (value.faults === undefined || faultsFrom(value.faults) !== undefined) &&
     isAnswer(value.isTaken)
     ? answered(value as Capture & { isTaken?: boolean | boolean[] })
     : undefined
@@ -188,11 +192,25 @@ function captureFrom(text: string): Answered | undefined {
 
 function answered({
   isTaken,
+  letters: given,
+  pieces: parts,
+  faults: wrong,
   ...capture
 }: Capture & { isTaken?: boolean | boolean[] }): Answered {
-  return isTaken === undefined
-    ? capture
-    : { ...capture, taken: Array.isArray(isTaken) ? isTaken : [isTaken] }
+  // Without its letters or its parts a picture is still one.
+  const letters = lettersFrom(given)
+  const pieces = piecesFrom(parts)
+  const faults = faultsFrom(wrong)
+
+  return {
+    ...capture,
+    ...(letters && { letters }),
+    ...(pieces && { pieces }),
+    ...(faults && { faults }),
+    ...(isTaken !== undefined && {
+      taken: Array.isArray(isTaken) ? isTaken : [isTaken],
+    }),
+  }
 }
 
 /** Why there is no picture; `isMachine` where no other would do better. */
@@ -218,7 +236,8 @@ function unsaid($: EngineInterface, why: string): string {
 /**
  * Reads one state of a mockup as a browser draws it, at a width. Never throws:
  * `failed` says why there is no picture, in words that end a sentence. The
- * browser that draws it is asked `ask` too, which costs no run of its own.
+ * browser that draws it is asked `ask` too, which costs no run of its own, and
+ * for the `letters` of its words as shapes, which takes a little longer.
  */
 export async function capture(
   $: EngineInterface,
@@ -230,14 +249,16 @@ export async function capture(
     png,
     folder = 'screens',
     ask,
+    letters = false,
   }: {
     root: string
     screen: string
     width: 390 | 1440
     state: StateName
-    png: boolean
+    png?: boolean
     folder?: Folder
     ask?: Question[]
+    letters?: boolean
   },
 ): Promise<Answered | Failed> {
   // A variant's is its screen's with a letter, which a long one has room for.
@@ -262,6 +283,7 @@ export async function capture(
         state,
         png ? 'png' : 'nopng',
         ...(ask && ask.length > 0 ? [JSON.stringify(ask)] : []),
+        ...(letters ? ['letters'] : []),
       ],
       { timeoutMs: TIMEOUT_MS },
     )

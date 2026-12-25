@@ -558,6 +558,15 @@ export async function closeField($: EngineInterface): Promise<void> {
   if (value?.editing) await $.state.set(key, { ...value, editing: null })
 }
 
+/** Forgets the steps on the canvas, of a design that is not at work any more. */
+async function dropEdits($: EngineInterface): Promise<void> {
+  const history = { plugin: 'factory', key: 'history' } as const
+  const canvas = { plugin: 'factory', key: 'canvas' } as const
+
+  if ((await $.state.get(history)).value) await $.state.set(history, null)
+  if ((await $.state.get(canvas)).value) await $.state.set(canvas, null)
+}
+
 /**
  * Puts the line where the panes read it; null once there is none. What a press
  * came to and what Claude was asked were of the line before, though both may
@@ -566,7 +575,10 @@ export async function closeField($: EngineInterface): Promise<void> {
 async function showLine($: EngineInterface, line: Line | null): Promise<void> {
   await dropAnswer($).catch(() => undefined)
   await forgetWithLine($, line).catch(() => undefined)
-  if (line?.station !== 'design') await closeField($).catch(() => undefined)
+  if (line?.station !== 'design') {
+    await closeField($).catch(() => undefined)
+    await dropEdits($).catch(() => undefined)
+  }
   if (line === null) {
     await $.state
       .set({ plugin: 'factory', key: 'words' }, null)

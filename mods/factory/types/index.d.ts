@@ -239,6 +239,7 @@ export type View = {
   piece?: number | null // the picked piece's `at`, on the screen on show
   isOne?: boolean // a change is for the picked part alone, not all like it
   open?: string | null // the setting whose choices are open
+  isMore?: boolean // a long list is shown whole
   zoom?: number | null // else as it fits
   job?: number // of the preview, and the step of it
   step?: number
@@ -427,7 +428,11 @@ export type StudioEdit =
 /** One step of undo: for each file, what stood where, and what stands there. */
 export type Step = {
   told: string // `Start cooking: colour`
-  files: { path: string; splices: { at: number; was: string; is: string }[] }[]
+  files: {
+    path: string
+    splices: { at: number; was: string; is: string }[]
+    none?: 'before' | 'after' // there is no such file then: it is made or removed
+  }[]
 }
 /** The person's own changes, to go back and forth through. */
 export type History = {

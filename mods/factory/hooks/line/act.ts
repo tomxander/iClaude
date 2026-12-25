@@ -24,6 +24,7 @@ import {
   changeScreen,
   checkDesign,
   fixFinding,
+  fixFindings,
   getBrowser,
   makeVariants,
   runCritique,
@@ -973,6 +974,7 @@ export function isDesignAct(action: Pressable): action is DesignAct {
     case 'browser':
     case 'token':
     case 'finding':
+    case 'findings':
     case 'critique':
       return true
   }
@@ -1019,6 +1021,8 @@ export async function actOnPress(
         return await editToken($, place, action)
       case 'finding':
         return await fixFinding($, place, action)
+      case 'findings':
+        return await fixFindings($, place, action)
       case 'critique':
         return await runCritique($, place, action.seen)
     }

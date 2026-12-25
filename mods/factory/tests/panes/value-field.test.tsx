@@ -1189,7 +1189,7 @@ describe('the System tab around a change', () => {
     await atStudio(on, designReady(), {
       files: { [TOKENS]: CSS.replace('}', '--color-accent-pressed: oklch(0.38 0.12 35); --color-placeholder: #a89c92;\n}') },
     })
-    const ui = await atSystem($, 'desktop', { bodyColumns: 80, bodyRows: 50 })
+    const ui = await atSystem($, 'vscode', { bodyColumns: 80, bodyRows: 50 })
     expect(await read(ui)).toContain('hard to read, fails AA')
     expect(await read(ui)).toContain('oklch(0.38 0.12 35)')
   })

@@ -2,18 +2,22 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Finding, Letter, Outcome, Place, StateName } from '../../types'
 import { activeIn } from '../checks/active'
+import { numbered } from '../checks/station-checks'
 import { SCREEN_NAME } from '../docs/brief'
 import { screenNames } from '../docs/files'
+import { withoutNote } from '../docs/variant-notes'
 import {
   BROWSER_SIZE,
   HOW_TO_CHANGE,
   HOW_TO_CHECK,
   HOW_TO_FIX_FINDING,
+  HOW_TO_FIX_FINDINGS,
   HOW_TO_GET_BROWSER,
   HOW_TO_JUDGE,
+  HOW_TO_MIX,
   HOW_TO_VARY,
 } from '../guide/text'
-import { oneLine } from '../guide/unseen'
+import { oneLine, quoted } from '../guide/unseen'
 import { STILL_ASKING, isUnseen, movedOn, sendFor, withoutLine } from './act'
 import type { Seen } from './act'
 import { Why, atWork, changeDesign, failed } from './change-design'
@@ -24,7 +28,8 @@ import {
   noteJudgeAsked,
   noteJudgeDropped,
 } from './critique'
-import { contentPrint, printOf, readLine } from './keep'
+import { addStep, spliceOf } from './history'
+import { contentPrint, fingerprint, printOf, readLine } from './keep'
 import type { Sums } from './keep'
 import { slashed, statOf } from './place'
 
@@ -40,9 +45,12 @@ export type Look = {
   width: 390 | 1440
 }
 
+/** The part of a screen a change is asked for: what of a `Piece` finds it. */
+export type AskedPiece = { name: string; kind: string; tag: string; at: number }
+
 /** What the studio's own buttons do. */
 export type DesignAct =
-  | { do: 'change'; seen: Seen; look: Look; text: string }
+  | { do: 'change'; seen: Seen; look: Look; text: string; piece?: AskedPiece }
   | { do: 'variants'; seen: Seen; look: Look }
   // `print` as `pickPrint` was when the two were drawn
   | { do: 'use'; seen: Seen; look: Look; print: string }
@@ -60,6 +68,8 @@ export type DesignAct =
       isBack?: true
     }
   | { do: 'finding'; seen: Seen; finding: Finding }
+  // `faults` as they are told to the person, each naming its screen
+  | { do: 'findings'; seen: Seen; findings: Finding[]; faults?: string[] }
   | { do: 'critique'; seen: Seen }
 
 const mockup = (screen: string, pick: Look['pick']) =>
@@ -149,6 +159,40 @@ const isGone = ({ screen, pick }: Look) =>
 
 const letterOf = (pick: string) => pick.toUpperCase()
 
+/** The most of a part's own words that goes into a prompt. */
+const LONGEST_NAME = 80
+
+const TAG = /^[a-z][a-z0-9-]{0,39}$/i
+
+/**
+ * Where a part is, for Claude to find it: `the button "Start" (<button>, line
+ * 42 of …)`. Its name is the page's words and not the person's, so it stands
+ * in quotes. The line is named only where the file still has that tag there.
+ */
+async function placeOfPiece(
+  $: EngineInterface,
+  file: string,
+  path: string,
+  { name, kind, tag, at }: AskedPiece,
+): Promise<string> {
+  const words = oneLine(name, LONGEST_NAME)
+  const what = /^[a-z]{1,20}$/i.test(kind) ? kind.toLowerCase() : 'part'
+  const named = `${what} ${words === '' ? 'without words' : quoted(words)}`
+
+  if (!TAG.test(tag)) return `the ${named} in ${path}`
+
+  const html = await $.fs.read(file).catch(() => '')
+  const isStill =
+    at >= 0 && new RegExp(`^<${tag}[\\s/>]`, 'i').test(html.slice(at, at + 50))
+  const line = html.slice(0, at).split('\n').length
+
+  return `the ${named} (<${tag.toLowerCase()}>, ${isStill ? `line ${line} of` : 'in'} ${path})`
+}
+
+/** The variants there are, by their files, for a change that mixes them. */
+const variantsTold = (screen: string, letters: Letter[]) =>
+  `; its variants are ${letters.map(each => `${letterOf(each)}, .factory/${mockup(screen, each)}`).join('; ')}`
+
 /**
  * Asks Claude for a change to what the person looks at. Their words go as they
  * typed them, and are kept for the field until Claude has them.
@@ -156,7 +200,7 @@ const letterOf = (pick: string) => pick.toUpperCase()
 export async function changeScreen(
   $: EngineInterface,
   place: Place,
-  { seen, look, text }: DesignAct & { do: 'change' },
+  { seen, look, text, piece }: DesignAct & { do: 'change' },
 ): Promise<Outcome> {
   if (!(await isThere($, place, look))) return isGone(look)
 
@@ -170,13 +214,22 @@ export async function changeScreen(
       ? `the ${screen} screen`
       : `variant ${letterOf(pick)} of the ${screen} screen`
 
-  const sent = `Change ${what} (${state}, ${width}px): ${text}`
+  const path = mockup(screen, pick)
+  const spot = piece
+    ? `, ${await placeOfPiece($, fileAt(place.home, path), `.factory/${path}`, piece)}`
+    : ''
+  // They may ask for the header of A with the list of B.
+  const letters =
+    pick === 'original' ? await variantsOf($, place.home, screen) : []
+  const beside = letters.length > 0 ? variantsTold(screen, letters) : ''
+
+  const sent = `Change ${what} (${state}, ${width}px${beside})${spot}: ${text}`
 
   return askOf($, place, found.kept, {
     is: 'asked',
     text: sent,
     short: `Claude is changing ${screen}`,
-    how: HOW_TO_CHANGE,
+    how: beside === '' ? HOW_TO_CHANGE : `${HOW_TO_CHANGE} ${HOW_TO_MIX}`,
     asked: {
       what: 'wish',
       typed: 'make the change I asked for',
@@ -234,7 +287,7 @@ export async function makeVariants(
   const { screen } = look
   const [a, b, c] = LETTERS.map(letter => `.factory/${mockup(screen, letter)}`)
 
-  const sent = `Make 3 variants of the ${screen} screen, each a different direction, for me to choose from: ${a}, ${b} and ${c}. Leave the screen itself as it is.`
+  const sent = `Make 3 variants of the ${screen} screen, each a different direction, for me to choose from: ${a}, ${b} and ${c}. Say what each bets on and what it gives up, and recommend one. Leave the screen itself as it is.`
 
   return askOf($, place, found.kept, {
     is: 'asked',
@@ -381,6 +434,63 @@ export async function fixFinding(
   })
 }
 
+/** The most that is named in one request; the rest are counted. */
+const MOST_FIXED = 40
+
+/**
+ * Has Claude mend all that was found in one go: what the critique says, and
+ * what was measured. All of it is cleaned as one finding is, for the critic's
+ * words are a model's and a fault names words of the page.
+ */
+export async function fixFindings(
+  $: EngineInterface,
+  place: Place,
+  { seen, findings, faults = [] }: DesignAct & { do: 'findings' },
+): Promise<Outcome> {
+  const names = (await screenNames($, place.home)).filter(each =>
+    SCREEN_NAME.test(each),
+  )
+  const all = [
+    ...new Set([
+      ...faults.map(fault => oneLine(fault, LONGEST_FINDING)),
+      // One of a screen that is gone since has nothing left to mend.
+      ...findings
+        .filter(({ screen }) => screen === undefined || names.includes(screen))
+        .map(
+          ({ screen, text }) =>
+            `${screen ?? 'the design'}: ${oneLine(text, LONGEST_FINDING)}`,
+        ),
+    ]),
+  ].filter(each => each !== '')
+
+  if (all.length === 0) return failed('There is nothing left to fix.')
+
+  const found = await atWork($, place, seen)
+
+  if ('refused' in found) return failed(found.refused)
+
+  const more = all.length - MOST_FIXED
+  const sent = `Fix all of this in the design, each cause once, and every place like it too:
+${numbered(all.slice(0, MOST_FIXED))}${more > 0 ? `\n${more} more are not named here: have the design judged again after these.` : ''}`
+
+  return askOf($, place, found.kept, {
+    is: 'asked',
+    text: sent,
+    short: 'Claude is fixing all that was found',
+    how: HOW_TO_FIX_FINDINGS,
+    asked: {
+      what: 'wish',
+      typed: 'fix all that was found in the design',
+      wish: {
+        what: 'the fixes',
+        doing: 'Claude is fixing all that was found',
+        sent,
+        was: found.was,
+      },
+    },
+  })
+}
+
 /**
  * Has Claude run the critic. It changes no file, so the design stays as it is,
  * ready too, and can be approved meanwhile.
@@ -419,11 +529,15 @@ export async function runCritique(
   return outcome
 }
 
-/** Whether each file is in the design itself, and not there by a link. */
+/**
+ * Whether each file is in the design itself, and not there by a link; one of
+ * `made`, which is not there yet, goes by the folder it is to be made in.
+ */
 export async function areOwn(
   $: EngineInterface,
   home: string,
   paths: string[],
+  made: string[] = [],
 ): Promise<boolean> {
   const design = await statOf($, fileAt(home, 'design'))
 
@@ -431,12 +545,31 @@ export async function areOwn(
     const file = await statOf($, fileAt(home, path))
     const own = `${slashed(design?.realPath ?? '')}/${path.slice('design/'.length)}`
 
+    if (file === null && made.includes(path)) {
+      const upTo = (whole: string) => whole.slice(0, whole.lastIndexOf('/'))
+      const folder = await statOf($, fileAt(home, upTo(path)))
+
+      if (folder && slashed(folder.realPath ?? '') !== upTo(own)) return false
+      continue
+    }
     if (file?.kind !== 'file' || slashed(file.realPath ?? '') !== own) {
       return false
     }
   }
 
   return true
+}
+
+/** Takes what a variant says of itself out of the copy that becomes a screen. */
+async function dropNote($: EngineInterface, copy: string): Promise<void> {
+  const html = await $.fs.read(copy)
+  const clean = withoutNote(html)
+
+  // What is no UTF-8 would not come back as it was, so it keeps its note.
+  if (clean === html || html.includes('\ufffd')) return
+
+  await $.fs.write(copy, clean)
+  if ((await $.fs.read(copy)) !== clean) throw new Why('the copy was not whole')
 }
 
 /**
@@ -460,6 +593,7 @@ async function putInPlace(
     if (wanted === null || (await contentPrint($, copy)) !== wanted) {
       throw new Why('the copy was not whole')
     }
+    await dropNote($, copy)
     if ((await contentPrint($, to)) !== before) {
       throw new Why('it changed meanwhile')
     }
@@ -521,8 +655,55 @@ export async function useVariant(
     )
   }
 
-  const removed = async () =>
-    (await removeVariants($, home, screen)).length > 0 ? NOT_REMOVED : undefined
+  const main = mockup(screen, 'original')
+  const textsOf = async (paths: string[]) => {
+    const texts = new Map<string, string>()
+
+    for (const path of paths) {
+      const text = await $.fs.read(fileAt(home, path)).catch(() => undefined)
+
+      if (text !== undefined) texts.set(path, text)
+    }
+
+    return texts
+  }
+  const paths = [main, ...all.map(each => mockup(screen, each))]
+  const texts = await textsOf(paths)
+  const first = await fingerprint($, home, 'design').catch(() => undefined)
+
+  /** Has it be undone in one go: the screen as it was, and the variants. */
+  const noted = async () => {
+    const after = await fingerprint($, home, 'design')
+    const left = await textsOf(paths)
+    const files = [...texts].flatMap(([path, was]) => {
+      const is = left.get(path)
+
+      return was === is
+        ? []
+        : [
+            {
+              path,
+              splices: [spliceOf(was, is ?? '')],
+              ...(is === undefined && { none: 'after' as const }),
+            },
+          ]
+    })
+    const told =
+      pick === 'original'
+        ? `${screen}: kept as it was`
+        : `${screen}: ${letterOf(pick)} used`
+
+    if (first !== undefined && files.length > 0) {
+      await addStep($, { told, files }, first, after)
+    }
+  }
+  const removed = async () => {
+    const isLeft = (await removeVariants($, home, screen)).length > 0
+
+    await noted().catch(() => undefined)
+
+    return isLeft ? NOT_REMOVED : undefined
+  }
 
   if (pick === 'original') {
     return changeDesign($, place, seen, {
@@ -538,8 +719,9 @@ export async function useVariant(
   const letter = letterOf(pick)
   const html = await $.fs.read(fileAt(home, mockup(screen, pick)))
 
-  // Asked here as of every page that can be opened: a screen is one.
-  if (activeIn(html).length > 0) {
+  // Asked here as of every page that can be opened: a screen is one, and it is
+  // the variant without its note.
+  if ([html, withoutNote(html)].some(each => activeIn(each).length > 0)) {
     return failed(
       `${letter} holds something the factory does not allow in a mockup, so it was not put in the place of ${screen}. Ask Claude to take it out.`,
     )

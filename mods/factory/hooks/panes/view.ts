@@ -19,6 +19,17 @@ export async function viewOf($: EngineInterface): Promise<View> {
   return { ...START, ...value }
 }
 
+/** What the desktop app's studio shows for a tab named in a command. */
+const MODES = {
+  screens: 'design',
+  flows: 'preview',
+  system: 'design',
+  critique: 'check',
+} as const
+
+const modeOf = ({ mode, tab = 'screens', pick = 'original' }: Partial<View>) =>
+  mode ?? (pick === 'original' ? MODES[tab] : 'variants')
+
 /** The key of the button that was pressed for this, of a tab or a part. */
 const pressedFor = ({ tab, part }: Partial<View>): string | undefined =>
   part !== undefined
@@ -50,6 +61,16 @@ export async function look(
       ...(isOther && { pick: 'original' as const }),
       ...((isTaller || 'pick' in change) && { section: 0 }),
       ...(isLeft && { editing: null }),
+      ...('tab' in change && { mode: modeOf(change) }),
+      // What a long list was opened for is done with, and a zoom was of a width.
+      ...(('part' in change || 'rail' in change) && { isMore: false }),
+      ...('width' in change && { zoom: null }),
+      // Another picture has other parts.
+      ...((isTaller || 'tab' in change || 'mode' in change || 'pick' in change) && {
+        piece: null,
+        open: null,
+        isOne: false,
+      }),
       // A field drawn by a key that was there before has its text of then.
       ...(change.editing && { fields: (value?.fields ?? 0) + 1 }),
       ...change,

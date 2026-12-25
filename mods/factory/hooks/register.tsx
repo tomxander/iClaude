@@ -17,6 +17,7 @@ import { offerTool } from './line/station-tool'
 import { brokenPane, linePane } from './panes/line-pane'
 import { forgetFaults } from './panes/pictures'
 import { noteTurnOver, noteTurnStart, takeUp } from './panes/press'
+import { pressedOn } from './canvas/studio'
 import { studio } from './panes/studio'
 import { runStudio } from './panes/studio-command'
 
@@ -114,9 +115,9 @@ export function register(on: On) {
     })
     await $.command.register({
       name: 'studio',
-      description: 'Look through the factory design: screens, flows, system, critique',
+      description: 'Look at the factory design, change it, try it out and check it',
       argumentHint:
-        'screens | flows | system [part] | critique | <screen> [state] [phone | desktop]',
+        'design | preview | variants | check | <screen> [state] [phone | desktop]',
       immediate: true,
     })
     // With no line the factory has its two commands there, and its tool only
@@ -232,6 +233,12 @@ export function register(on: On) {
   on('ui.render', { component: 'Pane', requestId: 'factory' }, ($, e) =>
     linePane($, e),
   ).catch(($, e) => brokenPane($, e, NOT_READ))
+
+  on('ui.message', { requestId: 'studio' }, async ($, e, next) => {
+    await pressedOn($, e.data)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: 'studio' }, ($, e) =>
     studio($, e),

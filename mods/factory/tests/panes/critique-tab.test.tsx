@@ -304,11 +304,11 @@ describe('the Critique tab', () => {
 test('the marks have the room that letters of a face take', async ($, on) => {
   await atStudio(on)
   await judged($)
-  const widths = async (surface: 'terminal' | 'desktop') =>
+  const widths = async (surface: 'terminal' | 'vscode') =>
     (await (await atCritique($, surface)).findAll({ type: 'Box' })).map(
       ({ props }) => props.width,
     )
-  expect(await widths('desktop')).toContain(7)
+  expect(await widths('vscode')).toContain(7)
   expect(await widths('terminal')).toContain(5)
 })
 

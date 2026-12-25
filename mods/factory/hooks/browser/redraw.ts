@@ -1,8 +1,9 @@
 import type { Capture, Corners, Gradient, Paint, Stroke } from '../../types'
 import { cleanDrawing, colourFrom, escaped, tag } from './clean'
 import type { Attributes, Budget } from './clean'
-import { asLongAsFits, faded, styleShared } from './fit'
+import { asLongAsFits, faded, styleShared, withShapes } from './fit'
 import type { Drawn, Shared } from './fit'
+import { shapeOf } from './shapes'
 
 type Box = Extract<Paint, { k: 'box' }>
 type Text = Extract<Paint, { k: 'text' }>
@@ -10,13 +11,25 @@ type Svg = Extract<Paint, { k: 'svg' }>
 type Rect = { x: number; y: number; w: number; h: number }
 
 /** How much of a page one drawing shows, in px. */
-const SECTION = 1200
+export const SECTION = 1200
 
 /** What is left below the last whole one is shown with it, up to so much. */
 const LEAST_SECTION = 240
 
 /** The most characters of a drawing; the surface refuses one past 131,072. */
 const MOST = 120_000
+
+/** The same for a small one. */
+const MOST_THUMB = 23_999
+
+/** The units to a px that letters are drawn in: the finest that fits. */
+const GRIDS = [8, 4]
+
+/** Words lower than that in a small picture are drawn as bars, in px. */
+const LEAST_READ = 3
+
+/** A page wider than this is a laptop's. */
+const PHONE_WIDEST = 800
 
 /** How many elements a drawing may draw again by reference, in all. */
 const MOST_REPEATS = 5_000
@@ -557,6 +570,68 @@ function drawText(
   )
 }
 
+/**
+ * A text as the shapes of its letters, in units of which `grid` go to a px;
+ * nothing where a letter of it is not known.
+ */
+function drawLetters(
+  text: Text,
+  definitions: Definitions,
+  shared: Shared,
+  { letters, grid }: { letters: Capture['letters']; grid: number },
+): string {
+  const clean = {
+    ...text,
+    // As the letters were asked for: one with its mark is one.
+    s: String(text.s).normalize('NFC'),
+    x: num(text.x),
+    // A browser sets a line on whole pixels, or its letters would be blurred.
+    y: text.turn ? num(text.y) : Math.round(num(text.y)),
+    w: size(text.w),
+    size: size(text.size),
+    spacing: num(text.spacing),
+    wordSpacing: num(text.wordSpacing),
+  }
+  const d = shapeOf(clean, letters, grid, decorationOf(text.decoration))
+
+  if (!d) return ''
+
+  const { gradient } = text
+  const over = gradient?.over && rectOf(gradient.over)
+  const scaled = (rect: Rect): Rect => ({
+    x: rect.x * grid,
+    y: rect.y * grid,
+    w: rect.w * grid,
+    h: rect.h * grid,
+  })
+  const { radial } = gradient ?? {}
+  const fill =
+    (over &&
+      gradientFill(
+        scaled(over),
+        {
+          ...gradient!,
+          ...(radial && {
+            radial: {
+              x: num(radial.x) * grid,
+              y: num(radial.y) * grid,
+              rx: size(radial.rx) * grid,
+              ry: size(radial.ry) * grid,
+            },
+          }),
+        },
+        definitions,
+      )) ??
+    colourFrom(text.color) ??
+    'none'
+
+  return tag('path', {
+    transform: `scale(${Math.round(1e4 / grid) / 1e4})`,
+    fill: shared?.fill === fill ? undefined : fill,
+    d,
+  })
+}
+
 /** What a drawing starts from, where the texts around it share a style. */
 const PLAIN: Attributes = {
   fill: '#000',
@@ -651,14 +726,129 @@ function isBetween(paint: Paint, from: number, to: number): boolean {
   return low >= from && top <= to
 }
 
+/** How words are drawn: as text, or as shapes where their letters are known. */
+type Look = {
+  letters?: Capture['letters']
+  // How many units go to a px, the finest first: the coarsest is as good as
+  // needed, and shorter.
+  grids?: readonly number[]
+  // Words smaller than that are a bar.
+  least?: number
+}
+
+/** Where words stand that are too small to read, in their colour. */
+function drawBar(text: Text): string {
+  const tall = size(text.size) / 2
+
+  return tag('rect', {
+    x: num(text.x),
+    y: num(text.y - tall),
+    width: size(text.w),
+    height: num(tall),
+    rx: num(tall / 2),
+    fill: colourFrom(text.color) ?? 'none',
+    opacity: 0.4,
+  })
+}
+
+/** What shows between two heights of a page, as one drawing of `most`. */
+function drawPage(
+  capture: Capture,
+  { top, w, height }: { top: number; w: number; height: number },
+  shown: { width: number; height: number },
+  most: number,
+  { letters, grids = [], least = 0 }: Look = {},
+) {
+  const paints = capture.paint.filter(paint =>
+    isBetween(paint, top, top + height),
+  )
+  const shared = styleShared(
+    paints.flatMap(paint => (paint.k === 'text' ? [styleOf(paint)] : [])),
+  )
+  const definitions = new Definitions()
+  const budget: Budget = { left: MOST_REPEATS }
+  const isBar = (text: Text) => !(text.size >= least)
+  const draw = (paint: Paint, inner: string): Drawn => ({
+    paint,
+    markup: placed(paint, inner, definitions),
+    uses: definitions.taken(),
+  })
+  const items = paints
+    .map((paint, i): Drawn => {
+      const inner =
+        paint.k === 'box'
+          ? drawBox(paint, definitions)
+          : paint.k === 'text'
+            ? isBar(paint)
+              ? drawBar(paint)
+              : drawText(paint, definitions, shared)
+            : drawSvg(paint, `factory-d${i}`, budget, shared)
+
+      return draw(paint, inner)
+    })
+    .filter(({ markup }) => markup !== '')
+  const page = (defs: string, inner: string) =>
+    tag(
+      'svg',
+      {
+        xmlns: 'http://www.w3.org/2000/svg',
+        ...shown,
+        viewBox: `0 ${top} ${w} ${height}`,
+      },
+      (defs && tag('defs', {}, defs)) +
+        tag('rect', {
+          y: top || undefined,
+          width: w,
+          height,
+          fill: colourFrom(capture.bg) ?? '#fff',
+        }) +
+        (shared && inner ? tag('g', shared, inner) : inner),
+    )
+  const room = most - page(' ', ' ').length
+  const { kept, left, leftOut } = asLongAsFits(items, definitions.made, room)
+  let drawn = kept
+
+  for (const [i, grid] of (letters ? grids : []).entries()) {
+    const shapes = withShapes(
+      kept,
+      ({ paint }) => {
+        if (paint.k !== 'text' || isBar(paint)) return undefined
+
+        const inner = drawLetters(paint, definitions, shared, { letters, grid })
+
+        return inner === '' ? undefined : draw(paint, inner)
+      },
+      definitions.made,
+      left,
+      i < grids.length - 1,
+    )
+
+    if (shapes) {
+      drawn = shapes
+      break
+    }
+  }
+
+  const used = new Set(drawn.flatMap(({ uses }) => uses))
+  const defs = [...definitions.made].filter(([id]) => used.has(id))
+
+  return {
+    svg: page(defs.map(([, each]) => each).join(''), faded(drawn)),
+    kept,
+    leftOut,
+  }
+}
+
 /**
  * Draws one section of a captured screen as an SVG document. Everything in a
  * capture came from a page a model wrote: only shapes, numbers, colours and
- * escaped text go into the drawing.
+ * escaped text go into the drawing. `isDrawn` has the words as the shapes of
+ * their letters, the largest first where there is no room for all.
  */
 export function redraw(
   capture: Capture,
   section: number,
+  { isDrawn = false }: { isDrawn?: boolean } = {},
 ): {
   svg: string
   sections: number
@@ -673,57 +863,45 @@ export function redraw(
   const at = Math.min(Math.max(Math.trunc(num(section)), 0), sections - 1)
   const top = at * SECTION
   const height = at === sections - 1 ? h - top : SECTION
-  const paints = capture.paint.filter(paint =>
-    isBetween(paint, top, top + height),
+  const { svg, kept, leftOut } = drawPage(
+    capture,
+    { top, w, height },
+    { width: w, height },
+    MOST,
+    isDrawn ? { letters: capture.letters, grids: GRIDS } : {},
   )
-  const shared = styleShared(
-    paints.flatMap(paint => (paint.k === 'text' ? [styleOf(paint)] : [])),
-  )
-  const definitions = new Definitions()
-  const budget: Budget = { left: MOST_REPEATS }
-  const items = paints
-    .map((paint, i): Drawn => {
-      const inner =
-        paint.k === 'box'
-          ? drawBox(paint, definitions)
-          : paint.k === 'text'
-            ? drawText(paint, definitions, shared)
-            : drawSvg(paint, `factory-d${i}`, budget, shared)
-
-      return {
-        paint,
-        markup: placed(paint, inner, definitions),
-        uses: definitions.taken(),
-      }
-    })
-    .filter(({ markup }) => markup !== '')
-  const page = (defs: string, inner: string) =>
-    tag(
-      'svg',
-      {
-        xmlns: 'http://www.w3.org/2000/svg',
-        width: w,
-        height,
-        viewBox: `0 ${top} ${w} ${height}`,
-      },
-      (defs && tag('defs', {}, defs)) +
-        tag('rect', {
-          y: top || undefined,
-          width: w,
-          height,
-          fill: colourFrom(capture.bg) ?? '#fff',
-        }) +
-        (shared && inner ? tag('g', shared, inner) : inner),
-    )
-  const room = MOST - page(' ', ' ').length
-  const { kept, leftOut } = asLongAsFits(items, definitions.made, room)
-  const used = new Set(kept.flatMap(({ uses }) => uses))
-  const defs = [...definitions.made].filter(([id]) => used.has(id))
 
   return {
-    svg: page(defs.map(([, each]) => each).join(''), faded(kept)),
+    svg,
     sections,
     ...(leftOut && { leftOut }),
     ...(kept.some(({ paint }) => paint.isRough) && { isRough: true as const }),
   }
+}
+
+/**
+ * The top of a page as a small picture `width` px wide, as much as the screen
+ * it was made for shows of it.
+ */
+export function thumb(capture: Capture, width: number): string {
+  const w = Math.max(size(capture.w), 1)
+  const across = Math.max(size(width), 1)
+  const height = num(w * (w > PHONE_WIDEST ? 900 / 1440 : 844 / 390))
+  const by = across / w
+  const unitsTo = (shown: number) => 1 / Math.max(num(1 / (by * shown)), 0.01)
+  const draw = (least: number) =>
+    drawPage(
+      capture,
+      { top: 0, w, height },
+      { width: across, height: num(height * by) },
+      MOST_THUMB,
+      { letters: capture.letters, grids: GRIDS.map(unitsTo), least: least / by },
+    )
+
+  for (const least of [LEAST_READ, LEAST_READ * 2, LEAST_READ * 4]) {
+    const { svg, leftOut } = draw(least)
+    if (!leftOut) return svg
+  }
+
+  return draw(Infinity).svg
 }

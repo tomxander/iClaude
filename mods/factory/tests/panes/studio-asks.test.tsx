@@ -181,7 +181,7 @@ describe('what was asked for while Claude hands the design over', () => {
 describe('an approval with variants undecided', () => {
   const picked = async ($: Engine, on: Parameters<typeof atStudio>[0]) => {
     const table = await atStudio(on, designReady(), { files: VARIANTS })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'look-b' })
     await drawn(table)
 

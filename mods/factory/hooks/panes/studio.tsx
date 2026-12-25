@@ -19,6 +19,7 @@ import type { Sums } from '../line/keep'
 import { STATIONS, TITLES, isApprovable } from '../line/moves'
 import { placeOf } from '../line/place'
 import { IGNORED } from '../checks/token-ask'
+import { canvasStudio } from '../canvas/studio'
 import { answerIn, contentOf } from './content'
 import type { Content, Shown } from './content'
 import { critiqueTab, isStale } from './critique-tab'
@@ -468,6 +469,16 @@ export async function studio(
         {toLine($, kit)}
       </Box>
     )
+  }
+
+  if (
+    surface === 'desktop' &&
+    placement !== 'widget' &&
+    'Client' in kit &&
+    kit.Svg &&
+    kit.Input
+  ) {
+    return canvasStudio($, e, home, kept, view)
   }
 
   const said = await shownOf($, place, kept)

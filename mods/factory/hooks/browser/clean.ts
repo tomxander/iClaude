@@ -104,6 +104,14 @@ const NAMED: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: '\u00a0',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  euro: '€',
 }
 
 /** Text of markup as it reads; a reference it does not know is dropped. */

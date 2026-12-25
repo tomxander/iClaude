@@ -129,6 +129,49 @@ describe('the drawn check: ready', () => {
   })
 })
 
+describe('the drawn check: what is out of place', () => {
+  const CUT = { is: 'cut', at: 9, text: '"Start cooking" is cut off.' }
+  const TWO = { is: 'overlap', text: '"Total" and "Tip" overlap.' }
+  const withFaults = (faults: object[]) => JSON.stringify({ ...pictureOf(), faults })
+
+  test('each fault keeps the design back once, with where it shows', async ($, on) => {
+    const { shots, line } = await drawn(on, atDesign(), ({ screen, state, width }) =>
+      withFaults([
+        ...(screen === 'home' && width === 390 ? [CUT, CUT] : []),
+        // Of a screen with an empty state as well.
+        ...(screen === 'split' ? [CUT] : []),
+        ...(state === 'empty' ? [TWO] : []),
+      ]),
+    )
+
+    const text = await station($, ready)
+    expect(text).toMatch(/not ready/)
+    expect(text).toContain(
+      '1. home (phone): "Start cooking" is cut off.\n2. split (phone and laptop): "Start cooking" is cut off.\n3. split (phone and laptop, empty): "Total" and "Tip" overlap.',
+    )
+    expect(text).not.toContain('4. ')
+    expect(line()).toEqual(atDesign())
+    // Those the contrast is measured on, and none more.
+    expect(shots).toHaveLength(8)
+
+    // Kept with it: the same design is not looked at again, and is no better.
+    expect(await station($, ready)).toContain('1. home (phone): "Start cooking"')
+    expect(shots).toHaveLength(8)
+  })
+
+  test('they stand beside pale words and pictures that failed', async ($, on) => {
+    await drawn(on, designReady(), ({ screen }) =>
+      screen === 'home'
+        ? JSON.stringify({ ...pictureOf([{ s: 'Pale', color: GREY }]), faults: [CUT] })
+        : { exitCode: 1, stderr: 'down' },
+    )
+
+    expect(await factory($, 'approve')).toMatch(
+      /can’t be approved yet.*1\. The text “Pale” on home is too faint.*2\. home \(phone and laptop\): "Start cooking" is cut off\.\n.*could not be checked for .*: down\./s,
+    )
+  })
+})
+
 describe('the drawn check: what is not known', () => {
   const PHOTO = {
     ...pictureOf([{ s: 'On a photo' }]),

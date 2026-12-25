@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- What scripts/page/pieces.mjs and faults.mjs have to tell: the parts that
+     can be picked, then faults, each beside what looks like one and is none.
+     pieces-real.mjs says what is expected of it. -->
+<HTML lang="en">
+<head>
+<meta charset="utf-8">
+<title>A <b> in a title</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 16px/20px Arial, sans-serif; color: #111; background: #fff; }
+ul { list-style: none; }
+.gone { display: none; }
+.row { display: flex; gap: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.column > * { width: 200px; }
+.short { height: 20px; overflow: hidden; }
+</style>
+</head>
+<body>
+<header class="row" style="padding: 4px 8px"><p>Kitchen</p><nav aria-label="Places"><a href="./home.html#top" title="1 > 0">Home</a></nav></header>
+<main>
+<section data-state="empty"><p>Of another state</p><p style="display: none">Hidden in it</p></section>
+<section data-state="default">
+<div><h1>Fish &amp;
+  chips</h1></div>
+<p>A text with <b>bold</b>, <em>slanted</em> and <a href="recipe.html">linked</a> words <span style="background: rgb(250 200 0 / .5); padding: 0 4px">New</span></p>
+<article style="background: oklch(0.7 0.1 200); border-radius: 12px; padding: 1px 2px 3px 4px"><h2 style="text-align: center; color: #123456">A card</h2><p style="font: 700 14px/18px Arial">Its text</p></article>
+<div class="gone">Not there</div>
+<p style="display: none">Hidden <b>by hand</b></p>
+<div class="row" style="display:none !important"><span>One</span><span>Two</span></div>
+<button style="gap: 6px"><svg width="16" height="16" aria-label="Pan"><title>No</title><path d="M0 0H9"/></svg><span>Start cooking</span></button>
+<button aria-label="Close"><svg width="16" height="16"/></svg></button>
+<button style="display: block">&#8203;</button>
+<p><label for="who">Who eats</label> <input id="who" value="Ann"></p>
+<label>Notes <textarea rows="1">None</textarea></label>
+<p><span class="sr">For listeners</span><img alt="A pan on the fire, seen from above and from the left" width="20" height="20"></p>
+<ul><li style="padding: 2px">Salt</li><li><a style="display: block" href="https://example.com/x.html">Pepper</a></li></ul>
+<form><input name="style"><input name="children"><input name="getAttribute" placeholder="Search"></form>
+</section>
+<section data-state="error">
+<h1>Faults</h1>
+<button style="width: 60px; overflow: hidden; white-space: nowrap; display: block">Start the timer</button>
+<p class="short">Words in two lines of which only the first is there for anyone to read, whatever the width of the page may be, since the box they are in is too low for all of them to be shown in it at once</p>
+<div class="short"><p style="font-size: 32px; line-height: 32px">Chopped</p></div>
+<div style="height: 20px"><p>One<br>below</p></div>
+<p id="under">Total</p>
+<div class="column"><p>Eggs</p><p style="margin-left: 2px">Milk</p><p>Flour</p></div>
+<div class="row"><p style="width: 60px">Mon</p><p style="width: 60px">Tue</p><p style="width: 60px; margin-top: 3px">Wed</p></div>
+<div style="display: grid; grid-template-columns: 100px 100px"><p>a1</p><p>b1</p><p>a2</p><p style="margin-left: 1.5px">b2</p><p>a3</p><p>b3</p></div>
+</section>
+<section data-state="loading">
+<h1 style="font-size: 16px; line-height: 1; height: 16px; overflow: hidden">Fine</h1>
+<p style="width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Ended in dots</p>
+<p style="width: 80px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1">Clamped to one line</p>
+<div style="width: 90px; overflow-x: auto; white-space: nowrap"><p>In a scroller, with more</p></div>
+<p>Five euros<span class="sr"> a month, all of it</span> <span style="position: absolute; left: -9999px">for listeners</span></p>
+<div style="height: 0; overflow: hidden"><p>Folded away</p></div>
+<div style="position: relative; height: 40px"><p>Under a badge</p><b style="position: absolute; left: 0; top: 0">Badge</b></div>
+<p style="font-size: 30px; line-height: 24px">Tight lines</p><p style="font-size: 30px; line-height: 24px">one above another</p>
+<p>Drawn up</p><p style="margin-top: -14px">over it</p>
+<div style="display: grid"><p style="grid-area: 1 / 1">In one</p><p style="grid-area: 1 / 1">cell</p></div>
+<div class="column"><p>Eggs</p><p style="margin-left: 8px">Set in</p><p>Flour</p></div>
+<div class="column"><p>Eggs</p><p style="margin-left: -2px">By eye</p><p>Flour</p></div>
+<div style="display: flex; flex-direction: column; align-items: center"><p style="width: 100px">Eggs</p><p style="width: 104px">Centred</p><p style="width: 100px">Flour</p></div>
+<div class="row"><b>Title</b><small style="margin-top: 3px">small print</small><b>Title</b></div>
+<div class="row"><b style="margin-top: 3px; font-size: 13px">9:20</b><b>Onions</b><b>Now</b></div>
+<div class="short" style="position: relative; height: 30px"><p>Words that go on for more lines than there is room for, which the shade at their foot tells of</p><div style="position: absolute; inset: 10px 0 0; background: linear-gradient(transparent, #fff)"></div></div>
+<div class="row" style="align-items: center"><p style="font-size: 12px">On</p><p style="font-size: 16px; line-height: 24px">one</p><p>middle</p></div>
+<p><a style="overflow: hidden; font-size: 10px"><span style="display: inline-block; font-size: 30px; line-height: 1">Not cut by a line</span></a></p>
+<div style="overflow: hidden; width: 120px"><div class="row" style="width: 300px; transform: translateX(-20px)"><p style="width: 90px">First slide</p><p style="width: 90px">Second slide</p></div></div>
+<div style="overflow: hidden; width: 80px; height: 40px"><p style="transform: rotate(-20deg); width: 120px">On a ribbon</p></div>
+</section>
+</main>
+<div style="background: #eee">Below all states</div>
+</body>
+</HTML>

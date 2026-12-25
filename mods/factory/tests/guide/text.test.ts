@@ -2,6 +2,9 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { parseBrief } from '../../hooks/docs/brief'
 import {
+  HOW_TO_CHANGE,
+  HOW_TO_FIX_FINDING,
+  HOW_TO_FIX_FINDINGS,
   standingText,
   stationLine,
   stationPrompt,
@@ -141,6 +144,19 @@ describe('what sets Claude going', () => {
     expect(stationPrompt(atBrief(), '/work')).toMatch(
       /most important device is not the only one.*unless they rule it out/s,
     )
+  })
+
+  test('at Brief it asks once for what they like, and what about it', () => {
+    const text = stationPrompt(atBrief(), '/work')
+
+    expect(text).toMatch(/Ask once.*something they like \(an app, a link, a picture\) and what about it/)
+    expect(text).toMatch(/## Feel\n.*what they like about it; "exactly like" only where they said so/)
+  })
+
+  test('what is said of one place is meant of all like it', () => {
+    for (const how of [HOW_TO_CHANGE, HOW_TO_FIX_FINDING, HOW_TO_FIX_FINDINGS]) {
+      expect(how).toMatch(/every place like it, on all screens and states and at both widths/)
+    }
   })
 
   test('files are written by the tools that show the person what changes', () => {

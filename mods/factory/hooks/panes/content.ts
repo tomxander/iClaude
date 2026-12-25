@@ -617,6 +617,7 @@ const AT_IT: Record<PressAction, (station: Station) => string> = {
   use: () => 'Putting your choice in place and checking the design…',
   token: () => 'Checking the design with the new value…',
   finding: ASKING,
+  findings: ASKING,
   critique: ASKING,
 }
 

@@ -48,7 +48,7 @@ const placeOfKey = (all: Node[], key: string) =>
 
 describe('a picture that failed', () => {
   /** One picture that came, and a change whose picture does not. */
-  const failsLater = async ($: Engine, on: On, surface: RenderSurface = 'desktop') => {
+  const failsLater = async ($: Engine, on: On, surface: RenderSurface = 'vscode') => {
     let isBroken = false
     const table = await atStudio(on, designReady(), {}, shot =>
       isBroken
@@ -142,7 +142,7 @@ describe('a drawing and what comes beside it', () => {
     const table = await atStudio(on, designReady(), {
       refusesState: key => key === 'pictures' && refusals < 3 && refusals++ < 3,
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
     await table.clock.advance(1000)
     await drawn(table)
@@ -192,7 +192,7 @@ describe('a drawing and what comes beside it', () => {
 
   test('a variant that goes while it is on show gives way to the screen', async ($, on) => {
     const table = await atStudio(on, designReady(), { files: VARIANTS })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'look-b' })
     await drawn(table)
     delete table.files[variantAt('home-b')]
@@ -219,7 +219,7 @@ describe('a drawing and what comes beside it', () => {
         },
       },
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'look-b' })
     await drawn(table)
     expect(await words(ui)).toContain('home-b default')
@@ -239,7 +239,7 @@ describe('a drawing and what comes beside it', () => {
       if (isShut) await never
       return JSON.stringify(answerOf(shot))
     })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'look-a' })
     await drawn(table)
     await ui.press({ key: 'look-b' })
@@ -262,7 +262,7 @@ describe('a drawing and what comes beside it', () => {
 describe('where things stand', () => {
   test('the variants stand right above the picture, with the choice', async ($, on) => {
     const table = await atStudio(on, designReady(), { files: VARIANTS })
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await ui.press({ key: 'look-b' })
     await drawn(table)
     expect(await read(ui)).toContain('Variants:')
@@ -309,7 +309,7 @@ describe('where things stand', () => {
     expect(own.map(({ key }) => key)).toEqual(['next'])
   })
 
-  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+  for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
     test(`a letter goes through the screens on the terminal alone: ${surface}`, async ($, on) => {
       await atStudio(on)
       const ui = await mounted($, surface)
@@ -587,7 +587,7 @@ describe('/studio, in words', () => {
     )
     paneHost(on)
     await studio($, 'home b')
-    const ui = await mounted($, 'desktop')
+    const ui = await mounted($, 'vscode')
     await drawn(table)
     expect(await read(ui)).toContain('● B')
     await studio($, 'part 3')

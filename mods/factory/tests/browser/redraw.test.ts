@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { redraw } from '../../hooks/browser/redraw'
+import { redraw, thumb } from '../../hooks/browser/redraw'
 import type { Capture, Paint } from '../../types'
 
 type Box = Extract<Paint, { k: 'box' }>
@@ -676,5 +676,137 @@ describe('redraw: long screens', () => {
     expect(svg).toContain('Menu')
     expect(svg).not.toContain('Row 2999')
     expect(leftOut!.texts > 0).toBe(true)
+  })
+})
+
+describe('words as shapes', () => {
+  // A square letter, a thin one, a blank, a pair that stands closer, and a
+  // pair that is one letter.
+  const letters = {
+    'Georgia, serif|400||': {
+      em: 1000,
+      of: {
+        a: [500, 'm0 0l400 0 0-500-400 0z'],
+        i: [250, 'm0 0l100 0 0-500-100 0z'],
+        f: [300, 'm0 0l200 0 0-700-200 0z'],
+        ' ': [250, ''],
+        ai: [-100, ''],
+        fi: [500, 'm0 0l450 0 0-700-450 0z'],
+      } as Record<string, [number, string]>,
+    },
+  }
+  const shaped = (...paint: Paint[]) =>
+    redraw(page(paint, { letters }), 0, { isDrawn: true })
+  const pathOf = (more: Partial<Text>) =>
+    / d="([^"]*)"/.exec(shaped(text({ x: 0, y: 40, ...more })).svg)?.[1]
+
+  test('a text is one path, each letter where the one before ends', () => {
+    // 16 px to the em and 8 units to the px: 500 is 64 units.
+    expect(pathOf({ s: 'aa', w: 16 })).toBe('m0 320h51v-64h-51zm64 0h51v-64h-51z')
+    const { svg } = shaped(text({ s: 'aa', w: 16 }))
+    expect(svg).toContain('transform="scale(0.125)"')
+    expect(svg).toContain('fill="rgb(0, 0, 0)"')
+    expect(svg).not.toMatch(/<text|<use|<symbol|font/)
+    expect(isWellFormed(svg)).toBe(true)
+  })
+
+  test('letters that stand closer or are one are set so', () => {
+    expect(pathOf({ s: 'ai', w: 10.4 })).toMatch(/zm51 0h13v/)
+    expect(pathOf({ s: 'fi', w: 8 })).toMatch(/^m0 320h58v-90h-58z$/)
+    // Set apart, they are two.
+    expect(pathOf({ s: 'fi', w: 12.8, spacing: 2 })).toMatch(/^m0 320h26.*zm54 0h13/)
+  })
+
+  test('a line is as wide as it was measured, and words are kept apart', () => {
+    // 8 px more over two letters: the second is 4 px, or 32 units, further on.
+    expect(pathOf({ s: 'aa', w: 24 })).toMatch(/zm96 0h51/)
+    expect(pathOf({ s: 'a a', w: 26, wordSpacing: 6 })).toMatch(/zm144 0h51/)
+  })
+
+  test('its lines, its cut, its turn and its gradient are kept', () => {
+    expect(pathOf({ s: 'aa', w: 16, decoration: 'underline' })).toMatch(/zm.*h128v8h-128z$/)
+    const { svg } = shaped(
+      text({
+        s: 'a',
+        w: 8,
+        clip: { x: 0, y: 0, w: 50, h: 50, corners: [0, 0, 0, 0] },
+        turn: [0, 1, -1, 0, 0, 0],
+        fade: [[1, 0.5]],
+        gradient: { angle: 90, stops: ['#f00', '#00f'], over: { x: 10, y: 20, w: 100, h: 30 } },
+      }),
+    )
+    expect(svg).toContain('<clipPath')
+    expect(svg).toContain('matrix(0 1 -1 0 0 0)')
+    expect(svg).toContain('opacity="0.5"')
+    // Laid out in the units of the path.
+    expect(svg).toMatch(/<linearGradient[^>]* x1="80" y1="280" x2="880" y2="280"/)
+    expect(isWellFormed(svg)).toBe(true)
+  })
+
+  test('a text with a letter missing stays text as a whole', () => {
+    const all = [
+      text({ s: 'aXa' }),
+      text({ s: 'aa', family: 'Other' }),
+      text({ s: 'aa', isItalic: true }),
+      text({ s: 'aa', variant: 'small-caps' }),
+      text({ s: 'constructor' }),
+    ]
+
+    for (const each of all) {
+      expect(shaped(each).svg).toBe(redraw(page([each]), 0).svg)
+    }
+    // And nothing is a shape that was not asked to be.
+    expect(redraw(page([text({ s: 'aa' })], { letters }), 0).svg).toBe(drawn(text({ s: 'aa' })))
+  })
+
+  test('a font that differs by size has its letters by size', () => {
+    const own = { ...letters, 'Georgia, serif|400|||16': { em: 1000, of: { a: [500, 'm0 0l100 0 0-100z'] as [number, string] } } }
+    const { svg } = redraw(page([text({ s: 'a', w: 8 })], { letters: own }), 0, { isDrawn: true })
+
+    expect(svg).toMatch(/d="m80 320h13v-13z"/)
+  })
+
+  test('without room for all, the largest are shapes and nothing is lost', () => {
+    const wavy = `m0 0${'c10-90 90-10 100-100-10 90-90 10-100 100'.repeat(40)}z`
+    const many = { 'Georgia, serif|400||': { em: 1000, of: { a: [500, wavy] as [number, string] } } }
+    const paint = [
+      text({ s: 'a'.repeat(9), size: 40, w: 180 }),
+      ...Array.from({ length: 100 }, (_, i) => text({ s: 'a'.repeat(20), y: 60 + i, w: 160 })),
+    ]
+    const live = redraw(page(paint, { letters: many }), 0)
+    const { svg, leftOut } = redraw(page(paint, { letters: many }), 0, { isDrawn: true })
+
+    expect(svg.length <= 120_000).toBe(true)
+    expect(leftOut).toBe(live.leftOut)
+    expect(svg.match(/<text|<path/g)).toHaveLength(101)
+    expect(svg).toContain('<text')
+    expect(svg.indexOf('<path') < svg.indexOf('<text')).toBe(true)
+  })
+})
+
+describe('thumb', () => {
+  test('the top of a page, as the screen it is for shows it', () => {
+    const paint = [text({ s: 'Large', size: 40 }), text({ s: 'Below', y: 2000 }), box({ fill: '#123' })]
+    const phone = thumb(page(paint, { h: 3000 }), 120)
+    const laptop = thumb(page(paint, { w: 1440, h: 3000 }), 240)
+
+    expect(phone).toMatch(/^<svg [^>]*width="120" height="259.69" viewBox="0 0 390 844"/)
+    expect(laptop).toMatch(/width="240" height="150" viewBox="0 0 1440 900"/)
+    expect(phone).toContain('Large')
+    expect(phone).not.toContain('Below')
+    expect(isWellFormed(phone)).toBe(true)
+  })
+
+  test('words too small to read are bars in their colour', () => {
+    const svg = thumb(page([text({ s: 'Small', size: 8, color: '#a00' })]), 120)
+
+    expect(svg).not.toContain('Small')
+    expect(svg).toMatch(/<rect x="10" y="36" width="60" height="4" rx="2" fill="#a00" opacity="0.4"/)
+  })
+
+  test('it is never long', () => {
+    const texts = Array.from({ length: 900 }, (_, i) => text({ s: `Row number ${i}`, size: 20, y: i % 800 }))
+
+    expect(thumb(page(texts), 120).length < 24_000).toBe(true)
   })
 })

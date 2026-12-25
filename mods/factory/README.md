@@ -33,10 +33,10 @@ Then type your idea in a sentence. Who it is for and when they use it helps most
 /factory a small recipe app for cooking from the recipes I already have: my grandmother's cards, clippings, things friends told me
 ```
 
-1. **Answer the questions.** There are about three, each with a suggested answer.
+1. **Answer the questions.** There are about three, each with a suggested answer. One is whether there is something you like, an app, a link or a picture, and what about it.
 2. **Read the brief** Claude sums up. Say what is wrong, or type `/factory approve`.
 3. **Wait for the design.** It takes about 20 minutes. If Claude asks to write a file, choose "accept edits", and you can leave it to work.
-4. **Look through it** with `/studio`. Say in the chat or in the studio what should be different, as often as you like.
+4. **Look through it** with `/studio`. Say in the chat or in the studio what should be different, as often as you like. What you say of one place goes for all like it, unless you say only this one.
 5. **Type `/factory approve`.** Claude goes on to build the app from the design.
 
 ## Commands
@@ -51,7 +51,8 @@ Then type your idea in a sentence. Who it is for and when they use it helps most
 | `/factory accept` | keeps app files that changed too early |
 | `/factory end` | ends the line. Brief and design stay; only the factory's own `line.json` goes |
 | `/studio` | shows or hides the design |
-| `/studio screens`, `flows`, `system`, `critique` | opens that tab |
+| `/studio design`, `preview`, `variants`, `check` | opens that part of the studio |
+| `/studio screens`, `flows`, `system`, `critique` | the same by the names of the tabs, in a terminal |
 | `/studio <screen> desktop empty` | opens a screen, as `phone` or `desktop`, in one of its looks |
 
 ## The stations
@@ -66,16 +67,22 @@ Review and Ship are shown in the line and are not there yet.
 
 Two agents work at Design. `factory:designer` draws. `factory:design-critic` scores seven things from 1 to 5 and lists what is wrong. The scores inform you and hold nothing back.
 
-A design is ready for you only when a check passes: every screen of the brief is there, every value comes from the design's own list, no page holds code that a browser would run, and text stands out enough from its background to read (WCAG AA) wherever that could be measured.
+A design is ready for you only when a check passes: every screen of the brief is there, every value comes from the design's own list, no page holds code that a browser would run, nothing measured is out of place (a page that scrolls sideways, words cut off or over other words, an edge a hair off its neighbours'), and text stands out enough from its background to read (WCAG AA) wherever that could be measured.
 
 All of it lies in `.factory/` in your project, as plain files. The screens open in any browser.
 
 ## The studio
 
-- **Screens**: each screen on phone and desktop, in each of its looks. Under it you say what should be different, or have three variants made and pick one.
-- **Flows**: what a person does, step by step, through the screens.
-- **System**: colours, type, spacing, shape and components. Press a value to change it. All screens follow at once. The studio checks the design again, says what became hard to read, and offers the earlier value back.
-- **Critique**: the scores and findings, each with a button to have it mended.
+In the desktop app it is a canvas between two lists: the screens, or the layers of the one in the middle, on the left, and what can be changed on the right.
+
+- **Design**: press a part of a screen to pick it, then change its words, colours, text size, weight, spaces or corners. The choices come from the design's own colours and sizes. A change goes to every part like it, unless you choose only this one. What you set by hand can go back to "As it was" at any time. Undo and redo take your own changes back and forth. With nothing picked, the right side holds the colours, sizes, spaces and corners of the whole app.
+- **Preview**: walk through the screens as someone using the app would.
+- **Variants**: have three versions of a screen drawn. Claude says what each bets on and which one it would pick. Use one, keep the one you have, or ask for a mix: "the header of A with the list of B". Undo brings the screen and the variants back.
+- **Check**: the scores, what the critic found and what was measured to be out of place. Have one thing mended, or all of them.
+
+Under the canvas you ask Claude for anything else. With a part picked, Claude is told which one you mean. Once the design is approved, **Change the design again** stands there: it does what `/factory back design` does.
+
+In the terminal, VS Code and the phone app the same work is in four tabs: **Screens**, **Flows**, **System** and **Critique**. Parts can't be picked there.
 
 ## The rules
 
@@ -112,6 +119,8 @@ All of it lies in `.factory/` in your project, as plain files. The screens open 
 - Many terminals can't show pictures. There you get the words, and the way to open the page in a browser. On Windows and over a remote connection it names the file instead.
 - Where a picture can't be sent, the app gets a simplified drawing. Photos and conic gradients are grey areas. Blurred shadows, filters, masks, blend modes, cut-out shapes and 3D are left out. Cards that only a soft shadow sets apart run together there.
 - Text over a picture can't always be measured. The studio then names it as not checked.
+- Undo covers what you changed on the canvas and the variant you chose. Once Claude changes the design, the earlier steps can't be undone.
+- The canvas shows a drawing of each screen, not a browser. Shadows and photos are left out there, and of a very long page the end. It says so.
 - One pane shows at a time: the line or the studio.
 - After you send a change from the studio, the keys stay in its field. Press Escape or click the chat before you type there.
 - The designer and the critic read files and see no picture. Look at the pages in a browser yourself before you approve.
@@ -141,6 +150,7 @@ node mods/factory/tests/fixtures/record.mjs
 ```
 
 - `capture-real.sh` takes pictures of the fixture pages and checks that no code of a page runs, that nothing outside the design is loaded, that failures are told, that nothing is left behind, and that getting a page ready does not change how it looks. For one page alone: `node mods/factory/tests/fixtures/untouched.mjs <browser> <file> <390|1440> <state>`.
+- `pieces-real.mjs`, which it runs too, checks the parts of a page that can be picked and the faults measured on it. `node mods/factory/tests/fixtures/pieces-real.mjs <browser> <file>...` checks for other mockups too that each part is where the factory says it is in the file.
 - `taken-real.mjs` asks the browser what the factory asks it of values typed in the studio.
 - `record.mjs` writes `tests/fixtures/parts.mjs` anew from `mockups/design/screens/parts.html`, which the suite's drawing tests read. Run the suite after it.
 

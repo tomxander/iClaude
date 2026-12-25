@@ -291,7 +291,7 @@ describe('a critique that runs has a note of its own', () => {
 
   test('a second press while it runs, from an old drawing, asks for no other', async ($, on) => {
     const { table, ui } = await atCritique($, on)
-    const old = await mounted($, 'desktop', wide)
+    const old = await mounted($, 'vscode', wide)
     await Promise.all([ui.press({ key: 'critique' }), old.press({ key: 'critique' })])
     await settled(table)
     expect(table.prompts).toHaveLength(1)

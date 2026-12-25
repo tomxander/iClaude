@@ -18,7 +18,7 @@ const labelOf = ({ screen, state }: Step) =>
   state === 'default' ? screen : `${screen} · ${state}`
 
 /** What a step needs that is not there; as a sentence, and as Claude is told. */
-const lackOf = ({ screen, state }: Step, states: StateName[] | undefined) =>
+export const lackOf = ({ screen, state }: Step, states: StateName[] | undefined) =>
   states && states.length > 0
     ? {
         told: `${screen} has no ${state} state yet`,
@@ -27,7 +27,7 @@ const lackOf = ({ screen, state }: Step, states: StateName[] | undefined) =>
     : { told: `there is no ${screen} screen yet`, named: screen }
 
 /** The states each of these screens has; none for one that is not there. */
-async function statesBy(
+export async function statesBy(
   $: EngineInterface,
   home: string,
   screens: string[],

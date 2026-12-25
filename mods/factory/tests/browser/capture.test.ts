@@ -202,6 +202,33 @@ describe('capture', () => {
     ).toMatch(/could not be read/)
   })
 
+  test('letters are asked for last, and come only where they are letters', async () => {
+    const page = pictureOf()
+    const letters = { 'Charter|400||': { em: 1000, of: { a: [500, 'm0 0l10-5.5z'], ' ': [250, ''], AV: [-80, ''] } } }
+    const ask = [{ value: '8px', properties: ['gap'] }]
+    const { $, runs } = withChrome(() => JSON.stringify({ ...page, letters }))
+
+    expect(await capture($, { ...asked, letters: true })).toEqual({ ...page, letters })
+    expect(runs[0]!.shot.argv.slice(6)).toEqual(['nopng', 'letters'])
+    await capture($, { ...asked, ask, letters: true })
+    expect(runs[1]!.shot.argv.slice(6)).toEqual(['nopng', JSON.stringify(ask), 'letters'])
+
+    // Without them the picture is one all the same.
+    for (const wrong of [
+      'x',
+      { a: { em: 0, of: {} } },
+      { a: { em: 1000, of: { a: [1] } } },
+      { a: { em: 1000, of: { a: ['1', 'm0 0z'] } } },
+      { a: { em: 1000, of: { a: [1, 'm0 0A1 1z'] } } },
+      { a: { em: 1000, of: { a: [1, 'm0 0"/><script>'] } } },
+      { a: { em: 1000, of: { a: [1, `m${'1 '.repeat(20_000)}`] } } },
+      { a: { em: 1000, of: { a: [1, `m${'9'.repeat(400)} 0l1 1z`] } } },
+    ]) {
+      const { $ } = withChrome(() => JSON.stringify({ ...page, letters: wrong }))
+      expect(await capture($, { ...asked, letters: true }), JSON.stringify(wrong).slice(0, 60)).toEqual(page)
+    }
+  })
+
   test('a variant is drawn from its own folder', async () => {
     const { $, runs } = withChrome(() => JSON.stringify(pictureOf()))
 

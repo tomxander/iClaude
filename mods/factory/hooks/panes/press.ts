@@ -9,7 +9,9 @@ import {
 } from '../line/act'
 import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
+import { alone } from '../line/alone'
 import { beginTurn, lookForBegun } from '../line/begin'
+import { noteCanvas, settleCanvas } from '../line/canvas'
 import { noteJudgeTurnOver } from '../line/critique'
 import { finishTried, isLeftOver, noteHand } from '../line/change-design'
 import { isAside } from '../line/going'
@@ -112,6 +114,9 @@ async function carryOut(
         }
   }
 
+  // An edit on the canvas that was begun before is through first.
+  await alone(async () => undefined)
+
   // The button of what comes next may be drawn under a second click.
   const soon = action.do === 'approve' ? await pressedTooSoon($) : undefined
 
@@ -183,19 +188,45 @@ export async function press(
   return true
 }
 
+/** Whether what holds the pane is but a check of the person's own changes. */
+let isOwnCheck = false
+
+/** Whether a press is carried out that an edit on the canvas has to wait for. */
+export async function isHeld($: EngineInterface): Promise<boolean> {
+  return !isOwnCheck && isWorking((await $.state.get(PRESSED)).value)
+}
+
 /**
  * Checks a change of the person's own that a session before this one, or one
- * that was cut short, left at work: nobody else would, and it is not Claude's.
+ * that was cut short, left at work, or that was made on the canvas: nobody
+ * else would, and it is not Claude's. Another may be made meanwhile, and is
+ * then left to be checked. Answers `busy` where something else has the pane.
  */
-export async function takeUp($: EngineInterface): Promise<void> {
-  if (await isChildSession($)) return
+export async function takeUp(
+  $: EngineInterface,
+): Promise<'busy' | 'none' | 'done'> {
+  if (await isChildSession($)) return 'none'
 
   const place = await placeOf($)
+  const begun = await alone(async () => {
+    if (!(await isLeftOver($, place))) return 'none'
+    // Nobody pressed anything, so the pane is not to say that they did.
+    if (isWorking((await $.state.get(PRESSED)).value)) return 'busy'
+    if (!(await take($, 'token', 'design'))) return 'busy'
 
-  if (!(await isLeftOver($, place))) return
-  if (!(await take($, 'token', 'design'))) return
+    isOwnCheck = true
 
-  await settle($, 'token', () => finishTried($, place))
+    return undefined
+  })
+
+  if (begun !== undefined) return begun
+
+  await noteCanvas($, 'checking').catch(() => undefined)
+  await settle($, 'token', () => finishTried($, place), () =>
+    isLeftOver($, place),
+  )
+
+  return 'done'
 }
 
 /** Waits for what a press comes to, and leaves it for the pane to show. */
@@ -203,46 +234,72 @@ async function settle(
   $: EngineInterface,
   action: Pressable['do'],
   work: () => Promise<Outcome & { ms?: number }>,
+  /** Whether it says nothing any more, for the design changed since. */
+  isPast: () => Promise<boolean> = async () => false,
 ): Promise<void> {
   try {
-    const { is, text, short, problems, first, isWarning, ms } = await work()
-    // Counted now: a turn may have begun and ended while the check ran.
-    const { value: turn } = await $.state.get(TURN)
-    const { value: before } = await $.state.get(PRESSED)
-    const line = await lineNow($)
-    // Those are shown by themselves, for as long as they are there.
-    const isShown = straysTold(await straysNow($)) === text
-    const isKept =
-      isAside(action) && before?.answer?.mark === (line && markOf(line))
-    const { version } = await $.state.set(
-      PRESSED,
-      isKept && before?.answer
-        ? {
-            answer: {
-              ...before.answer,
-              ...(is === 'failed' && { note: text }),
-            },
-          }
-        : line && !isShown && text !== ''
-        ? {
-            answer: {
-              is,
-              text: short ?? text,
-              ...(isWarning && { isWarning }),
-              ...(problems && { problems }),
-              ...(first !== undefined && { first }),
-              mark: markOf(line),
-              turn: turn?.count ?? 0,
-            },
-          }
-        : {},
-    )
+    const outcome = await work()
 
-    if (ms !== undefined) dropAfter($, ms, version)
+    await alone(async () =>
+      leave($, action, (await isPast()) ? { is: 'done', text: '' } : outcome),
+    )
   } catch (error) {
+    isOwnCheck = false
     await $.state.set(PRESSED, {}).catch(() => undefined)
     throw error
   }
+}
+
+/** Leaves what a press came to, and has the pane free for the next one. */
+async function leave(
+  $: EngineInterface,
+  action: Pressable['do'],
+  outcome: Outcome & { ms?: number },
+): Promise<void> {
+  const { is, text, short, problems, first, isWarning, ms } = outcome
+  // Counted now: a turn may have begun and ended while the check ran.
+  const { value: turn } = await $.state.get(TURN)
+  const { value: before } = await $.state.get(PRESSED)
+  const line = await lineNow($)
+  // Those are shown by themselves, for as long as they are there.
+  const isShown = straysTold(await straysNow($)) === text
+  const isKept =
+    isAside(action) && before?.answer?.mark === (line && markOf(line))
+  const { version } = await $.state.set(
+    PRESSED,
+    isKept && before?.answer
+      ? {
+          answer: {
+            ...before.answer,
+            ...(is === 'failed' && { note: text }),
+          },
+        }
+      : line && !isShown && text !== ''
+      ? {
+          answer: {
+            is,
+            text: short ?? text,
+            ...(isWarning && { isWarning }),
+            ...(problems && { problems }),
+            ...(first !== undefined && { first }),
+            mark: markOf(line),
+            turn: turn?.count ?? 0,
+          },
+        }
+      : {},
+  )
+
+  if (!isAside(action)) {
+    // A press that did nothing leaves the check of what was done before it.
+    const isChange = (action === 'use' || action === 'token') && is !== 'failed'
+
+    await settleCanvas($, outcome, {
+      isOfCheck: isOwnCheck || isChange,
+      isReady: line?.status.design === 'ready',
+    }).catch(() => undefined)
+  }
+  isOwnCheck = false
+  if (ms !== undefined) dropAfter($, ms, version)
 }
 
 /** Notes that Claude is at work in the main conversation, on `text`. */

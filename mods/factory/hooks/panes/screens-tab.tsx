@@ -20,7 +20,7 @@ import { variantsOf } from '../line/design-acts'
 import type { Look } from '../line/design-acts'
 import type { Sums } from '../line/keep'
 import { rowsOf, rowsWrapped } from './fold'
-import { canOpen, isAtMachine, openFile } from './open-file'
+import { canOpen, openFile } from './open-file'
 import { drawingOf, pictureOf, shotPrint, sizeOf, tryAgain } from './pictures'
 import type { Drawing, Picture } from './pictures'
 import type { Kit } from './parts'
@@ -38,9 +38,6 @@ const NO_BROWSER_HERE =
 const NO_PICTURES = 'This terminal draws no pictures.'
 export const WIDER = 'A wider window shows the whole screen beside the chat.'
 const TOP_ALONE = 'The picture shows the top of this long screen.'
-
-/** Taller than this a desktop draws words in the place of a PNG. */
-const MOST_PNG_SIDE = 4096
 
 /** A cell of a terminal that does not say how large its cells are. */
 const CELL = { width: 8, height: 17 }
@@ -440,24 +437,6 @@ export function picksRow(
   )
 }
 
-/**
- * Whether a desktop that draws this is the machine the screens are on, which
- * alone gets to see a PNG. The app runs on a person's own computer, and a
- * terminal among the surfaces means that this one looks on from elsewhere.
- * Whatever does not settle it reads as no.
- */
-async function isSameMachine($: EngineInterface): Promise<boolean> {
-  try {
-    const { sysname } = await $.session.machine()
-
-    return (
-      /^(Darwin|Windows)/.test(sysname) && (await isAtMachine($, 'desktop'))
-    )
-  } catch {
-    return false
-  }
-}
-
 export type Room = { columns: number; rows: number }
 
 /** The cells a picture takes: seen whole where that leaves it readable. */
@@ -663,11 +642,7 @@ async function drawn(
   const isPng =
     size !== undefined &&
     Image !== undefined &&
-    (surface === 'terminal' ||
-      (surface === 'desktop' &&
-        isWhole &&
-        size.height <= MOST_PNG_SIDE &&
-        (await isSameMachine($))))
+    surface === 'terminal'
 
   if (isPng) {
     const { value: cell } = await $.state.get({
@@ -677,13 +652,7 @@ async function drawn(
 
     return (
       <Box flexDirection="column">
-        <Box
-          alignSelf="flex-start"
-          {...(surface !== 'terminal' && {
-            borderStyle: 'single',
-            borderDimColor: true,
-          })}
-        >
+        <Box alignSelf="flex-start">
           <Image
             source={{ png: capture.png! }}
             alt={alt}

@@ -28,8 +28,21 @@ const SHOWN = 'Studio shown. /studio hides it.'
 
 const TABS: readonly View['tab'][] = ['screens', 'flows', 'system', 'critique']
 
-const isTab = (word: string): word is View['tab'] =>
-  (TABS as readonly string[]).includes(word)
+/** What the desktop app's studio calls its own, as the tabs it is elsewhere. */
+const MODES: Record<string, Partial<View>> = {
+  design: { tab: 'screens' },
+  preview: { tab: 'flows' },
+  variants: { tab: 'screens', mode: 'variants' },
+  check: { tab: 'critique' },
+}
+
+/** What a word alone shows, where it names a tab. */
+const tabNamed = (word: string): Partial<View> | undefined =>
+  Object.hasOwn(MODES, word)
+    ? MODES[word]
+    : TABS.includes(word as View['tab'])
+      ? { tab: word as View['tab'] }
+      : undefined
 
 /** The parts of the System tab, by what a person may call them. */
 const SYSTEM_PARTS = new Map<string, SystemPart>([
@@ -75,7 +88,12 @@ function wordsMean(
   const [first = ''] = words
   let change: Partial<View> = {}
 
-  if (words.length === 1 && isTab(first)) return { change: { tab: first } }
+  const tab = words.length === 1 ? tabNamed(first) : undefined
+
+  // A screen may be called `check`, and is what is meant then.
+  if (tab && (first === tab.tab || !screens.includes(first))) {
+    return { change: tab }
+  }
   if (words.length === 2 && first === 'system' && !screens.includes(first)) {
     const part = SYSTEM_PARTS.get(words[1]!)
 
@@ -101,7 +119,7 @@ function wordsMean(
     } else if (word === 'part') isPart = true
     else {
       return {
-        refused: `There is no ${quoted(word)} in the studio. Type /studio screens, flows, system or critique, or a screen: ${screens.join(', ') || 'there are none yet'}.`,
+        refused: `There is no ${quoted(word)} in the studio. Type /studio design, preview, variants or check, or a screen: ${screens.join(', ') || 'there are none yet'}.`,
       }
     }
   }

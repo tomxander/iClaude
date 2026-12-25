@@ -15,6 +15,7 @@ import {
   withoutLine,
 } from './act'
 import type { Seen } from './act'
+import { alone } from './alone'
 import { critiqueOf, putCritique } from './critique'
 import { isAside, isClaudeAtWork, isWaiting } from './going'
 import { fingerprint, readLine } from './keep'
@@ -165,7 +166,9 @@ async function pruneCritique($: EngineInterface, home: string): Promise<void> {
 
 /**
  * Checks the station at work and has it wait for the person, whoever hands it
- * over: Claude with its tool, or the factory after a change of its own.
+ * over: Claude with its tool, or the factory after a change of its own. The
+ * person may change the design meanwhile: then what was checked is no longer
+ * what is there, and it is called neither ready nor unfit.
  */
 export async function makeReady(
   $: EngineInterface,
@@ -176,31 +179,42 @@ export async function makeReady(
 ): Promise<
   | (Checked & { is: 'unfit' })
   | (Checked & { is: 'ready'; line: Line })
-  | { is: 'refused'; text: string; ignored?: string[] }
+  | { is: 'refused'; text: string; ignored?: string[]; isOutdated?: true }
 > {
   // Taken first: an approval is of the files as they were checked here.
   const print = await fingerprint($, place.home, station)
   const checked = await checkStation($, place.home, station)
 
-  if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
+  return alone(async () => {
+    if ((await fingerprint($, place.home, station)) !== print) {
+      return {
+        is: 'refused',
+        text: `The files of ${TITLES[station]} changed while they were checked, so it is not ready yet. Hand it over again.`,
+        isOutdated: true,
+      }
+    }
+    if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
 
-  const moved = await moveLine($, place, without, line =>
-    line.station === station && isStill(line)
-      ? readyStation(line, print)
-      : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
-  )
+    const moved = await moveLine($, place, without, line =>
+      line.station === station && isStill(line)
+        ? readyStation(line, print)
+        : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
+    )
 
-  if ('refused' in moved) {
-    return { is: 'refused', text: moved.refused, ignored: checked.ignored }
-  }
+    if ('refused' in moved) {
+      return { is: 'refused', text: moved.refused, ignored: checked.ignored }
+    }
 
-  await noteReady($).catch(() => undefined)
-  await noteUnchecked($, moved.line.systemVersion, checked)
-  if (station === 'design') {
-    await pruneCritique($, place.home).catch(() => undefined)
-  }
+    await noteReady($).catch(() => undefined)
+    await noteUnchecked($, moved.line.systemVersion, checked)
+    if (station === 'design') {
+      // Before the next change can note its own.
+      await forgetTried($, place.home).catch(() => undefined)
+      await pruneCritique($, place.home).catch(() => undefined)
+    }
 
-  return { ...checked, is: 'ready', line: moved.line }
+    return { ...checked, is: 'ready', line: moved.line }
+  })
 }
 
 /** A change of the design's files that the factory makes by itself. */
@@ -226,22 +240,42 @@ export type Change = {
   isNone?: true
 }
 
+/** A change that can be made now, with the design at work for it. */
+export type Begun = {
+  wasReady: boolean // and is no more, unless the change is none
+  isAnothers: boolean // another session may be on the design
+  version: number // of the line's record
+  /** Notes it for another session: as made, once `print` is known. */
+  note: (print?: string) => Promise<void>
+  /** Has all but the files as it was, where the change was not made. */
+  takeBack: () => Promise<void>
+}
+
 /**
- * Makes a change to the design for the person, without Claude: takes a design
- * that was ready back to work, makes the change, and checks it and has it wait
- * for them again. Where the change fails, the line is as it was too. What the
- * check finds goes to Claude by a button, for which the answer is `unfit`.
+ * Takes the design to work for a change of the person's own, where it may be
+ * changed now, and notes the change before a file is touched.
  */
-export async function changeDesign(
+export async function beginChange(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-  { make, now, before, after, busy = BUSY, warning, edit, isNone }: Change,
-): Promise<Outcome> {
+  {
+    now,
+    before,
+    busy = BUSY,
+    elsewhere,
+    warning,
+    edit,
+    isNone,
+  }: Omit<Change, 'make' | 'after'> & {
+    /** Why it can't be made where another session may be on it; else it can. */
+    elsewhere?: string
+  },
+): Promise<Begun | { refused: string }> {
   const { home } = place
   const found = await asSeen($, place, seen)
 
-  if ('refused' in found) return failed(found.refused)
+  if ('refused' in found) return found
 
   const { line } = found.kept
   const wasReady = line.status.design === 'ready'
@@ -257,16 +291,19 @@ export async function changeDesign(
     isWaiting(going) ||
     (!wasReady && !isOwn && (await isClaudeAtWork($)))
   ) {
-    return failed(busy)
+    return { refused: busy }
   }
 
   const isAnothers = !isOwn && (await isElsewhere($, line))
+
+  if (isAnothers && elsewhere !== undefined) return { refused: elsewhere }
+
   let { version } = found.kept
 
   if (wasReady && !isNone) {
     const revised = await atWork($, place, seen)
 
-    if ('refused' in revised) return failed(revised.refused)
+    if ('refused' in revised) return revised
 
     version = revised.kept.version
   }
@@ -284,6 +321,8 @@ export async function changeDesign(
   const note = async (print?: string) => {
     if (!isNoted) return
 
+    // The files may be as they were at a check before, whose end is forgotten.
+    finished.delete(`${version} ${print}`)
     await noteTried($, home, {
       version,
       told: now,
@@ -304,12 +343,7 @@ export async function changeDesign(
     }).catch(() => undefined)
   }
 
-  // Before the files change: this session may end at any moment from here.
-  await note()
-
-  try {
-    await make()
-  } catch (error) {
+  const takeBack = async () => {
     // What was noted of a change before this one is as true as it was.
     if (isNoted) {
       await (earlier ? noteTried($, home, earlier) : forgetTried($, home)).catch(
@@ -324,10 +358,44 @@ export async function changeDesign(
           : { line: { ...each, status: { ...each.status, design: 'ready' } } },
       )
     }
+  }
 
-    return failed(
-      `${before}: ${error instanceof Why ? error.message : 'the files could not be written'}. Try again.`,
-    )
+  // Before the files change: this session may end at any moment from here.
+  await note()
+
+  return { wasReady, isAnothers, version, note, takeBack }
+}
+
+/** What to say of a change that was not made. */
+export const notMade = (before: string, error: unknown): string =>
+  `${before}: ${error instanceof Why ? error.message : 'the files could not be written'}. Try again.`
+
+/**
+ * Makes a change to the design for the person, without Claude: takes a design
+ * that was ready back to work, makes the change, and checks it and has it wait
+ * for them again. Where the change fails, the line is as it was too. What the
+ * check finds goes to Claude by a button, for which the answer is `unfit`.
+ */
+export async function changeDesign(
+  $: EngineInterface,
+  place: Place,
+  seen: Seen,
+  { make, after, ...change }: Change,
+): Promise<Outcome> {
+  const { now, before, warning, edit, isNone } = change
+  const { home } = place
+  const begun = await beginChange($, place, seen, change)
+
+  if ('refused' in begun) return failed(begun.refused)
+
+  const { wasReady, isAnothers, version, note, takeBack } = begun
+
+  try {
+    await make()
+  } catch (error) {
+    await takeBack()
+
+    return failed(notMade(before, error))
   }
 
   let told = now
@@ -399,6 +467,17 @@ async function handOver(
   const ignored = ignoredAfter(handed.ignored ?? [], own)
   const warning = ignored ?? faint
 
+  if (handed.is === 'refused' && handed.isOutdated) {
+    // A newer change of the person's own is checked by itself, and tells.
+    if (await isLeftOver($, place)) return { is: 'done', text: '' }
+
+    return {
+      is: 'done',
+      isWarning: true,
+      text: `${told} The files changed while they were checked. ${NOT_CHECKED}`,
+    }
+  }
+
   switch (handed.is) {
     case 'unfit': {
       const first = withWarning(told, ignored)
@@ -428,8 +507,6 @@ async function handOver(
       }
     }
     case 'ready': {
-      await forgetTried($, place.home).catch(() => undefined)
-
       const unchecked =
         'The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.'
 
@@ -463,19 +540,13 @@ export async function isLeftOver(
   return tried !== undefined && !finished.has(`${tried.version} ${tried.print}`)
 }
 
-/**
- * Checks once more a change whose check nobody saw the end of, for the design
- * to be ready or its reasons to be read. The change can be put back still.
- */
-export async function finishTried(
-  $: EngineInterface,
-  place: Place,
-): Promise<Outcome> {
+/** The change that is to be checked, noted as one that is. */
+async function takenUp($: EngineInterface, place: Place) {
   const kept = await readLine($, place)
   const found =
     kept.kind === 'line' ? await ownTry($, place.home, kept) : undefined
 
-  if (kept.kind !== 'line' || !found) return { is: 'done', text: '' }
+  if (kept.kind !== 'line' || !found) return undefined
 
   const tried = heldBy(
     found,
@@ -496,7 +567,23 @@ export async function finishTried(
     finished.add(`${version} ${print}`)
   }
 
-  const { station, systemVersion } = kept.line
+  return { line: kept.line, tried }
+}
+
+/**
+ * Checks once more a change whose check nobody saw the end of, for the design
+ * to be ready or its reasons to be read. The change can be put back still.
+ */
+export async function finishTried(
+  $: EngineInterface,
+  place: Place,
+): Promise<Outcome> {
+  const begun = await alone(() => takenUp($, place))
+
+  if (!begun) return { is: 'done', text: '' }
+
+  const { line, tried } = begun
+  const { station, systemVersion } = line
 
   // The token it was of, where it was of one: said first, as then.
   const own = tried.edits.findLast(({ name }) =>

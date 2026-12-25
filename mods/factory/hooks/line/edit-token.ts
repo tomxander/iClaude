@@ -35,7 +35,7 @@ export async function editsOf($: EngineInterface): Promise<TokenEdit[]> {
 }
 
 /** Notes a change for it to be taken back, or that it was. */
-async function noteEdit(
+export async function noteEdit(
   $: EngineInterface,
   { name, from, to, isBack }: DesignAct & { do: 'token' },
 ): Promise<void> {

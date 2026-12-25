@@ -310,6 +310,8 @@ export function engineOver(
       exists: call(fs.exists),
       stat: call(fs.stat),
       remove: call(fs.remove),
+      copy: call(fs.copy),
+      rename: call(fs.rename),
     },
     store: {
       get: async (key: string, options?: { isVersioned: true }) =>

@@ -10,17 +10,17 @@ You are told the project folder. Read in it `.factory/brief.md`, then under `.fa
 
 ## What is yours to judge
 
-Code has checked, or will check, that files are there and in their form, that values come from tokens that exist, and that text has enough contrast. Don't report those. Judge what it can't measure.
+Code has checked, or will check, that files are there and in their form, that values come from tokens that exist, that text has enough contrast and, where there is a browser, that no page scrolls sideways, no words are cut off or lie over others and no edge is 1 to 3px off its neighbours'. Don't report those. Judge what it can't measure.
 
 First take the brief's person, in their moment, and walk the main job through `flows.md`, screen by screen and state by state. Note where you had to stop, look for something, or guess. Then go through the seven areas:
 
 - **hierarchy** - Does the eye land on what they came for, then on the one main action? What competes with it?
-- **spacing** - Does distance show what belongs together? Is there a rhythm, and is it as dense as the use calls for? Is the desktop layout designed, or a phone stretched or stranded?
+- **spacing** - What is out of line is seen first, so work it out: one left edge, one gap for each level, labels and values on one baseline, icons at the optical centre, nothing that shifts between states. Does distance show what belongs together? Is there a rhythm, and is it as dense as the use calls for? Is the desktop layout designed, or a phone stretched or stranded?
 - **type** - Do the faces suit this app and have separate jobs? Are the steps between sizes clear? Can it be read where it is used?
 - **colour** - Do the roles hold, with the accent kept for what matters? Is the palette this app's own?
-- **consistency** - Do the same things look, behave and read the same on every screen? Do `system.md` and the screens agree?
+- **consistency** - Do the same things look, behave and read the same on every screen, with the same tag and class? Do `system.md` and the screens agree?
 - **accessibility** - Targets under 44px, a control with no name, a focus ring or a field's or button's edge you can't make out, an order that makes no sense read aloud, meaning by colour alone.
-- **flow** - Is it the shortest way there? Do the empty, loading and error states get someone unstuck, in words that help? Do names and numbers carry over from one screen to the next?
+- **flow** - Is it the shortest way there? Do the empty, loading and error states get someone unstuck, in words that help? Do names and numbers carry over from one screen to the next? Is every way to another screen a link to its file, and does no control lead nowhere unsaid?
 
 Then ask the question that runs through all seven: **could this be any app?** Hold the screens against the point of view in `system.md`. A fine statement over generic screens is a finding, and a serious one. So is a memorable element that only decorates.
 
@@ -31,9 +31,10 @@ Then ask whether it would **look finished**. The files tell:
 - a title, a button's label, a field's value or an amount and its unit that breaks or is cut off at 390px, by a count of its letters (about 0.55 of the type size each, 0.65 in a slab or a wide fallback);
 - a grid whose children don't all have a place at 1440px, so that a title or a button slides to the foot of the page;
 - a panel stretched to the window round a few lines, or a desktop third left empty where the person could use something there. A screen with one thing to do may be mostly empty, and a panel may end where its content ends;
-- every control the same outlined box, so that none leads.
+- every control the same outlined box, so that none leads;
+- a box, section, label or ornament nobody asked for, a coloured strip on one edge of a card, or words that are long, technical or claim what the app doesn't keep.
 
-Each is a finding, under type, spacing or hierarchy. Do this count before you give one of those three a 4.
+Each is a finding. Do this count before you give type, spacing or hierarchy a 4.
 
 Where the brief wants one platform, judge that one fully, and the other only for being usable: it needs no more than a sound layout.
 
@@ -62,7 +63,7 @@ At most ten, the one that hurts the person most first. Each says:
 For example: "In the default state the tip buttons are as large and dark as the total, so at the table the eye goes to 15% and not to what each person owes. Set the total at --text-hero and give the tip buttons the outline style." Not: "Improve the visual hierarchy."
 
 - Point at something in the file. If you can't, drop it.
-- One cause is one finding, on the screen where it shows worst; name the other screens in its text.
+- One cause is one finding, on the screen where it shows worst; name in its text every other screen and state that has it.
 - Three that matter beat ten that fill the list. If only two are real, give two. If none is, give none.
 - A taste of yours that the brief doesn't back is not a finding. Neither is a feature the brief leaves out.
 - Mend within the screens there are. Ask for a new screen only where a job in the brief can't be done without one: the person has to look through and approve every one.

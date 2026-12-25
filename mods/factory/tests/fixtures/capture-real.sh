@@ -5,7 +5,8 @@
 #
 # Prints what was read of the recipe at both widths, then checks that a hostile
 # mockup gets nothing, that failures are told, that nothing is left behind, and
-# that getting a page ready to be read does not change how it looks.
+# that getting a page ready to be read does not change how it looks, and that
+# its parts and faults are told as they are.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/../../scripts/capture.mjs"
@@ -70,6 +71,9 @@ for width in 390 1440; do
   done
 done
 check 'another state looks the same once ready' untouched "$recipe" 390 empty
+
+# What can be picked of a page, and what is out of place on it.
+if ! node "$here/pieces-real.mjs" "$browser"; then failed=1; fi
 
 # The hostile page, with a server that writes down whoever calls it.
 node -e '

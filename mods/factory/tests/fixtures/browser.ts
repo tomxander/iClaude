@@ -24,6 +24,8 @@ export type Shot = {
   width: number
   state: string
   png: boolean
+  /** Whether the letters are asked for as shapes, as for the canvas. */
+  areLettered?: true
   /** What the browser is asked of values beside the picture: the first. */
   ask?: Question
   /** And all of it, in order: the value changed last, and the one before it. */
@@ -31,7 +33,10 @@ export type Shot = {
 }
 
 export const shotOf = (argv: readonly string[]): Shot => {
-  const [, , , file = '', width, state = '', png, ask] = argv
+  const areLettered: true | false = argv.at(-1) === 'letters'
+  const [, , , file = '', width, state = '', png, ask] = areLettered
+    ? argv.slice(0, -1)
+    : argv
 
   return {
     argv,
@@ -39,6 +44,7 @@ export const shotOf = (argv: readonly string[]): Shot => {
     width: Number(width),
     state,
     png: png === 'png',
+    ...(areLettered && { areLettered }),
     ...(ask !== undefined && asked(JSON.parse(ask) as Question | Question[])),
   }
 }
