@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grandma's card - Recipe box</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, p, ul, ol { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    h1, h2 { font-family: var(--font-name); font-weight: 700; line-height: 1.2; }
+    h2 { font-size: var(--text-name); }
+    button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+    a { color: inherit; }
+    .icon { flex: none; width: var(--space-icon); height: var(--space-icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    :focus-visible { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+
+    .view { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; }
+    .top { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1); }
+    .close { display: grid; place-items: center; flex: none; width: var(--space-touch); height: var(--space-touch); border-radius: var(--radius-card); }
+    .close:hover { background: var(--color-tab); }
+    .top h1 { font-size: var(--text-body); }
+    .top p { font-size: var(--text-small); color: var(--color-muted); line-height: 1.3; }
+
+    /* the space round the photo is the photo's own table, so it fills the screen */
+    .stage { min-height: 40vh; display: grid; align-items: center; background: var(--color-photo-table); overflow: auto; }
+    /* with a photo in it the height is fixed: Larger widens the photo, which pans inside, and the buttons stay put */
+    .pan { height: 40vh; }
+    .stage:focus-visible { outline-color: var(--color-on-ink); outline-offset: calc(-2 * var(--space-ring)); }
+    .photo { display: block; width: 100%; height: auto; }
+    .zoom { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2); }
+    .zoom button { display: grid; place-items: center; width: var(--space-big-touch); height: var(--space-touch); border-radius: var(--radius-card); background: var(--color-tab); color: var(--color-on-tab); box-shadow: inset 0 0 0 var(--space-rule) var(--color-edge); }
+    .zoom button:hover { background: var(--color-card); }
+    .zoom output { min-width: var(--space-big-touch); text-align: center; font-weight: 700; }
+
+    .typed { background: var(--color-card); color: var(--color-on-card); padding: var(--space-4) var(--space-3) var(--space-5); }
+    .typed h2 { padding-bottom: var(--space-2); border-bottom: var(--space-rule) solid var(--color-rule); }
+    .typed ul { margin: var(--space-3) 0; }
+    .typed ul li { display: grid; grid-template-columns: var(--space-amount) 1fr; gap: var(--space-2); }
+    .typed ol li { display: grid; grid-template-columns: var(--space-number) 1fr; padding: var(--space-1) 0; }
+    .typed b { white-space: nowrap; }
+
+    .wait { margin: var(--space-3); aspect-ratio: 4 / 3; border-radius: var(--radius-card); background: repeating-linear-gradient(var(--color-photo-card) 0 calc(var(--space-line) - 1px), var(--color-line) calc(var(--space-line) - 1px) var(--space-line)); display: grid; place-items: center; }
+    .wait p { padding: var(--space-2) var(--space-3); background: var(--color-photo-card); font-weight: 700; }
+    .lost { margin: var(--space-3); padding: var(--space-4); border-radius: var(--radius-card); background: var(--color-card); color: var(--color-on-card); justify-self: center; max-width: var(--space-list); }
+    .lost p { margin: var(--space-2) 0 var(--space-3); }
+    .lost button { min-height: var(--space-touch); padding: 0 var(--space-4); border-radius: var(--radius-card); background: var(--color-accent); color: var(--color-on-accent); font-weight: 700; white-space: nowrap; }
+    .lost button:hover { background: var(--color-accent-deep); }
+
+    .p-table { fill: var(--color-photo-table); }
+    .p-card { fill: var(--color-photo-card); }
+    .p-red { stroke: var(--color-rule); stroke-width: 2; }
+    .p-blue { stroke: var(--color-line); stroke-width: 1.5; }
+    .p-pen { fill: none; stroke: var(--color-photo-pen); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+    @media (min-width: 900px) {
+      .view { height: 100vh; min-height: 0; grid-template-columns: minmax(0, 1fr) var(--space-list); grid-template-rows: auto minmax(0, 1fr) auto; }
+      .top { grid-column: 1 / -1; padding: var(--space-3) var(--space-5) var(--space-3) var(--space-4); }
+      .stage { grid-column: 1; grid-row: 2; height: auto; min-height: 0; justify-items: center; }
+      .photo { width: auto; max-width: 100%; height: 100%; max-height: calc(100vh - var(--space-touch) - var(--space-6) - var(--space-6)); }
+      .wait { width: 70%; }
+      .zoom { grid-column: 1; grid-row: 3; }
+      .typed { grid-column: 2; grid-row: 2 / span 2; overflow: auto; padding: var(--space-4); }
+    }
+  </style>
+</head>
+<body>
+
+<section data-state="default" class="view">
+  <header class="top">
+    <a class="close" href="recipe.html" aria-label="Back to the recipe"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
+    <div><h1>Grandma's card</h1><p>Chicken paprikash</p></div>
+  </header>
+  <main class="stage pan" tabindex="0" aria-label="The photo; drag or use the arrow keys to move round it">
+    <svg class="photo" viewBox="0 0 600 460" role="img" aria-label="Photo of Grandma's handwritten card for chicken paprikash">
+      <defs>
+        <path id="w1" d="M0 0c3-7 8-9 9-4s-7 6-2 5 8-20 10-21-5 20 0 21 4-9 8-8-3 9 1 8 6-9 9-7 0 8 4 6"/>
+        <path id="w2" d="M0 0c4-9 8-9 8-1 2-8 8-9 8 0 3-8 7-9 8-1s3 3 6 0"/>
+        <path id="w3" d="M0-2c5 4 11-16 8-20s-7 14-3 20 8-6 9-7-1 9 3 7 4-8 7-7-2 8 2 8 8-20 9-23-7 17-3 22 5 1 7-2"/>
+        <path id="w4" d="M0-6c5-4 8-1 6 4s-8 3-5-2 7-2 7 2-2 14-6 15-2-8 4-13 5-5 7-6 0 6 4 5 5-7 8-5-1 7 4 5"/>
+        <path id="n1" d="M4-16v16"/>
+        <path id="n2" d="M0-13c2-6 10-5 9 1S2-2 0 0h10"/>
+        <path id="n3" d="M1-15c4-4 10 0 4 6 8 1 4 11-5 8"/>
+        <path id="n8" d="M5-8c-8-4 0-11 3-6S-2-2 2 0s8-5 3-8z"/>
+      </defs>
+      <rect class="p-table" width="600" height="460"/>
+      <g transform="rotate(-1.5 300 230)">
+        <rect class="p-card" x="24" y="24" width="552" height="412" rx="6"/>
+        <path class="p-red" d="M24 84h552"/>
+        <path class="p-blue" d="M24 118h552M24 152h552M24 186h552M24 220h552M24 254h552M24 288h552M24 322h552M24 356h552M24 390h552"/>
+        <g class="p-pen">
+          <g transform="translate(52 74) scale(1.5)"><use href="#w3"/><use href="#w1" x="36"/><use href="#w4" x="92"/><use href="#w1" x="120"/><use href="#w2" x="158"/></g>
+          <g transform="translate(44 115)"><use href="#n8"/><use href="#w3" x="26"/><use href="#w1" x="64"/><use href="#w2" x="112"/></g>
+          <g transform="translate(44 149)"><use href="#n1"/><use href="#w1" x="26"/><use href="#w2" x="78"/></g>
+          <g transform="translate(44 183)"><use href="#n2"/><use href="#w2" x="26"/><use href="#w3" x="66"/></g>
+          <g transform="translate(44 217)"><use href="#n2"/><use href="#w1" x="26"/><use href="#w2" x="76"/><use href="#w2" x="104"/></g>
+          <g transform="translate(44 251)"><use href="#n3"/><use href="#w2" x="26"/><use href="#w4" x="68"/><use href="#w3" x="96"/></g>
+          <g transform="translate(44 285)"><use href="#n1"/><use href="#w4" x="26"/><use href="#w4" x="66"/></g>
+          <g transform="translate(44 319)"><use href="#n2"/><use href="#w3" x="26"/><use href="#w2" x="64"/></g>
+          <g transform="translate(44 353)"><use href="#n3"/><use href="#w1" x="26"/><use href="#w3" x="80"/></g>
+          <g transform="translate(44 387)"><use href="#n2"/><use href="#w2" x="26"/><use href="#w2" x="66"/><use href="#w1" x="94"/></g>
+          <g transform="translate(44 421)"><use href="#n1"/><use href="#w3" x="26"/></g>
+          <g transform="translate(230 115)"><use href="#w1"/><use href="#w3" x="52"/><use href="#w2" x="104"/><use href="#w1" x="146"/><use href="#w2" x="200"/><use href="#w3" x="244"/></g>
+          <g transform="translate(230 149)"><use href="#w3"/><use href="#w2" x="50"/><use href="#w1" x="92"/><use href="#w4" x="146"/><use href="#w1" x="188"/><use href="#w1" x="242"/></g>
+          <g transform="translate(230 183)"><use href="#w2"/><use href="#w2" x="42"/><use href="#w3" x="84"/><use href="#w1" x="134"/></g>
+          <g transform="translate(230 217)"><use href="#w1"/><use href="#w2" x="52"/><use href="#w3" x="94"/><use href="#w4" x="146"/><use href="#w2" x="190"/><use href="#w1" x="234"/></g>
+          <g transform="translate(230 251)"><use href="#w4"/><use href="#w1" x="44"/><use href="#w1" x="98"/><use href="#w3" x="152"/></g>
+          <g transform="translate(230 285)"><use href="#w3"/><use href="#w4" x="50"/><use href="#w2" x="92"/><use href="#w1" x="134"/><use href="#w3" x="188"/><use href="#w2" x="240"/></g>
+          <g transform="translate(230 319)"><use href="#w2"/><use href="#w1" x="44"/><use href="#w3" x="98"/><use href="#w2" x="148"/></g>
+          <g transform="translate(230 353)"><use href="#w1"/><use href="#w1" x="54"/><use href="#w4" x="108"/><use href="#w2" x="150"/><use href="#w3" x="192"/><use href="#w1" x="244"/></g>
+          <g transform="translate(230 387)"><use href="#w3"/><use href="#w2" x="50"/><use href="#w1" x="94"/></g>
+        </g>
+      </g>
+    </svg>
+  </main>
+  <div class="zoom" role="group" aria-label="Zoom">
+    <button type="button" aria-label="Smaller"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <output>100%</output>
+    <button type="button" aria-label="Larger"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+  </div>
+  <aside class="typed" aria-label="Typed version">
+    <h2>As typed</h2>
+    <ul>
+      <li><b>8</b><span>chicken thighs, skin on</span></li>
+      <li><b>1½ tsp</b><span>salt</span></li>
+      <li><b>2 tbsp</b><span>lard</span></li>
+      <li><b>2 large</b><span>onions, finely chopped</span></li>
+      <li><b>3 tbsp</b><span>sweet paprika</span></li>
+      <li><b>1</b><span>green pepper, sliced</span></li>
+      <li><b>2</b><span>tomatoes, chopped</span></li>
+      <li><b>300 ml</b><span>chicken stock</span></li>
+      <li><b>200 ml</b><span>sour cream</span></li>
+      <li><b>1 tbsp</b><span>flour</span></li>
+    </ul>
+    <ol>
+      <li><b>1</b><span>Salt the chicken all over.</span></li>
+      <li><b>2</b><span>Melt the lard in the wide pot. Brown the chicken, skin side down first, then lift it out.</span></li>
+      <li><b>3</b><span>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</span></li>
+      <li><b>4</b><span>Take the pot off the heat. Stir in the paprika so it doesn't burn.</span></li>
+      <li><b>5</b><span>Add the pepper, tomatoes and stock. Put the chicken back in.</span></li>
+      <li><b>6</b><span>Put the lid on and simmer gently for 40 minutes, until the meat is tender.</span></li>
+      <li><b>7</b><span>Whisk the sour cream and flour until there are no lumps.</span></li>
+      <li><b>8</b><span>Stir a ladle of hot sauce into the cream, then pour it all back into the pot. Don't let it boil.</span></li>
+    </ol>
+  </aside>
+</section>
+
+<section data-state="loading" class="view">
+  <header class="top">
+    <a class="close" href="recipe.html" aria-label="Back to the recipe"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
+    <div><h1>Grandma's card</h1><p>Chicken paprikash</p></div>
+  </header>
+  <main class="stage" aria-busy="true">
+    <div class="wait"><p role="status">Fetching the photo</p></div>
+  </main>
+  <aside class="typed" aria-label="Typed version">
+    <h2>As typed</h2>
+    <ul>
+      <li><b>8</b><span>chicken thighs, skin on</span></li>
+      <li><b>1½ tsp</b><span>salt</span></li>
+      <li><b>2 tbsp</b><span>lard</span></li>
+      <li><b>2 large</b><span>onions, finely chopped</span></li>
+      <li><b>3 tbsp</b><span>sweet paprika</span></li>
+      <li><b>1</b><span>green pepper, sliced</span></li>
+      <li><b>2</b><span>tomatoes, chopped</span></li>
+      <li><b>300 ml</b><span>chicken stock</span></li>
+      <li><b>200 ml</b><span>sour cream</span></li>
+      <li><b>1 tbsp</b><span>flour</span></li>
+    </ul>
+    <ol>
+      <li><b>1</b><span>Salt the chicken all over.</span></li>
+      <li><b>2</b><span>Melt the lard in the wide pot. Brown the chicken, skin side down first, then lift it out.</span></li>
+      <li><b>3</b><span>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</span></li>
+      <li><b>4</b><span>Take the pot off the heat. Stir in the paprika so it doesn't burn.</span></li>
+      <li><b>5</b><span>Add the pepper, tomatoes and stock. Put the chicken back in.</span></li>
+      <li><b>6</b><span>Put the lid on and simmer gently for 40 minutes, until the meat is tender.</span></li>
+      <li><b>7</b><span>Whisk the sour cream and flour until there are no lumps.</span></li>
+      <li><b>8</b><span>Stir a ladle of hot sauce into the cream, then pour it all back into the pot. Don't let it boil.</span></li>
+    </ol>
+  </aside>
+</section>
+
+<section data-state="error" class="view">
+  <header class="top">
+    <a class="close" href="recipe.html" aria-label="Back to the recipe"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
+    <div><h1>Grandma's card</h1><p>Chicken paprikash</p></div>
+  </header>
+  <main class="stage">
+    <div class="lost" role="alert">
+      <h2>The photo isn't on this device yet</h2>
+      <p>There's no connection to fetch it. The photo is safe, and the whole recipe is here as you typed it.</p>
+      <button type="button">Try again</button>
+    </div>
+  </main>
+  <aside class="typed" aria-label="Typed version">
+    <h2>As typed</h2>
+    <ul>
+      <li><b>8</b><span>chicken thighs, skin on</span></li>
+      <li><b>1½ tsp</b><span>salt</span></li>
+      <li><b>2 tbsp</b><span>lard</span></li>
+      <li><b>2 large</b><span>onions, finely chopped</span></li>
+      <li><b>3 tbsp</b><span>sweet paprika</span></li>
+      <li><b>1</b><span>green pepper, sliced</span></li>
+      <li><b>2</b><span>tomatoes, chopped</span></li>
+      <li><b>300 ml</b><span>chicken stock</span></li>
+      <li><b>200 ml</b><span>sour cream</span></li>
+      <li><b>1 tbsp</b><span>flour</span></li>
+    </ul>
+    <ol>
+      <li><b>1</b><span>Salt the chicken all over.</span></li>
+      <li><b>2</b><span>Melt the lard in the wide pot. Brown the chicken, skin side down first, then lift it out.</span></li>
+      <li><b>3</b><span>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</span></li>
+      <li><b>4</b><span>Take the pot off the heat. Stir in the paprika so it doesn't burn.</span></li>
+      <li><b>5</b><span>Add the pepper, tomatoes and stock. Put the chicken back in.</span></li>
+      <li><b>6</b><span>Put the lid on and simmer gently for 40 minutes, until the meat is tender.</span></li>
+      <li><b>7</b><span>Whisk the sour cream and flour until there are no lumps.</span></li>
+      <li><b>8</b><span>Stir a ladle of hot sauce into the cream, then pour it all back into the pot. Don't let it boil.</span></li>
+    </ol>
+  </aside>
+</section>
+
+</body>
+</html>

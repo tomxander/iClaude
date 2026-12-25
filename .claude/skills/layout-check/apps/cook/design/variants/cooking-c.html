@@ -1,0 +1,175 @@
+<!doctype html><meta charset=utf-8><meta name="description" content="On all amounts in view, so there is no tab to press. The next step is not shown.">
+<link rel=stylesheet href="../tokens.css"><style>
+    * { box-sizing: border-box; }
+    /* what is scrolled to stops above the next card and its tab */
+    html { scroll-padding-bottom: calc(var(--space-turn) + var(--space-lip)); }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, p, ul, ol { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    h1, h2 { font-family: var(--font-name); font-weight: 700; line-height: 1.2; }
+    button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+    a { color: inherit; }
+    svg { flex: none; width: var(--space-icon); height: var(--space-icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    :focus-visible { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+
+    .cook { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+
+    .head { position: sticky; top: 0; z-index: 2; background: var(--color-bg); }
+    .top { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1); }
+    .close { display: grid; place-items: center; flex: none; width: var(--space-touch); height: var(--space-touch); border-radius: var(--radius-card); }
+    .close:hover { background: var(--color-tab); }
+    .top h1 { font-size: var(--text-body); }
+    .top p { font-size: var(--text-small); color: var(--color-muted); line-height: 1.3; }
+
+    /* the timer is the only dark thing on the screen */
+    .clock { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: var(--space-3); background: var(--color-ink); color: var(--color-on-ink); padding: var(--space-2) var(--space-3); }
+    .clock :focus-visible { outline-color: var(--color-bg); outline-offset: 0; }
+    .clock time { font: 700 var(--text-large)/1.2 var(--font-name); font-variant-numeric: tabular-nums; color: var(--color-bg); white-space: nowrap; }
+    .clock p { font-size: var(--text-small); line-height: 1.3; }
+    .clock button { min-height: var(--space-touch); padding: 0 var(--space-2); font-weight: 700; text-decoration: underline; text-underline-offset: var(--space-1); white-space: nowrap; }
+    .mute { grid-column: 1 / -1; display: flex; align-items: center; column-gap: var(--space-2); }
+    .mute p { flex: 1 1 0; }
+    .mute svg, .mute button { color: var(--color-bg); }
+    /* a step's own timer: once started, its Start button goes and the clock says "left on this step"; Stop brings the button back.
+       Both are buttons in the app. Here a checkbox and a reset button do it without a script. */
+    .own { display: none; }
+    .cook:has(.start :checked) .own { display: grid; }
+    .cook:has(.start :checked) .start { display: none; }
+
+    .deck { position: relative; display: flex; flex-direction: column; }
+    .tabs { display: flex; justify-content: space-between; padding: 0 var(--space-3); }
+    .tab { display: flex; align-items: center; min-height: var(--space-touch); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-tab); color: var(--color-on-tab); font-weight: 700; white-space: nowrap; }
+    .here { background: var(--color-card); }
+    .wide { display: none; }
+    /* Both tabs are buttons in the app. Here a reset button and a checkbox do the switching without a script. */
+    .list { position: relative; cursor: pointer; }
+    .list input { appearance: none; position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    button.tab:hover, .list:hover { text-decoration: underline; }
+    button.tab:focus-visible, .list:has(:focus-visible) { outline: var(--space-ring) solid var(--color-accent); outline-offset: calc(-2 * var(--space-ring)); }
+    .list:has(:checked) { background: var(--color-card); }
+    .deck:has(.list :checked) .here { background: var(--color-tab); }
+    .deck:has(.list :checked) .card > * { visibility: hidden; }
+    .sheet { display: none; position: absolute; z-index: 1; top: var(--space-touch); left: 0; right: 0; bottom: var(--space-lip); max-height: calc(100vh - 2 * var(--space-touch) - var(--space-3) - var(--space-turn) - var(--space-lip)); overflow: auto; overscroll-behavior: contain; background: var(--color-card); padding: var(--space-3); }
+    .deck:has(.list :checked) .sheet { display: block; }
+    .sheet:focus-visible { outline-offset: calc(-1 * var(--space-ring)); }
+    .cook:has(.start :checked) .sheet { max-height: calc(100vh - 3 * var(--space-touch) - 2 * var(--space-3) - var(--space-turn) - var(--space-lip)); }
+    .timed .sheet { max-height: calc(100vh - 4 * var(--space-touch) - 2 * var(--space-3) - var(--space-turn) - var(--space-lip)); }
+
+    .all li { display: grid; grid-template-columns: var(--space-amount) 1fr; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--color-line); }
+    .all b { white-space: nowrap; }
+    .all .now { background: var(--color-wash); }
+    .all small { display: block; font-size: var(--text-small); color: var(--color-muted); }
+    /* over the step the list is read at the stove, so it is set larger than in the laptop's pane */
+    .sheet ul { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-3); }
+    .sheet li { grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--space-3); align-items: baseline; font-size: var(--text-name); line-height: 1.3; }
+    .sheet b { font: 700 var(--text-name)/1.3 var(--font-name); }
+    .sheet small { font-size: var(--text-name); }
+
+    .card { flex: 1; background: var(--color-card); padding: var(--space-3) var(--space-4) calc(var(--space-lip) + var(--space-4)); }
+    .ticks { display: flex; align-items: center; gap: var(--space-1); height: var(--space-3); margin-bottom: var(--space-3); }
+    .ticks i { flex: 1; height: var(--space-1); border-radius: var(--radius-card); background: var(--color-line); }
+    .ticks .done { background: var(--color-ink); }
+    .ticks .now { height: var(--space-3); background: var(--color-accent); }
+    .step { font-size: var(--text-large); line-height: 1.27; font-weight: 500; }
+    .need { display: grid; grid-template-columns: max-content 1fr; column-gap: var(--space-3); margin: var(--space-4) calc(-1 * var(--space-4)) 0; padding: var(--space-2) var(--space-4); background: var(--color-wash); color: var(--color-on-wash); }
+    .need li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+    .need b { font: 700 var(--text-large)/1.35 var(--font-name); white-space: nowrap; }
+    .need span { font-size: var(--text-name); line-height: 1.25; }
+    .start { position: relative; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; min-height: var(--space-big-touch); margin-top: var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-card); background: var(--color-ink); color: var(--color-on-ink); font-size: var(--text-name); font-weight: 700; white-space: nowrap; }
+    .start svg { color: var(--color-bg); }
+    .start input { appearance: none; position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    .start:has(:focus-visible) { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+    .start:active { transform: translateY(1px); }
+
+    /* the next card, already standing in front */
+    .turn { position: sticky; bottom: 0; z-index: 1; margin-top: calc(-1 * var(--space-lip)); display: grid; grid-template-columns: var(--space-turn) minmax(0, 1fr); }
+    .turn a { text-decoration: none; font-weight: 700; }
+    .back { margin-top: var(--space-lip); display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--color-tab); color: var(--color-on-tab); }
+    .back:hover { text-decoration: underline; }
+    .back:focus-visible { outline-offset: calc(-2 * var(--space-ring)); }
+    .next { display: flex; flex-direction: column; color: var(--color-on-accent); }
+    .lip { align-self: flex-start; display: flex; align-items: center; height: var(--space-lip); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-accent); white-space: nowrap; }
+    .say { flex: 1; min-height: var(--space-turn); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-accent); }
+    .say span { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--text-name); line-height: 1.25; font-weight: 500; }
+    .say svg { width: var(--space-5); height: var(--space-5); }
+    .next:hover .lip, .next:hover .say, .next:active .say { background: var(--color-accent-deep); }
+    .next:focus-visible { outline: none; }
+    .next:focus-visible .say { outline: var(--space-ring) solid var(--color-on-accent); outline-offset: calc(-3 * var(--space-ring)); }
+    .lip, .say { transition: background var(--motion-press); }
+
+    .side { display: none; }
+
+    /* a short phone: close up the gaps, never the type, so the amounts clear the next card */
+    @media (max-width: 899px) and (max-height: 700px) {
+      .clock { padding-top: 0; padding-bottom: 0; }
+      .card { padding-top: var(--space-2); }
+      .ticks { margin-bottom: var(--space-2); }
+      .step, .need b { line-height: 1.2; }
+      .need, .start { margin-top: var(--space-2); }
+    }
+
+    @media (min-width: 900px) {
+      .cook { grid-template-columns: minmax(0, 1fr) var(--space-list); column-gap: var(--space-4); padding: 0 var(--space-5); }
+      .head { grid-column: 1 / -1; padding: var(--space-3) 0; }
+      .top { padding: 0; gap: var(--space-3); }
+      .top h1 { font-size: var(--text-name); }
+      .clock { margin-top: var(--space-2); padding: var(--space-2) var(--space-4); border-radius: var(--radius-card); grid-template-columns: auto auto auto 1fr; }
+      .clock time { font-size: var(--text-huge); line-height: 1.1; }
+      .mute { grid-column: auto; justify-content: flex-end; }
+      .mute p { flex: 0 1 auto; }
+      .tabs { padding: 0 var(--space-4); }
+      .tabs button, .tabs .list, .deck:has(.list :checked) .sheet { display: none; }
+      .tabs .wide { display: flex; background: var(--color-card); }
+      .deck:has(.list :checked) .card > * { visibility: visible; }
+      .card { border-radius: var(--radius-card) var(--radius-card) 0 0; padding: var(--space-4) var(--space-5) var(--space-6); display: grid; grid-template-columns: minmax(0, 1fr) var(--space-rail); grid-template-rows: auto auto 1fr; column-gap: var(--space-5); }
+      .ticks { grid-column: 1 / -1; margin-bottom: var(--space-4); }
+      .step { font-size: var(--text-huge); line-height: 1.25; }
+      .need { grid-column: 2; grid-row: 2 / span 2; align-self: start; display: block; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); }
+      .need li { display: block; }
+      .need li + li { margin-top: var(--space-3); }
+      .need b { display: block; line-height: 1.2; }
+      .start { grid-column: 1; justify-self: start; align-self: start; width: auto; margin-top: var(--space-5); }
+      .turn { grid-column: 1; grid-template-columns: var(--space-rail) minmax(0, 1fr); }
+      .say { padding: var(--space-3) var(--space-4); }
+      .side { display: block; grid-column: 2; grid-row: 2 / span 2; align-self: start; padding-top: var(--space-touch); }
+      .side .all { background: var(--color-card); border-radius: var(--radius-card); padding: var(--space-3) var(--space-3) var(--space-4); }
+      .side h2 { font-size: var(--text-name); padding: var(--space-1) var(--space-2) var(--space-2); border-bottom: var(--space-rule) solid var(--color-rule); }
+      .side a { display: inline-flex; align-items: center; min-height: var(--space-touch); font-weight: 700; margin: var(--space-2) var(--space-3); text-underline-offset: var(--space-1); }
+    }
+    /* a smaller laptop: the amounts go under the step, so the words keep the card's whole width */
+    @media (min-width: 900px) and (max-width: 1199px) {
+      .card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; }
+      .step { font-size: var(--text-large); }
+      .need { grid-column: 1; grid-row: auto; margin-top: var(--space-4); }
+      .start { margin-top: var(--space-4); }
+      .turn { grid-template-columns: var(--space-turn) minmax(0, 1fr); }
+    }
+    @media (min-width: 1200px) {
+      .step { font-size: clamp(var(--text-large), 3.6vw, var(--text-huge)); }
+    }
+    /* a low window: Start has to clear the next card */
+    @media (min-width: 1200px) and (max-height: 799px) {
+      .step { font-size: var(--text-large); }
+    }
+    @media (min-width: 900px) and (max-width: 1199px) and (max-height: 799px) {
+      .card { padding-top: var(--space-3); padding-left: var(--space-4); padding-right: var(--space-4); }
+      .ticks { margin-bottom: var(--space-2); }
+      .need, .start { margin-top: var(--space-3); }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  
+
+.cook{height:827px;grid-template-rows:auto auto 1fr auto}
+.up{background:var(--color-card);padding:16px 24px 20px}.up small{font-size:16px;font-weight:700;color:var(--color-accent)}
+.up .step{font-size:28px;line-height:1.25;margin-top:4px}
+.ings{padding:16px 12px 0}.ings li{display:grid;grid-template-columns:88px 1fr;column-gap:8px;padding:0 12px;height:41px;align-items:baseline;line-height:41px;font-size:18px}.ings li:nth-child(-n+3){color:var(--color-muted)}
+.ings b{font:700 18px/41px var(--font-name);white-space:nowrap}.ings .on{background:var(--color-card);border-radius:8px;height:52px;line-height:52px;font-size:20px}.ings .on b{font-size:19px;line-height:52px}
+.bar{display:grid;grid-template-columns:88px 88px 1fr;height:104px;font-weight:700}.bar>div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+</style><section data-state="default" class=cook><header class="head">
+    <div class="top">
+      <a class="close" href="recipe.html" aria-label="Stop cooking and go back to the recipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
+      <div><h1>Chicken paprikash</h1><p>From Grandma</p></div>
+    </div>
+    </header><div class=up><small>Step 3 of 8</small><p class=step>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</p></div>
+<ul class=ings><li class=""><b>8</b><span>chicken thighs, skin on</span></li><li class=""><b>1½ tsp</b><span>salt</span></li><li class=""><b>2 tbsp</b><span>lard</span></li><li class="on"><b>2 large</b><span>onions, finely chopped</span></li><li class=""><b>3 tbsp</b><span>sweet paprika</span></li><li class=""><b>1</b><span>green pepper, sliced</span></li><li class=""><b>2</b><span>tomatoes, chopped</span></li><li class=""><b>300 ml</b><span>chicken stock</span></li><li class=""><b>200 ml</b><span>sour cream</span></li><li class=""><b>1 tbsp</b><span>flour</span></li></ul>
+<div class=bar><div style="background:var(--color-tab)"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Back</div><div style="background:var(--color-ink);color:var(--color-on-ink)"><span style="color:var(--color-bg);display:flex"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg></span>10 min</div><div style="background:var(--color-accent);color:var(--color-on-accent);flex-direction:row;font-size:24px;gap:8px">Next step<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></div></div></section>

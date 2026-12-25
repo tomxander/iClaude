@@ -1,0 +1,66 @@
+:root {
+  /* The tin, the cards in it, and the pen they are written with */
+  --color-bg: #F0CE6E;            /* the tin: butter-yellow paint */
+  --color-ink: #1C2540;           /* blue-black ink: all main text, and the timer's ground */
+  --color-on-ink: #FFFDF6;
+  --color-muted: #4A5168;         /* second-rank text on the tin, a card or a wash */
+  --color-line: #C3D2E6;          /* the pale blue ruling of an index card; never a control's edge */
+  --color-edge: #5E6785;          /* the edge of a field, and round a quieter button */
+  --color-accent: #23479A;        /* pen blue: the main action, links, where you are */
+  --color-on-accent: #FFFDF6;
+  --color-accent-deep: #1A3778;   /* the main action, hovered or pressed */
+  --color-on-accent-deep: #FFFDF6;
+  --color-card: #FFFDF6;          /* card stock */
+  --color-on-card: #1C2540;
+  --color-tab: #DDB34B;           /* a divider standing behind the front card */
+  --color-on-tab: #1C2540;
+  --color-wash: #F9EBC2;          /* amounts, fields and notes, on a card */
+  --color-on-wash: #1C2540;
+  --color-rule: #D9685C;          /* the red line under a card's heading; never text */
+  --color-danger: #A3271F;        /* what went wrong, always with words */
+
+  /* Only inside the drawn stand-in for a photo, and the space round it */
+  --color-photo-table: #6F7F86;
+  --color-photo-card: #EDE3C9;
+  --color-photo-pen: #2F4A8F;
+
+  --font-name: Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", serif;
+  --font-body: Seravek, "Gill Sans Nova", Ubuntu, Calibri, Carlito, "DejaVu Sans", sans-serif;
+
+  --text-small: 1rem;
+  --text-body: 1.125rem;
+  --text-name: 1.375rem;
+  --text-large: clamp(1.75rem, 8.7vw, 2.125rem);
+  --text-huge: 3.25rem;
+  --text-time: clamp(8rem, 45vw, 11rem);   /* the minutes on time-up; three digits are set at nine tenths of it */
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --space-6: 4rem;
+
+  --space-touch: 3rem;            /* the least height of anything tapped */
+  --space-big-touch: 4rem;        /* a main action on the phone */
+  --space-turn: 6.5rem;           /* the back and next cards */
+  --space-lip: 2.25rem;           /* how far the next card's tab stands up */
+  --space-line: 2rem;             /* from one ruled line to the next */
+  --space-rule: 2px;
+  --space-ring: 3px;
+  --space-icon: 1.5rem;
+  --space-amount: 5.5rem;         /* the column that amounts are written in */
+  --space-number: 2.25rem;        /* the column that step numbers are written in */
+  --space-rail: 13rem;            /* the people, on the laptop */
+  --space-list: 24rem;            /* the cards, or a side pane, on the laptop */
+  --space-read: 42rem;            /* the widest a paragraph runs */
+
+  --radius-card: 0.5rem;
+  --radius-tab: 0.75rem;
+
+  --shadow-stack: 0 -2px 8px rgb(92 66 8 / 0.28);
+  --shadow-card: 0 2px 10px rgb(92 66 8 / 0.24);
+
+  --motion-press: 90ms ease-out;
+  --motion-card: 200ms ease-out;
+}

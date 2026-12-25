@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recipe box</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    h1, h2 { font-family: var(--font-name); font-weight: 700; line-height: 1.2; }
+    button, input { font: inherit; color: inherit; }
+    a { color: inherit; }
+    svg { flex: none; width: var(--space-icon); height: var(--space-icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    :focus-visible { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--space-touch); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-card); font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; }
+    .main { background: var(--color-accent); color: var(--color-on-accent); }
+    .main:hover, .main:active { background: var(--color-accent-deep); color: var(--color-on-accent-deep); }
+    /* the second button: divider yellow on the tin, wash on a card, edged all round */
+    .second { background: var(--color-tab); color: var(--color-on-tab); }
+    .soft { background: var(--color-wash); color: var(--color-on-wash); }
+    .second, .soft { box-shadow: inset 0 0 0 var(--space-rule) var(--color-edge); }
+    .second:hover, .soft:hover { text-decoration: underline; }
+    .word { background: none; color: var(--color-accent); text-decoration: underline; text-underline-offset: var(--space-1); padding: 0 var(--space-2); }
+
+    .box { min-height: 100vh; padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+    .top { display: flex; align-items: center; justify-content: space-between; }
+    .top h1 { font-size: var(--text-name); white-space: nowrap; }
+    .find { margin: var(--space-3) 0; }
+    .find label { display: block; font-size: var(--text-small); margin-bottom: var(--space-1); }
+    .field { position: relative; }
+    .field svg { position: absolute; left: var(--space-3); top: calc((var(--space-touch) - var(--space-icon)) / 2); }
+    .field input { appearance: none; width: 100%; height: var(--space-touch); padding: 0 var(--space-3) 0 var(--space-6); border: 0; border-bottom: var(--space-rule) solid var(--color-edge); border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--color-card); }
+    .field input::-webkit-search-cancel-button { display: none; }
+
+    /* one row, run out to both edges of the screen; the app scrolls the chosen tab into view */
+    .people { display: flex; gap: var(--space-1); margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); scroll-padding: 0 var(--space-5); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    .people::-webkit-scrollbar { display: none; }
+    .people button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--space-touch); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-tab); color: var(--color-on-tab); font-size: var(--text-small); white-space: nowrap; cursor: pointer; }
+    .people button:hover { text-decoration: underline; }
+    .people [aria-pressed="true"] { background: var(--color-card); font-weight: 700; box-shadow: inset 0 var(--space-ring) 0 var(--color-accent); }
+    .people button:focus-visible { outline-offset: calc(-1 * var(--space-ring)); }
+
+    /* cards standing one behind another, each showing its top edge */
+    .cards a { display: block; padding: var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--color-card); color: var(--color-on-card); text-decoration: none; box-shadow: var(--shadow-stack); transition: transform var(--motion-card); }
+    .cards li + li { margin-top: calc(-1 * var(--space-2)); }
+    .cards li:first-child a { box-shadow: none; }
+    .cards li:last-child a { border-radius: var(--radius-card); }
+    .cards b { display: block; font: 700 var(--text-name)/1.2 var(--font-name); }
+    .cards span { display: block; margin-top: var(--space-1); font-size: var(--text-small); line-height: 1.3; color: var(--color-muted); }
+    .cards a:hover b { text-decoration: underline; text-decoration-thickness: var(--space-rule); text-underline-offset: var(--space-1); }
+    .cards a:focus-visible { position: relative; z-index: 1; outline-offset: calc(-2 * var(--space-ring)); }
+
+    .front, .keys { display: none; }
+
+    .none { background: var(--color-card); padding: var(--space-4); border-radius: var(--radius-card); }
+    .none h2 { font-size: var(--text-name); }
+    .none p { margin: var(--space-2) 0 var(--space-4); }
+    .none div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+    .first { margin-top: var(--space-4); }
+    .blank { background: var(--color-card); border-radius: var(--radius-card); padding: var(--space-4); }
+    .blank h2 { font-size: var(--text-large); line-height: 1.15; padding-bottom: var(--space-3); border-bottom: var(--space-rule) solid var(--color-rule); }
+    .blank p { line-height: var(--space-line); min-height: calc(5 * var(--space-line)); background: repeating-linear-gradient(transparent 0 calc(var(--space-line) - 1px), var(--color-line) calc(var(--space-line) - 1px) var(--space-line)); }
+    .blank .btn { width: 100%; min-height: var(--space-big-touch); margin-top: var(--space-4); }
+    .kinds { margin-top: var(--space-4); }
+    .kinds a { display: block; padding: var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-tab); color: var(--color-on-tab); text-decoration: none; box-shadow: var(--shadow-stack); }
+    .kinds li + li { margin-top: calc(-1 * var(--space-2)); }
+    .kinds b { display: block; }
+    .kinds a:hover b { text-decoration: underline; }
+    .kinds a:focus-visible { position: relative; outline-offset: calc(-2 * var(--space-ring)); }
+
+    @media (min-width: 900px) {
+      .box { padding: var(--space-4) var(--space-5) var(--space-5); grid-template-columns: var(--space-rail) minmax(0, 2fr) minmax(0, 3.4fr); grid-template-rows: auto auto 1fr; column-gap: var(--space-4); }
+      .top { grid-column: 1 / -1; margin-bottom: var(--space-4); }
+      .top h1 { font-size: var(--text-large); }
+      /* cards are typed in here, so adding one is the main action */
+      .add { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; }
+      .add:hover, .add:active { background: var(--color-accent-deep); color: var(--color-on-accent-deep); text-decoration: none; }
+      .find { grid-column: 2; grid-row: 2; margin: 0 0 var(--space-3); }
+      .people { grid-column: 1; grid-row: 2 / span 2; flex-direction: column; align-self: start; margin: 0; padding: var(--space-4) 0 0; overflow: visible; }
+      .people button { border-radius: var(--radius-tab); font-size: var(--text-body); }
+      .people [aria-pressed="true"] { box-shadow: inset var(--space-ring) 0 0 var(--color-accent); }
+      .shelf { grid-column: 2; grid-row: 3; }
+      .cards a { padding: var(--space-2) var(--space-3) var(--space-3); }
+      .cards b { font-size: var(--text-body); }
+      .cards [aria-current] { background: var(--color-accent); color: var(--color-on-accent); }
+      .cards [aria-current] span { color: var(--color-on-accent); }
+      .cards [aria-current]:focus-visible { outline-color: var(--color-on-accent); }
+      .keys { display: block; margin-top: var(--space-2); line-height: 1.35; font-size: var(--text-small); color: var(--color-muted); }
+
+      .front { display: block; grid-column: 3; grid-row: 2 / span 2; align-self: start; position: sticky; top: var(--space-4); }
+      .front .from { display: inline-flex; align-items: center; min-height: var(--space-touch); margin-left: var(--space-4); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-card); font-weight: 700; vertical-align: bottom; }
+      .sheet { background: var(--color-card); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: var(--space-4) var(--space-5) var(--space-5); }
+      .sheet h2 { font-size: var(--text-large); }
+      .do { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+      .sheet h3 { font-size: var(--text-small); font-weight: 700; color: var(--color-muted); margin: var(--space-3) 0 var(--space-1); }
+      .gather { columns: 2; column-gap: var(--space-5); border-top: var(--space-rule) solid var(--color-rule); padding-top: var(--space-3); }
+      .gather li { display: grid; grid-template-columns: var(--space-amount) 1fr; break-inside: avoid; }
+      .gather b { white-space: nowrap; }
+      .steps li { display: grid; grid-template-columns: var(--space-number) 1fr; padding: var(--space-1) 0; }
+      .steps b { font-family: var(--font-name); }
+
+      .none { grid-column: 2 / -1; grid-row: 3; align-self: start; justify-self: start; max-width: var(--space-read); padding: var(--space-5); }
+      .none h2 { font-size: var(--text-large); }
+      .first { grid-column: 1 / -1; margin: 0; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+      .blank { padding: var(--space-5); box-shadow: var(--shadow-card); }
+      .blank h2 { font-size: var(--text-huge); }
+      .blank p { min-height: calc(8 * var(--space-line)); }
+      .blank .btn { width: auto; padding: 0 var(--space-5); }
+      .kinds { margin: 0; }
+      .kinds a { padding: var(--space-4) var(--space-4) var(--space-5); }
+    }
+    @media (min-width: 900px) and (max-width: 1199px) {
+      .box { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto auto auto 1fr; }
+      .people { grid-column: 1 / -1; grid-row: 2; flex-direction: row; padding: 0 0 var(--space-3); overflow-x: auto; overflow-y: hidden; }
+      .find { grid-column: 1; grid-row: 3; }
+      .shelf { grid-column: 1; grid-row: 4; }
+      .front { grid-column: 2; grid-row: 3 / span 2; }
+      .none { grid-column: 1 / -1; grid-row: 4; }
+      .gather { columns: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+
+<section data-state="default" class="box">
+  <header class="top">
+    <h1>Recipe box</h1>
+    <a class="btn second add" href="edit-recipe.html">Add card</a>
+  </header>
+  <div class="find" role="search">
+    <label for="find-1">Name, person or ingredient</label>
+    <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find-1" type="search"></div>
+    <p class="keys">Up and down arrows turn the cards. Enter opens one. / goes to search.</p>
+  </div>
+  <div class="people" role="group" aria-label="Show cards from">
+    <button type="button" aria-pressed="true">All <span>14</span></button>
+    <button type="button" aria-pressed="false">Grandma <span>6</span></button>
+    <button type="button" aria-pressed="false">Clippings <span>3</span></button>
+    <button type="button" aria-pressed="false">Aunt Marta <span>2</span></button>
+    <button type="button" aria-pressed="false">Sam <span>2</span></button>
+    <button type="button" aria-pressed="false">Robin <span>1</span></button>
+  </div>
+  <main class="shelf">
+    <ul class="cards">
+      <li><a href="recipe.html"><b>Baked beans from scratch</b><span>Clipping, Sunday paper</span></a></li>
+      <li><a href="recipe.html" aria-current="true"><b>Chicken paprikash</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Christmas honey biscuits</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Cucumber salad</b><span>From Aunt Marta</span></a></li>
+      <li><a href="recipe.html"><b>Dal, the quick one</b><span>From Robin</span></a></li>
+      <li><a href="recipe.html"><b>Flatbread in a pan</b><span>From Sam</span></a></li>
+      <li><a href="recipe.html"><b>Late-night eggs</b><span>From Sam</span></a></li>
+      <li><a href="recipe.html"><b>Lemon drizzle loaf</b><span>Clipping, back of a flour bag</span></a></li>
+      <li><a href="recipe.html"><b>Plum dumplings</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Poppy seed roll</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Potato soup</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Red cabbage with apple</b><span>From Grandma</span></a></li>
+      <li><a href="recipe.html"><b>Upside-down pear and ginger cake with burnt butter</b><span>Clipping, Sunday paper</span></a></li>
+      <li><a href="recipe.html"><b>Walnut crescents</b><span>From Aunt Marta</span></a></li>
+    </ul>
+  </main>
+  <aside class="front" aria-label="The card in front">
+    <p class="from">From Grandma</p>
+    <div class="sheet">
+      <h2>Chicken paprikash</h2>
+      <div class="do">
+        <a class="btn soft" href="cooking.html">Start cooking</a>
+        <a class="btn word" href="recipe.html">Open card</a>
+        <a class="btn word" href="edit-recipe.html">Edit</a>
+      </div>
+      <ul class="gather" aria-label="Ingredients">
+        <li><b>8</b><span>chicken thighs, skin on</span></li>
+        <li><b>1½ tsp</b><span>salt</span></li>
+        <li><b>2 tbsp</b><span>lard</span></li>
+        <li><b>2 large</b><span>onions, finely chopped</span></li>
+        <li><b>3 tbsp</b><span>sweet paprika</span></li>
+        <li><b>1</b><span>green pepper, sliced</span></li>
+        <li><b>2</b><span>tomatoes, chopped</span></li>
+        <li><b>300 ml</b><span>chicken stock</span></li>
+        <li><b>200 ml</b><span>sour cream</span></li>
+        <li><b>1 tbsp</b><span>flour</span></li>
+      </ul>
+      <h3>Steps</h3>
+      <ol class="steps">
+        <li><b>1</b><span>Salt the chicken all over.</span></li>
+        <li><b>2</b><span>Melt the lard in the wide pot. Brown the chicken, skin side down first, then lift it out.</span></li>
+        <li><b>3</b><span>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</span></li>
+        <li><b>4</b><span>Take the pot off the heat. Stir in the paprika so it doesn't burn.</span></li>
+        <li><b>5</b><span>Add the pepper, tomatoes and stock. Put the chicken back in.</span></li>
+        <li><b>6</b><span>Put the lid on and simmer gently for 40 minutes, until the meat is tender.</span></li>
+        <li><b>7</b><span>Whisk the sour cream and flour until there are no lumps.</span></li>
+        <li><b>8</b><span>Stir a ladle of hot sauce into the cream, then pour it all back into the pot. Don't let it boil.</span></li>
+      </ol>
+    </div>
+  </aside>
+</section>
+
+<section data-state="empty" class="box">
+  <header class="top"><h1>Recipe box</h1></header>
+  <main class="first">
+    <div class="blank">
+      <h2>Start with the card you cook from most</h2>
+      <p>Its name is enough for now. Add who gave it to you, and the rest when you have it in front of you.</p>
+      <a class="btn main" href="edit-recipe.html">Write the first card</a>
+    </div>
+    <ul class="kinds" aria-label="Or start from">
+      <li><a href="edit-recipe.html"><b>A handwritten card</b>Type it in with its photo beside you</a></li>
+      <li><a href="edit-recipe.html"><b>A clipping</b>Note the paper or the packet it came from</a></li>
+      <li><a href="edit-recipe.html"><b>Something a friend said</b>A few rough lines will do</a></li>
+    </ul>
+  </main>
+</section>
+
+<section data-state="error" class="box">
+  <header class="top">
+    <h1>Recipe box</h1>
+    <a class="btn second" href="edit-recipe.html">Add card</a>
+  </header>
+  <div class="find" role="search">
+    <label for="find-2">Name, person or ingredient</label>
+    <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find-2" type="search" value="sauerkraut"></div>
+  </div>
+  <div class="people" role="group" aria-label="Show cards from">
+    <button type="button" aria-pressed="true">All <span>14</span></button>
+    <button type="button" aria-pressed="false">Grandma <span>6</span></button>
+    <button type="button" aria-pressed="false">Clippings <span>3</span></button>
+    <button type="button" aria-pressed="false">Aunt Marta <span>2</span></button>
+    <button type="button" aria-pressed="false">Sam <span>2</span></button>
+    <button type="button" aria-pressed="false">Robin <span>1</span></button>
+  </div>
+  <main class="none" role="status">
+    <h2>No card mentions sauerkraut</h2>
+    <p>That's every name, person and ingredient on all 14 cards. It may be spelled another way on yours.</p>
+    <div>
+      <button class="btn main" type="button">Show all 14 cards</button>
+      <a class="btn word" href="edit-recipe.html">Add it as a new card</a>
+    </div>
+  </main>
+</section>
+
+</body>
+</html>

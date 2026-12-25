@@ -1,0 +1,35 @@
+{
+  "main": "split",
+  "first": "bill",
+  "below": "bill",
+  "critique": {
+    "at": 1,
+    "systemVersion": 1,
+    "scores": {
+      "hierarchy": 4,
+      "spacing": 2,
+      "type": 4,
+      "colour": 4,
+      "consistency": 3,
+      "accessibility": 3,
+      "flow": 4
+    },
+    "findings": [
+      {
+        "screen": "split",
+        "area": "spacing",
+        "text": "The total sits closer to the list above it than to the button below, so it reads as one more row."
+      },
+      {
+        "screen": "dish",
+        "area": "accessibility",
+        "title": "Two buttons are too small",
+        "text": "The two small buttons at the top are 32 px tall. A thumb needs 44."
+      },
+      {
+        "area": "consistency",
+        "text": "Back is an arrow on three screens and a word on two."
+      }
+    ]
+  }
+}

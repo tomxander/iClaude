@@ -1,0 +1,10 @@
+:root {
+  --color-bg: #fbf5ec; --color-surface: #ffffff; --color-ink: #2a1f1a; --color-muted: #6b5a50;
+  --color-line: #e4d8c8; --color-accent: #9c3a1f; --color-on-accent: #ffffff; --color-ok: #2c6448;
+  --font-head: Georgia, "DejaVu Serif", serif; --font-body: "DejaVu Sans", Verdana, sans-serif;
+  --text-s: 14px; --text-m: 17px; --text-l: 24px; --text-xl: 48px;
+  --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px; --space-5: 40px;
+  --radius-s: 8px; --radius-m: 16px; --radius-full: 999px;
+  --shadow-card: 0 1px 2px rgb(42 31 26 / .08),
+    0 8px 24px rgb(42 31 26 / .10); --shadow-press: inset 0 1px 3px rgb(42 31 26 / .25); --motion-quick: 160ms ease-out; --space-touch: 48px; --space-page: 640px;
+}

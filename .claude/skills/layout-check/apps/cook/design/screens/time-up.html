@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Time is up - Recipe box</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, p, ul { margin: 0; padding: 0; }
+    ul { list-style: none; }
+    :focus-visible { outline: var(--space-ring) solid var(--color-on-ink); outline-offset: var(--space-ring); }
+
+    .up { min-height: 100vh; display: flex; flex-direction: column; background: var(--color-ink); color: var(--color-on-ink); padding: var(--space-4); }
+    .up header { font-size: var(--text-small); }
+    .up header b { display: block; font-family: var(--font-name); font-size: var(--text-body); }
+    .main { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: var(--space-4) 0; }
+    h1 { font-family: var(--font-name); font-weight: 700; font-size: var(--text-large); line-height: 1.15; color: var(--color-bg); }
+    h1 span { display: block; font-size: var(--text-time); line-height: 1; white-space: nowrap; }
+    /* 100 minutes and over: add this class, so three digits fit the phone in the widest fallback face too */
+    h1 .three { font-size: calc(var(--text-time) * 0.9); }
+    .main p { margin-top: var(--space-4); font-size: var(--text-name); line-height: 1.35; max-width: var(--space-read); }
+    .stop { display: block; width: 100%; min-height: calc(1.5 * var(--space-turn)); border: 0; border-radius: var(--radius-card); padding: var(--space-3) 0; background: var(--color-bg); color: var(--color-ink); font: 700 var(--text-large)/1.2 var(--font-body); cursor: pointer; }
+    .stop small { display: block; margin-top: var(--space-2); font-size: var(--text-body); font-weight: 500; }
+    .stop:hover, .stop:active { background: var(--color-tab); }
+    .was { display: none; }
+
+    @media (min-width: 900px) {
+      .up { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: var(--space-6); padding: var(--space-5) var(--space-6) var(--space-6); }
+      .up header { grid-column: 1 / -1; }
+      .stop { min-height: var(--space-turn); }
+      .was { display: block; grid-column: 2; grid-row: 2 / span 2; align-self: center; }
+      .was h2 { display: inline-flex; align-items: center; min-height: var(--space-touch); margin-left: var(--space-4); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-card); color: var(--color-on-card); font-family: var(--font-body); font-size: var(--text-body); vertical-align: bottom; }
+      .was div { background: var(--color-card); color: var(--color-on-card); border-radius: var(--radius-card); padding: var(--space-5); }
+      .was p { font-size: var(--text-large); line-height: 1.27; }
+      .was li { display: grid; grid-template-columns: var(--space-amount) 1fr; margin-top: var(--space-2); font-size: var(--text-body); }
+      .was ul { margin-top: var(--space-4); }
+      .was b { white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+<section data-state="default" class="up">
+  <header><b>Chicken paprikash</b> From Grandma</header>
+  <main class="main">
+    <div role="alert">
+      <h1><span>40</span> minutes are up</h1>
+      <p>Step 6: Put the lid on and simmer gently for 40 minutes, until the meat is tender.</p>
+    </div>
+  </main>
+  <button class="stop" type="button">Stop the sound <small>and go back to step 7</small></button>
+  <aside class="was" aria-label="Where you are">
+    <h2>You're on step 7 of 8</h2>
+    <div>
+      <p>Whisk the sour cream and flour until there are no lumps.</p>
+      <ul>
+        <li><b>200 ml</b><span>sour cream</span></li>
+        <li><b>1 tbsp</b><span>flour</span></li>
+      </ul>
+    </div>
+  </aside>
+</section>
+</body>
+</html>

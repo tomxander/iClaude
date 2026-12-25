@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>After cooking - Recipe box</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, p, ul { margin: 0; padding: 0; }
+    ul { list-style: none; }
+    h1, h2 { font-family: var(--font-name); font-weight: 700; line-height: 1.2; }
+    h2 { font-size: var(--text-name); }
+    :focus-visible { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--space-touch); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-card); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+    .main { min-height: var(--space-big-touch); background: var(--color-accent); color: var(--color-on-accent); font-size: var(--text-name); }
+    .main:hover, .main:active { background: var(--color-accent-deep); color: var(--color-on-accent-deep); }
+    .word { background: none; color: var(--color-accent); text-decoration: underline; text-underline-offset: var(--space-1); }
+
+    .after { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: var(--space-3); }
+    .from { display: inline-flex; align-items: center; min-height: var(--space-touch); margin-left: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-card); font-weight: 700; vertical-align: bottom; }
+    .slip { background: var(--color-card); color: var(--color-on-card); padding: var(--space-4) var(--space-3); }
+    .dish { font-family: var(--font-name); font-weight: 700; }
+    .slip h1 { margin-top: var(--space-1); padding-bottom: var(--space-3); border-bottom: var(--space-rule) solid var(--color-rule); font-size: var(--text-large); }
+    .slip h1 label { display: block; }
+    /* written on the card's own ruling */
+    textarea { appearance: none; display: block; width: 100%; height: calc(6 * var(--space-line)); padding: 0; border: 0; border-bottom: var(--space-rule) solid var(--color-edge); border-radius: 0; resize: none; font: var(--text-name)/var(--space-line) var(--font-body); color: inherit; background: repeating-linear-gradient(transparent 0 calc(var(--space-line) - 1px), var(--color-line) calc(var(--space-line) - 1px) var(--space-line)) local; }
+    .do { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+    .past { padding: var(--space-4) var(--space-3); }
+    .past ul { margin-top: var(--space-2); }
+    .past time { display: block; font-size: var(--text-small); color: var(--color-muted); }
+    .past li + li { margin-top: var(--space-3); }
+    .wrote { display: none; }
+
+    @media (min-width: 900px) {
+      .after { grid-template-columns: minmax(0, 1fr) var(--space-list); column-gap: var(--space-5); padding: var(--space-5); }
+      .from { margin-left: var(--space-4); }
+      .slip { border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: var(--space-5); }
+      .slip h1 { font-size: var(--text-huge); }
+      textarea { height: calc(9 * var(--space-line)); }
+      .do { display: flex; align-items: center; gap: var(--space-3); }
+      .main { padding: 0 var(--space-5); }
+      .past { padding: var(--space-touch) 0 0; }
+      .wrote { display: block; margin-top: var(--space-5); }
+      .wrote li { display: grid; grid-template-columns: var(--space-amount) 1fr; gap: var(--space-2); }
+      .wrote li + li { margin-top: var(--space-1); }
+      .wrote b { white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+<section data-state="default" class="after">
+  <main>
+    <p class="from">From Grandma</p>
+    <form class="slip">
+      <p class="dish">Chicken paprikash</p>
+      <h1><label for="note">What did you change this time?</label></h1>
+      <textarea id="note">Left the pepper out and used three tomatoes. Thinner sauce, but I liked it.</textarea>
+      <div class="do">
+        <button class="btn main" type="submit">Save the note</button>
+        <button class="btn word" type="button">Skip, back to the box</button>
+      </div>
+    </form>
+  </main>
+  <aside class="past" aria-label="For reference">
+    <h2>Other times</h2>
+    <ul>
+      <li><time datetime="2026-11-02">2 November 2026</time>Half a spoon of hot paprika in with the sweet. Keep doing this.</li>
+      <li><time datetime="2026-03-14">14 March 2026</time>Took 50 minutes, the thighs were big.</li>
+    </ul>
+    <div class="wrote">
+      <h2>As Grandma wrote it</h2>
+      <ul>
+        <li><b>8</b><span>chicken thighs, skin on</span></li>
+        <li><b>1½ tsp</b><span>salt</span></li>
+        <li><b>2 tbsp</b><span>lard</span></li>
+        <li><b>2 large</b><span>onions, finely chopped</span></li>
+        <li><b>3 tbsp</b><span>sweet paprika</span></li>
+        <li><b>1</b><span>green pepper, sliced</span></li>
+        <li><b>2</b><span>tomatoes, chopped</span></li>
+        <li><b>300 ml</b><span>chicken stock</span></li>
+        <li><b>200 ml</b><span>sour cream</span></li>
+        <li><b>1 tbsp</b><span>flour</span></li>
+      </ul>
+    </div>
+  </aside>
+</section>
+</body>
+</html>

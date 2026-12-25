@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chicken paprikash - Recipe box</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: var(--text-body)/1.45 var(--font-body); }
+    h1, h2, p, ul, ol { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    h1, h2 { font-family: var(--font-name); font-weight: 700; line-height: 1.2; }
+    h2 { font-size: var(--text-name); }
+    a { color: inherit; }
+    .icon { flex: none; width: var(--space-icon); height: var(--space-icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    :focus-visible { outline: var(--space-ring) solid var(--color-accent); outline-offset: var(--space-ring); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--space-touch); padding: 0 var(--space-3); border-radius: var(--radius-card); font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .main { background: var(--color-accent); color: var(--color-on-accent); }
+    .main:hover, .main:active { background: var(--color-accent-deep); color: var(--color-on-accent-deep); }
+    .plain { padding: 0 var(--space-2); }
+    .plain:hover { text-decoration: underline; }
+    .word { color: var(--color-accent); text-decoration: underline; text-underline-offset: var(--space-1); padding: 0; }
+
+    .one { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+    .top { display: flex; justify-content: space-between; padding: var(--space-2) var(--space-2); }
+    .from { display: inline-flex; align-items: center; min-height: var(--space-touch); margin-left: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-tab) var(--radius-tab) 0 0; background: var(--color-card); font-weight: 700; vertical-align: bottom; }
+    .sheet { background: var(--color-card); color: var(--color-on-card); padding: var(--space-4) var(--space-3); }
+    .sheet h1 { font-size: var(--text-large); line-height: 1.15; }
+    .jump { display: flex; flex-wrap: wrap; column-gap: var(--space-4); margin-top: var(--space-1); }
+    .last { margin-top: var(--space-2); padding: var(--space-3); background: var(--color-wash); color: var(--color-on-wash); border-radius: var(--radius-card); }
+    .last time { display: block; font-size: var(--text-small); color: var(--color-muted); }
+    .gather { margin-top: var(--space-4); padding-top: var(--space-4); border-top: var(--space-rule) solid var(--color-rule); }
+    .gather ul { margin-top: var(--space-2); }
+    .gather li { display: grid; grid-template-columns: var(--space-amount) 1fr; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line); }
+    .gather b { white-space: nowrap; }
+    .steps { margin-top: var(--space-5); }
+    .steps li { display: grid; grid-template-columns: var(--space-number) 1fr; padding: var(--space-2) 0; }
+    .steps b { font-family: var(--font-name); }
+
+    .aside { padding: var(--space-4) var(--space-3) var(--space-5); }
+    .photo { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }
+    .pic { display: block; border-radius: var(--radius-card); font-weight: 700; text-underline-offset: var(--space-1); }
+    .pic span { display: flex; align-items: center; min-height: var(--space-touch); }
+    .notes { margin-top: var(--space-3); padding: var(--space-3); background: var(--color-wash); color: var(--color-on-wash); border-radius: var(--radius-card); }
+    .notes li { margin-top: var(--space-3); }
+    .notes time { display: block; font-size: var(--text-small); color: var(--color-muted); }
+
+    .go { position: sticky; bottom: 0; padding: var(--space-3); background: var(--color-bg); }
+    .go .btn { width: 100%; min-height: var(--space-big-touch); font-size: var(--text-name); }
+
+    .rough { margin-top: var(--space-3); border-top: var(--space-rule) solid var(--color-rule); min-height: calc(9 * var(--space-line)); line-height: var(--space-line); background: repeating-linear-gradient(transparent 0 calc(var(--space-line) - 1px), var(--color-line) calc(var(--space-line) - 1px) var(--space-line)); }
+
+    /* a card with only a name: the blank ruling takes the room */
+    .bare { grid-template-rows: auto 1fr auto; }
+    .bare .card { display: flex; flex-direction: column; align-items: flex-start; }
+    .bare .sheet { flex: 1; width: 100%; display: flex; flex-direction: column; }
+    .bare .rough { flex: 1; }
+
+    .p-table { fill: var(--color-photo-table); }
+    .p-card { fill: var(--color-photo-card); }
+    .p-red { stroke: var(--color-rule); stroke-width: 2; }
+    .p-blue { stroke: var(--color-line); stroke-width: 1.5; }
+    .p-pen { fill: none; stroke: var(--color-photo-pen); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+    @media (min-width: 900px) {
+      .one { grid-template-columns: minmax(0, 1fr) var(--space-list); grid-template-rows: auto auto 1fr; column-gap: var(--space-5); padding: var(--space-3) var(--space-5) var(--space-5); }
+      .top { grid-column: 1 / -1; padding: 0 0 var(--space-3); }
+      .top .plain:first-child { margin-left: calc(-1 * var(--space-2)); }
+      .card { grid-column: 1; grid-row: 2 / span 2; align-self: start; }
+      .from { margin-left: var(--space-4); }
+      .sheet { border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: var(--space-5); }
+      .sheet h1 { font-size: var(--text-huge); }
+      .jump, .last { display: none; }  /* the notes are already in view, at the right */
+      .cols { margin-top: var(--space-4); border-top: var(--space-rule) solid var(--color-rule); display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: var(--space-5); }
+      .gather { border: 0; margin: 0; }
+      .steps { margin: 0; padding-top: var(--space-4); }
+      .go { position: static; grid-column: 2; grid-row: 2; padding: var(--space-touch) 0 var(--space-4); }
+      .aside { grid-column: 2; grid-row: 3; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<section data-state="default" class="one">
+  <header class="top">
+    <a class="btn plain" href="recipe-box.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Recipe box</a>
+    <a class="btn plain" href="edit-recipe.html">Edit</a>
+  </header>
+  <main class="card">
+    <p class="from">From Grandma</p>
+    <div class="sheet">
+      <h1>Chicken paprikash</h1>
+      <p class="jump"><a class="btn word" href="original.html">See Grandma's card</a><a class="btn word" href="#notes">My 2 notes</a></p>
+      <p class="last"><time datetime="2026-11-02">My note, 2 November 2026</time>Half a spoon of hot paprika in with the sweet. Keep doing this.</p>
+      <div class="cols">
+        <div class="gather">
+          <h2>Ingredients</h2>
+          <ul>
+            <li><b>8</b><span>chicken thighs, skin on</span></li>
+            <li><b>1½ tsp</b><span>salt</span></li>
+            <li><b>2 tbsp</b><span>lard</span></li>
+            <li><b>2 large</b><span>onions, finely chopped</span></li>
+            <li><b>3 tbsp</b><span>sweet paprika</span></li>
+            <li><b>1</b><span>green pepper, sliced</span></li>
+            <li><b>2</b><span>tomatoes, chopped</span></li>
+            <li><b>300 ml</b><span>chicken stock</span></li>
+            <li><b>200 ml</b><span>sour cream</span></li>
+            <li><b>1 tbsp</b><span>flour</span></li>
+          </ul>
+        </div>
+        <div class="steps">
+          <h2>Steps</h2>
+          <ol>
+            <li><b>1</b><span>Salt the chicken all over.</span></li>
+            <li><b>2</b><span>Melt the lard in the wide pot. Brown the chicken, skin side down first, then lift it out.</span></li>
+            <li><b>3</b><span>Cook the onions in the same fat, slowly, until soft and golden, about 10 minutes.</span></li>
+            <li><b>4</b><span>Take the pot off the heat. Stir in the paprika so it doesn't burn.</span></li>
+            <li><b>5</b><span>Add the pepper, tomatoes and stock. Put the chicken back in.</span></li>
+            <li><b>6</b><span>Put the lid on and simmer gently for 40 minutes, until the meat is tender.</span></li>
+            <li><b>7</b><span>Whisk the sour cream and flour until there are no lumps.</span></li>
+            <li><b>8</b><span>Stir a ladle of hot sauce into the cream, then pour it all back into the pot. Don't let it boil.</span></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </main>
+  <aside class="aside" aria-label="Notes and the original">
+    <a class="pic" href="original.html">
+      <svg class="photo" viewBox="0 0 600 460" role="img" aria-label="Photo of Grandma's handwritten card for chicken paprikash">
+        <defs>
+          <path id="w1" d="M0 0c3-7 8-9 9-4s-7 6-2 5 8-20 10-21-5 20 0 21 4-9 8-8-3 9 1 8 6-9 9-7 0 8 4 6"/>
+          <path id="w2" d="M0 0c4-9 8-9 8-1 2-8 8-9 8 0 3-8 7-9 8-1s3 3 6 0"/>
+          <path id="w3" d="M0-2c5 4 11-16 8-20s-7 14-3 20 8-6 9-7-1 9 3 7 4-8 7-7-2 8 2 8 8-20 9-23-7 17-3 22 5 1 7-2"/>
+          <path id="w4" d="M0-6c5-4 8-1 6 4s-8 3-5-2 7-2 7 2-2 14-6 15-2-8 4-13 5-5 7-6 0 6 4 5 5-7 8-5-1 7 4 5"/>
+          <path id="n1" d="M4-16v16"/>
+          <path id="n2" d="M0-13c2-6 10-5 9 1S2-2 0 0h10"/>
+          <path id="n3" d="M1-15c4-4 10 0 4 6 8 1 4 11-5 8"/>
+          <path id="n8" d="M5-8c-8-4 0-11 3-6S-2-2 2 0s8-5 3-8z"/>
+        </defs>
+        <rect class="p-table" width="600" height="460"/>
+        <g transform="rotate(-1.5 300 230)">
+          <rect class="p-card" x="24" y="24" width="552" height="412" rx="6"/>
+          <path class="p-red" d="M24 84h552"/>
+          <path class="p-blue" d="M24 118h552M24 152h552M24 186h552M24 220h552M24 254h552M24 288h552M24 322h552M24 356h552M24 390h552"/>
+          <g class="p-pen">
+            <g transform="translate(52 74) scale(1.5)"><use href="#w3"/><use href="#w1" x="36"/><use href="#w4" x="92"/><use href="#w1" x="120"/><use href="#w2" x="158"/></g>
+            <g transform="translate(44 115)"><use href="#n8"/><use href="#w3" x="26"/><use href="#w1" x="64"/><use href="#w2" x="112"/></g>
+            <g transform="translate(44 149)"><use href="#n1"/><use href="#w1" x="26"/><use href="#w2" x="78"/></g>
+            <g transform="translate(44 183)"><use href="#n2"/><use href="#w2" x="26"/><use href="#w3" x="66"/></g>
+            <g transform="translate(44 217)"><use href="#n2"/><use href="#w1" x="26"/><use href="#w2" x="76"/><use href="#w2" x="104"/></g>
+            <g transform="translate(44 251)"><use href="#n3"/><use href="#w2" x="26"/><use href="#w4" x="68"/><use href="#w3" x="96"/></g>
+            <g transform="translate(44 285)"><use href="#n1"/><use href="#w4" x="26"/><use href="#w4" x="66"/></g>
+            <g transform="translate(44 319)"><use href="#n2"/><use href="#w3" x="26"/><use href="#w2" x="64"/></g>
+            <g transform="translate(44 353)"><use href="#n3"/><use href="#w1" x="26"/><use href="#w3" x="80"/></g>
+            <g transform="translate(44 387)"><use href="#n2"/><use href="#w2" x="26"/><use href="#w2" x="66"/><use href="#w1" x="94"/></g>
+            <g transform="translate(44 421)"><use href="#n1"/><use href="#w3" x="26"/></g>
+            <g transform="translate(230 115)"><use href="#w1"/><use href="#w3" x="52"/><use href="#w2" x="104"/><use href="#w1" x="146"/><use href="#w2" x="200"/><use href="#w3" x="244"/></g>
+            <g transform="translate(230 149)"><use href="#w3"/><use href="#w2" x="50"/><use href="#w1" x="92"/><use href="#w4" x="146"/><use href="#w1" x="188"/><use href="#w1" x="242"/></g>
+            <g transform="translate(230 183)"><use href="#w2"/><use href="#w2" x="42"/><use href="#w3" x="84"/><use href="#w1" x="134"/></g>
+            <g transform="translate(230 217)"><use href="#w1"/><use href="#w2" x="52"/><use href="#w3" x="94"/><use href="#w4" x="146"/><use href="#w2" x="190"/><use href="#w1" x="234"/></g>
+            <g transform="translate(230 251)"><use href="#w4"/><use href="#w1" x="44"/><use href="#w1" x="98"/><use href="#w3" x="152"/></g>
+            <g transform="translate(230 285)"><use href="#w3"/><use href="#w4" x="50"/><use href="#w2" x="92"/><use href="#w1" x="134"/><use href="#w3" x="188"/><use href="#w2" x="240"/></g>
+            <g transform="translate(230 319)"><use href="#w2"/><use href="#w1" x="44"/><use href="#w3" x="98"/><use href="#w2" x="148"/></g>
+            <g transform="translate(230 353)"><use href="#w1"/><use href="#w1" x="54"/><use href="#w4" x="108"/><use href="#w2" x="150"/><use href="#w3" x="192"/><use href="#w1" x="244"/></g>
+            <g transform="translate(230 387)"><use href="#w3"/><use href="#w2" x="50"/><use href="#w1" x="94"/></g>
+          </g>
+        </g>
+      </svg>
+      <span>See Grandma's card</span>
+    </a>
+    <div class="notes" id="notes">
+      <h2>My notes</h2>
+      <ul>
+        <li><time datetime="2026-11-02">2 November 2026</time>Half a spoon of hot paprika in with the sweet. Keep doing this.</li>
+        <li><time datetime="2026-03-14">14 March 2026</time>Took 50 minutes, the thighs were big.</li>
+      </ul>
+    </div>
+  </aside>
+  <div class="go"><a class="btn main" href="cooking.html">Start cooking</a></div>
+</section>
+
+<section data-state="empty" class="one bare">
+  <header class="top">
+    <a class="btn plain" href="recipe-box.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Recipe box</a>
+    <a class="btn plain" href="edit-recipe.html">Edit</a>
+  </header>
+  <main class="card">
+    <p class="from">From Sam</p>
+    <div class="sheet">
+      <h1>Late-night eggs</h1>
+      <p class="rough">Only a name so far. One line of what Sam told you is enough to cook from.</p>
+    </div>
+  </main>
+  <div class="go"><a class="btn main" href="edit-recipe.html">Write the first line</a></div>
+</section>
+
+</body>
+</html>

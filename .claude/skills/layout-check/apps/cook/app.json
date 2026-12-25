@@ -1,0 +1,53 @@
+{
+  "main": "cooking",
+  "first": "recipe-box",
+  "below": "recipe",
+  "alike": "Back",
+  "fillsTheCanvas": true,
+  "looseNumberOn": "cooking",
+  "critique": {
+    "at": 1,
+    "systemVersion": 1,
+    "scores": {
+      "hierarchy": 4,
+      "spacing": 2,
+      "type": 4,
+      "colour": 4,
+      "consistency": 3,
+      "accessibility": 3,
+      "flow": 4
+    },
+    "findings": [
+      {
+        "screen": "cooking",
+        "area": "hierarchy",
+        "title": "The next step is cut off",
+        "part": "Next: step 4 Take the pot off the heat",
+        "text": "The words of step 4 end in three dots, so the cook has to press Next to know whether to take the pot off. Give the card one more line."
+      },
+      {
+        "screen": "cooking",
+        "area": "flow",
+        "text": "Nothing says that the screen stays on while cooking. Say it once, under the name of the recipe."
+      },
+      {
+        "screen": "time-up",
+        "area": "flow",
+        "title": "No way to add minutes",
+        "part": "Stop the sound",
+        "text": "When the meat is not tender yet, the only way on is to stop the sound. Add 5 more minutes beside it."
+      },
+      {
+        "screen": "recipe",
+        "area": "consistency",
+        "title": "One thing, two names",
+        "part": "My 2 notes",
+        "text": "My 2 notes here are called Other times after cooking. Use one name on both screens."
+      },
+      {
+        "area": "consistency",
+        "text": "Back is an arrow on three screens and a word on two."
+      }
+    ]
+  }
+}
