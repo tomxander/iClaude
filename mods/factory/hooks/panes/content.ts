@@ -11,6 +11,7 @@ import { IGNORED } from '../checks/token-ask'
 import { HOW_TO_LOOK } from '../guide/text'
 import {
   GO_ON,
+  LEAVE_IT,
   cantYet,
   countOf,
   howToGoOn,
@@ -90,6 +91,23 @@ const NOT_STARTED = 'Claude did not start'
 /** Of a design at work that this session had no part in. */
 const IF_ALONE = 'If no other session is on it, have Claude finish it here.'
 const MAYBE_ANOTHERS = 'Another session may be on it.'
+
+const ANSWER_IT = 'If Claude asks you something, answer it.'
+
+/** What the person waits for while Claude is at work, and how far it is. */
+const atWorkOn = ({ kept: { line }, screens }: Shown): Item[] => [
+  ...(line.station === 'design'
+    ? [
+        {
+          text: `It draws every screen, has them judged and mends them. ${LEAVE_IT}`,
+        },
+        ...(screens > 0
+          ? [{ text: `${screens} ${screens === 1 ? 'screen' : 'screens'} so far.` }]
+          : []),
+      ]
+    : []),
+  { text: ANSWER_IT },
+]
 
 const TELL_CLAUDE = 'To change something, tell Claude what.'
 
@@ -310,7 +328,7 @@ function contentFor(
         ...(answer?.is === 'refused'
           ? [[{ text: answer.text, isWarning: true as const }]]
           : []),
-        ...(isReady(shown) ? [] : [goOn]),
+        ...(isReady(shown) ? [] : [isRunning ? [{ text: ANSWER_IT }] : goOn]),
       ],
       buttons: isUndoing
         ? []
@@ -409,7 +427,7 @@ function contentFor(
         ? answer.text
         : missedItem.length > 0
           ? NOT_STARTED
-          : isRunning && isStudio
+          : isRunning
             ? `Claude is at work on the ${station}`
             : notFinished(station),
       state: isAsked
@@ -430,8 +448,10 @@ function contentFor(
               ...tooMany,
             ]
           : isShort
-            ? [goOn, ...anothers, ...said, ...tooMany]
-            : [...said, ...anothers, goOn, ...tooMany],
+            ? [isRunning ? [{ text: ANSWER_IT }] : goOn, ...anothers, ...said, ...tooMany]
+            : isRunning
+              ? [...said, atWorkOn(shown), ...tooMany]
+              : [...said, ...anothers, goOn, ...tooMany],
       buttons:
         isStudio && isLeft
           ? [

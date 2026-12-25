@@ -10,6 +10,10 @@ const TOOL = 'mcp__factory__station'
 const ONLY_THE_PERSON =
   "Only the person approves, by typing /factory approve. You can't do it for them, by any tool or command, and \"looks good\" in chat is not an approval: tell them what to type."
 
+/** An edit is shown as it is made; a command asks a person to read code. */
+const BY_WHICH_TOOL =
+  'Make and change the files there with Write and Edit, not by a script or a shell command, and look at them with Read, Glob and Grep: the person is asked to allow each command, and reads no code.'
+
 /** How a mockup looks in a browser, for whoever sends the person to one. */
 export const HOW_TO_LOOK =
   'Each page also shows the empty, loading and error looks. Narrow the window for the phone layout.'
@@ -42,9 +46,9 @@ const briefPrompt = ({ idea }: Line, home: string) =>
 ${idea}
 </idea>
 
-The line is at Brief. Agree with them what the app is, and write it to ${home}/.factory/brief.md. Write nothing outside ${home}/.factory/, and no app code. If brief.md is there already, read it first: if it is for this idea, ask what should change; if not, replace it.
+The line is at Brief. Agree with them what the app is, and write it to ${home}/.factory/brief.md. Write nothing outside ${home}/.factory/, and no app code. ${BY_WHICH_TOOL} If brief.md is there already, read it first: if it is for this idea, ask what should change; if not, replace it.
 
-1. Ask before you write, unless the idea already answers it. Ask at most three questions at a time, all on one screen, in plain words, each with the answer you would assume, so they can just say yes. Ask only what would change the design: who uses it and in what situation, the one thing it must do well, how it should feel or what it should remind them of, phone or desktop. One round is usually enough and two is the most. Decide the rest yourself, and mark it "(assumed)" in the brief.
+1. Ask before you write, unless the idea already answers it. Ask at most three questions at a time, all on one screen, in plain words, each with the answer you would assume, so they can just say yes. Ask only what would change the design: who uses it and in what situation, the one thing it must do well, how it should feel or what it should remind them of, phone or desktop. One round is usually enough and two is the most. Decide the rest yourself, and mark it "(assumed)" in the brief. The most important device is not the only one: both phone and desktop get a design, unless they rule it out.
 2. Write brief.md with exactly these headings, 3 to 7 screens, and each screen on one line in this form. A screen name is a lowercase letter, then up to 39 lowercase letters, digits or hyphens. Be specific to these people: a designer who reads only this file should not mistake the app for any other.
 
 \`\`\`markdown
@@ -68,9 +72,9 @@ const designPrompt = (home: string, found?: Found) => {
     ? `\n\nDesign files are there already. ${FOUND[found]}`
     : ''
 
-  return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code.${before}
+  return `The person approved the brief. The line is at Design: flows, a design system and a mockup of every screen, all under ${home}/.factory/design/. Write nothing outside ${home}/.factory/, and no app code. ${BY_WHICH_TOOL}${before}
 
-1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it.
+1. Start the agent factory:designer, without worktree isolation, so that its files land in this project. Tell it the project folder is ${home}, and pass on, in their own words, anything the person said about the look that is not in the brief. Leave the design to it. Then tell the person that it can take 20 to 30 minutes, and that if Claude Code asks to write a file they can choose "accept edits" and leave it to work.
 2. When it is done, delete any mockup in design/screens/ that neither brief.md nor flows.md names; the designer can't delete files. Then start the agent factory:design-critic, also without worktree isolation, on the same folder. Pass the JSON it answers with to ${TOOL} with action "critique".
 3. Send the designer the findings you agree with, and what the critic said to keep.
 4. Run the critic once more and pass on its JSON the same way, with no further round of fixes: the scores inform the person and need not be perfect.
@@ -171,6 +175,10 @@ export const HOW_TO_GET_BROWSER = `The person pressed a button for this. It is a
 
 const VARIANTS = `Three variants of a screen, where the person asks for them, are made by factory:designer in design/variants/<screen>-a.html, -b.html and -c.html, with the screen left as it is; the person picks one in /studio. ${PICKED}`
 
+/** For Claude to send them to the right place, which it can't open for them. */
+const STUDIO =
+  'The person looks at the design in /studio: /studio screens, flows, system or critique opens that tab, and /studio followed by the name of a screen opens that screen.'
+
 /** What Claude is to know of a station the person approved before. */
 const LAPSED: Record<Lapse, string> = {
   changed:
@@ -193,8 +201,8 @@ function stationText(line: Line): string {
         : `Agree brief.md with the person, asking at most three questions at a time, then call ${TOOL} with action "ready". Its headings are ## Who, ## Jobs, ## Screens, ## Feel, ## Platforms and ## Out of scope, and under Screens stand 3 to 7 lines like this one: - \`screen-name\`: what it is for`
     case 'design':
       return isReady
-        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS}`
-        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS}`
+        ? `${WAITING} The agent factory:designer makes the change. ${JUDGE_AGAIN} ${ONLY_JUDGED} ${VARIANTS} ${STUDIO}`
+        : `The agent factory:designer makes the files under design/ and factory:design-critic judges them, both without worktree isolation. Pass the critic's JSON to ${TOOL} with action "critique", and call it with "ready" when the design is done. ${VARIANTS} ${STUDIO}`
     default:
       return 'App code may be written. Follow brief.md and design/: style values come only from design/tokens.css, and the screens match design/screens/. Both are frozen; the person can reopen one with /factory back brief or /factory back design.'
   }
@@ -212,7 +220,7 @@ export function standingText(kept: Kept, home: string): string | undefined {
     `This project has a factory line, "${line.name}", at ${TITLES[line.station]}. Its files are in ${home}/.factory/.`,
     ...(isBlocked
       ? [
-          `Until the person has approved the brief and then the design, write only under ${home}/.factory/, by shell commands too: no app code, no scaffolding, no installs.`,
+          `Until the person has approved the brief and then the design, write only under ${home}/.factory/, by shell commands too: no app code, no scaffolding, no installs. ${BY_WHICH_TOOL}`,
         ]
       : []),
     ...(lapse ? [LAPSED[lapse]] : []),

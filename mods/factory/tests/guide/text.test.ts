@@ -46,6 +46,12 @@ describe('the standing instructions', () => {
     }
   })
 
+  test('at Design Claude can name the studio’s tabs to the person', () => {
+    for (const line of [atDesign(), designReady()]) {
+      expect(at(line)).toMatch(/\/studio screens, flows, system or critique/)
+    }
+  })
+
   test('at Build: code may be written, from the design', () => {
     expect(at(atBuild())).toMatch(/App code may be written.*tokens\.css/)
     expect(at(atBuild())).not.toMatch(/write only under/)
@@ -74,6 +80,19 @@ describe('what sets Claude going', () => {
       expect(stationPrompt(line, '/work')).toMatch(/\/work\/\.factory\//)
       expect(stationPrompt(line, '/work')).toMatch(/no app code/)
       expect(stationPrompt(line, '/work')).toMatch(/Only the person approves/)
+    }
+  })
+
+  test('a device is out of scope only where the person says so', () => {
+    expect(stationPrompt(atBrief(), '/work')).toMatch(
+      /most important device is not the only one.*unless they rule it out/s,
+    )
+  })
+
+  test('files are written by the tools that show the person what changes', () => {
+    for (const line of [atBrief(), atDesign()]) {
+      expect(stationPrompt(line, '/work')).toMatch(/with Write and Edit, not by a script.*with Read, Glob and Grep/)
+      expect(at(line)).toMatch(/with Write and Edit, not by a script.*with Read, Glob and Grep/)
     }
   })
 

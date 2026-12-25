@@ -17,7 +17,7 @@ import {
 } from '../fixtures/pane'
 import type { Mounted, Seat } from '../fixtures/pane'
 import { atTable, factory, station, withPrint } from '../fixtures/person'
-import { atStudio } from '../fixtures/studio'
+import { atItself, atStudio } from '../fixtures/studio'
 import { aWhile, pressDone, still } from '../fixtures/still'
 
 /** What the person can type for Claude to go on. */
@@ -273,6 +273,55 @@ describe('the line pane: what it says', () => {
     expect(await read(ui)).toBe(
       'The factory could not read where the line is. Try again.',
     )
+  })
+})
+
+describe('the line pane: while Claude is at work', () => {
+  test('on the design: what comes, how far it is, and no word of having stopped', async ($, on) => {
+    let status = 'running'
+    on('agent.list', () => ({
+      value: [{ id: 'd1', type: 'factory:designer', description: 'x', status }] as never,
+    }))
+    await atTable(on, atDesign())
+    const ui = await mounted($)
+    const text = await read(ui)
+
+    expect(text).toContain('Claude is at work on the design')
+    expect(text).toContain('choose “accept edits”, and you can leave it to work')
+    expect(text).toContain('3 screens so far.')
+    expect(text).toContain('If Claude asks you something, answer it.')
+    expect(text).not.toContain('not finished yet')
+    expect(text).not.toContain('If it has stopped')
+
+    status = 'completed'
+    await atItself($)
+    expect(await read(ui)).toContain('The design is not finished yet')
+    expect(await read(ui)).toContain('If it has stopped')
+  })
+
+  test('with files that changed too early, no word of having stopped either', async ($, on) => {
+    const { files } = await atTable(on, atDesign())
+    await $.session.start({ cwd: '/work', surface: null, isInteractive: false })
+    files['/work/a.ts'] = 'x'
+    await factory($, 'status')
+    const ui = await mounted($)
+    expect(await read(ui)).toContain('App files changed too early')
+    expect(await read(ui)).toContain('If it has stopped')
+
+    await startTurn($)
+    expect(await read(ui)).toContain('App files changed too early')
+    expect(await read(ui)).toContain('If Claude asks you something, answer it.')
+    expect(await read(ui)).not.toContain('If it has stopped')
+  })
+
+  test('on the brief: that it is, and to answer its questions', async ($, on) => {
+    await atTable(on, atBrief())
+    const ui = await mounted($)
+
+    await startTurn($)
+    expect(await read(ui)).toContain('Claude is at work on the brief')
+    expect(await read(ui)).toContain('If Claude asks you something, answer it.')
+    expect(await read(ui)).not.toContain('If it has stopped')
   })
 })
 

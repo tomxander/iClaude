@@ -190,6 +190,22 @@ export function register(on: On) {
     return done
   })
 
+  // A critique goes in as data, which is a page of it in the chat; the person
+  // reads it in the studio.
+  on(
+    'ui.render',
+    { component: 'ToolUse', props: { tool: 'mcp__factory__station' } },
+    (_$, e, next) => {
+      const { action } = (e.props.input ?? {}) as { action?: unknown }
+
+      return next(
+        action === 'critique' && e.props.isExpanded !== true
+          ? { ...e, props: { ...e.props, input: { action } } }
+          : e,
+      )
+    },
+  ).catch((_$, e, next) => next(e))
+
   on('ui.render', { component: 'Pane', requestId: 'factory' }, ($, e) =>
     linePane($, e),
   ).catch(($, e) => brokenPane($, e, NOT_READ))

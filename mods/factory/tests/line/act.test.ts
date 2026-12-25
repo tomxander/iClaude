@@ -497,8 +497,9 @@ describe('/factory: setting Claude going', () => {
     line: Line,
     submit: () => Promise<{ drop?: string }>,
     after: (ms: number, run: () => void) => void = () => {},
+    design: typeof GOOD = GOOD,
   ) => {
-    const { files, store } = await projectAt(line, GOOD)
+    const { files, store } = await projectAt(line, design)
     const over = engineOver(files, new Map(Object.entries(store)))
 
     return {
@@ -524,6 +525,18 @@ describe('/factory: setting Claude going', () => {
       expect(text).not.toMatch(/Claude (?:starts|makes|finishes|replaces|asks)/)
     })
   }
+
+  test('approving the brief says how long the design takes and how to leave it to work', async () => {
+    const engine = await typedOver(briefReady(), async () => ({}), () => {}, {
+      '/work/.factory/brief.md': BRIEF,
+    })
+    const text = await act(engine, { do: 'approve' })
+
+    expect(text).toMatch(/That can take [\w ]+\./)
+    expect(text).toContain(
+      'If it asks to write its files, choose “accept edits”, and you can leave it to work.',
+    )
+  })
 
   test('an answer is not kept waiting for a prompt that waits', async () => {
     const waits: number[] = []

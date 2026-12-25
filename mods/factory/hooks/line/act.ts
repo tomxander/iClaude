@@ -415,12 +415,16 @@ export async function hasDesignToCheck(
   )
 }
 
+/** Their first file has Claude Code ask, and nothing goes on until it is answered. */
+export const LEAVE_IT =
+  'That can take 20 to 30 minutes. If it asks to write its files, choose “accept edits”, and you can leave it to work.'
+
 /** What follows the brief's approval, by what is there of a design. */
 const DESIGN_BEGINS: Record<Found | 'nothing', string> = {
   nothing:
-    'Claude makes the flows, the design system and a mockup of every screen, then asks you to look.',
+    `Claude makes the flows, the design system and a mockup of every screen, then asks you to look. ${LEAVE_IT}`,
   foreign:
-    'The design files there are for another brief, so Claude replaces them, then asks you to look.',
+    `The design files there are for another brief, so Claude replaces them, then asks you to look. ${LEAVE_IT}`,
   begun:
     'There are design files already: Claude finishes them, or replaces them if they are for another app, then asks you to look.',
   made: 'Claude asks what should change in the design you have.',

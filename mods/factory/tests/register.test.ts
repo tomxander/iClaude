@@ -1265,3 +1265,33 @@ describe('register: when the factory itself fails', () => {
     ).toMatch(/could not/)
   })
 })
+
+describe('register: the row of a critique', () => {
+  const row = (isExpanded?: boolean) => ({
+    component: 'ToolUse' as const,
+    surface: 'terminal' as const,
+    requestId: 'c1',
+    viewport: { columns: 100, rows: 40 },
+    props: {
+      tool_use_id: 'c1',
+      tool: 'mcp__factory__station',
+      input: { action: 'critique', critique: { scores: {}, findings: [] } },
+      isRunning: false,
+      isErrored: false,
+      isInterrupted: false,
+      ...(isExpanded !== undefined && { isExpanded }),
+    },
+  })
+
+  test('says that it is one, and shows its data only where all is shown', async ($, on) => {
+    const drawn: unknown[] = []
+    on('ui.render', { component: 'ToolUse' }, (_$, e) => {
+      drawn.push(e.props.input)
+      return { type: 'Text', props: {}, children: ['row'] }
+    })
+
+    await $.ui.render(row())
+    await $.ui.render(row(true))
+    expect(drawn).toEqual([{ action: 'critique' }, row().props.input])
+  })
+})
