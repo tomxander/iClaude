@@ -239,9 +239,10 @@ async function send(
   const sent = isNoted ? text : alone
   const isSent = ({ drop }: { drop?: string }) => drop === undefined
 
-  // It counts as theirs only from a press that is not over yet. The design's
-  // Approve waits for a browser, longer than a press may take, so Claude Code
-  // may take that prompt as nobody's: nothing at Build may rely on it.
+  // It counts as theirs only from a press that is not over yet. An Approve that
+  // has the design checked waits for a browser, longer than a press may take, so
+  // Claude Code may take that prompt as nobody's: nothing at Build may rely on
+  // it.
   const first = $.prompt.submit({ text: sent, consent }).then(isSent)
   const isGoing = first.catch(
       () =>
@@ -399,6 +400,20 @@ const wasHandedOver = (
   (claimed?.status.design === 'ready' ||
     claimed?.status.design === 'approved') &&
   claimed.briefPrint === briefPrint
+
+/** Whether to approve the brief now has the design looked at in a browser. */
+export async function hasDesignToCheck(
+  $: EngineInterface,
+  place: Place,
+): Promise<boolean> {
+  const kept = await readLine($, place)
+
+  return (
+    kept.kind === 'line' &&
+    kept.line.station === 'brief' &&
+    wasHandedOver(kept, await fingerprint($, place.home, 'brief'))
+  )
+}
 
 /** What follows the brief's approval, by what is there of a design. */
 const DESIGN_BEGINS: Record<Found | 'nothing', string> = {

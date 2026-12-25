@@ -17,7 +17,8 @@ import {
 } from '../fixtures/pane'
 import type { Mounted, Seat } from '../fixtures/pane'
 import { atTable, factory, station, withPrint } from '../fixtures/person'
-import { pressDone, still } from '../fixtures/still'
+import { atStudio } from '../fixtures/studio'
+import { aWhile, pressDone, still } from '../fixtures/still'
 
 /** What the person can type for Claude to go on. */
 const GO_ON = 'go on with the factory line'
@@ -437,6 +438,37 @@ describe('the line pane: approving', () => {
     expect(table.line()?.station).toBe('design')
     expect(table.prompts).toHaveLength(1)
   })
+
+  for (const [isWhole, says] of [[true, 'The design is already here'], [false, 'Claude starts on the design']] as const) {
+    test(`with a design made elsewhere, ${isWhole ? 'whole' : 'not whole'}, it is over before the browser is`, async ($, on) => {
+      let open = () => {}
+      const shut = new Promise<void>(resolve => { open = resolve })
+      const table = await atStudio(
+        on, await withPrint(designReady()), { files: GOOD },
+        async shot => {
+          await shut
+          const color = isWhole ? 'rgb(0, 0, 0)' : 'rgb(187, 187, 187)'
+
+          return JSON.stringify({
+            w: shot.width, h: 800, bg: 'rgb(255, 255, 255)', png: '',
+            paint: [{ k: 'text', x: 0, y: 20, w: 50, s: 'The bill', size: 16, weight: 400, family: 'serif', color }],
+          })
+        },
+      )
+      table.kept.delete('approvals:/work')
+      const ui = await mounted($)
+      expect(await read(ui)).toContain('This machine has no record of your approval')
+      // It would hang here for as long as the browser does.
+      await ui.tap({ key: 'approve' })
+      await aWhile(50)
+      expect(await read(ui)).toContain('Checking the brief')
+      expect(table.line()?.status.design).toBe('ready')
+      open()
+      await still(table.clock)
+      expect(await read(ui)).toContain(says)
+      expect(table.prompts).toHaveLength(isWhole ? 0 : 1)
+    })
+  }
 
   test('what the press did is said until the turn it set going ends', async ($, on) => {
     await atTable(on, briefReady())

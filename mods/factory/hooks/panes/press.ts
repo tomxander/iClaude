@@ -1,7 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Line, Outcome, Pressed, Station, Strays } from '../../types'
-import { actOnPress, isDesignAct, straysTold } from '../line/act'
+import {
+  actOnPress,
+  hasDesignToCheck,
+  isDesignAct,
+  straysTold,
+} from '../line/act'
 import type { Pressable } from '../line/act'
 import { isChildSession, onlyThePerson } from '../line/command'
 import { beginTurn, lookForBegun } from '../line/begin'
@@ -136,11 +141,23 @@ function dropAfter($: EngineInterface, ms: number, version: number): void {
  * waits for the answer to a press. The pane says how it goes and what it came
  * to, whether it is shown meanwhile or not.
  */
-const isSlow = (action: Pressable, station: Station): boolean =>
-  // The brief is only read, so its Approve is over before the press is.
-  (action.do === 'approve' && station !== 'brief') ||
-  action.do === 'token' ||
-  action.do === 'use'
+async function isSlow(
+  $: EngineInterface,
+  { do: what }: Pressable,
+  station: Station,
+): Promise<boolean> {
+  if (what !== 'approve' || station !== 'brief') {
+    return what === 'approve' || what === 'token' || what === 'use'
+  }
+
+  // The brief is only read, unless a design made on another machine is there
+  // for it: that is then checked too, and no prompt follows if it is whole.
+  try {
+    return await hasDesignToCheck($, await placeOf($))
+  } catch {
+    return false
+  }
+}
 
 /**
  * Carries out a press of the person's, one at a time, and leaves what it came
@@ -154,11 +171,13 @@ export async function press(
 ): Promise<boolean> {
   if (!(await take($, action.do, station))) return false
 
+  // Asked first: by its end the press has changed what it goes by.
+  const isLong = await isSlow($, action, station)
   const done = settle($, action.do, () => carryOut($, action)).then(() =>
     action.do === 'token' ? showValue($, action.name) : undefined,
   )
 
-  if (isSlow(action, station)) void done.catch(() => undefined)
+  if (isLong) void done.catch(() => undefined)
   else await done
 
   return true
