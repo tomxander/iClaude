@@ -142,6 +142,27 @@ describe('capture', () => {
     expect(runs[0]!.timeoutMs! > 25_000).toBe(true)
   })
 
+  test('a value is asked about in the same run, and the answer comes with the picture', async () => {
+    const ask = { value: '8px * 2', properties: ['padding', 'gap'] }
+    const page = pictureOf()
+
+    for (const isTaken of [true, false]) {
+      const { $, runs } = withChrome(() => JSON.stringify({ ...page, isTaken }))
+
+      expect(await capture($, { ...asked, ask })).toEqual({ ...page, isTaken })
+      expect(runs).toHaveLength(1)
+      expect(runs[0]!.shot.argv.slice(6)).toEqual(['nopng', JSON.stringify(ask)])
+    }
+
+    const { $ } = withChrome(() => JSON.stringify(page))
+
+    // An older script, or no answer: the picture is one all the same.
+    expect(await capture($, { ...asked, ask })).toEqual(page)
+    expect(
+      await failure(() => JSON.stringify({ ...page, isTaken: 'no' }), { ask }),
+    ).toMatch(/could not be read/)
+  })
+
   test('a variant is drawn from its own folder', async () => {
     const { $, runs } = withChrome(() => JSON.stringify(pictureOf()))
 

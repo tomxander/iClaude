@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { StateName } from '../../types'
+import type { Question, StateName } from '../../types'
 import { capture, findBrowser, NO_BROWSER } from '../browser/capture'
 import type { Failed } from '../browser/capture'
 import { mockupPrints } from '../browser/mockups'
@@ -16,14 +16,18 @@ import { designProblems, statesOf } from './design-checks'
  * What a station's checks came to: what keeps it from being ready, in the
  * order to mend it, and what could not be checked, which holds nothing back:
  * `unchecked` as the person is told it, and `listed` with every text of it.
+ * `isTaken` is what a browser said of the value it was asked about, and there
+ * only where one answered.
  */
 export type Checked = {
   problems: string[]
   unchecked?: string
   listed?: string
+  isTaken?: boolean
 }
 
 const LOOKS = { plugin: 'factory', key: 'looks' } as const
+const TAKEN = { plugin: 'factory', key: 'taken' } as const
 
 const WIDTHS = [390, 1440] as const
 
@@ -43,19 +47,26 @@ const MOST_NAMED = 3
 const MOST_LISTED = 100
 
 type Shot = { screen: string; state: StateName; width: 390 | 1440 }
-type Seen = Found | Failed
+type Seen = (Found & { isTaken?: boolean }) | Failed
 
-/** What the contrast check finds in one picture, or why there is none. */
+/**
+ * What the contrast check finds in one picture, or why there is none, with
+ * what its browser said of the value asked about.
+ */
 async function look(
   $: EngineInterface,
   root: string,
   { screen, state, width }: Shot,
+  ask?: Question,
 ): Promise<Seen> {
-  const seen = await capture($, { root, screen, state, width, png: false })
+  const seen = await capture($, { root, screen, state, width, png: false, ask })
 
   return 'failed' in seen
     ? seen
-    : contrastIn(screen, seen, `, state "${state}"`)
+    : {
+        ...contrastIn(screen, seen, `, state "${state}"`),
+        ...(seen.isTaken !== undefined && { isTaken: seen.isTaken }),
+      }
 }
 
 /** One of each screen before the second of any: a bad screen shows early. */
@@ -73,6 +84,7 @@ async function lookAtAll(
   $: EngineInterface,
   root: string,
   shots: Shot[],
+  ask?: Question,
 ): Promise<(Seen | undefined)[]> {
   const seen: (Seen | undefined)[] = shots.map(() => undefined)
   const failed = new Map<string, number>()
@@ -86,7 +98,7 @@ async function lookAtAll(
 
       if ((failed.get(screen) ?? 0) >= MOST_FAILED) continue
 
-      const found = await look($, root, shots[at]!)
+      const found = await look($, root, shots[at]!, ask)
 
       seen[at] = found
       if ('failed' in found) {
@@ -211,6 +223,34 @@ function unmeasuredIn(known: Map<string, Found>) {
 }
 
 /**
+ * What a browser says of the value: asked in passing by those that look at the
+ * screens, and else what one said of the same before. Undefined where none did.
+ */
+async function takenBy(
+  $: EngineInterface,
+  ask: Question,
+  seen: (Seen | undefined)[],
+): Promise<boolean | undefined> {
+  const asked = JSON.stringify(ask)
+  const answer = seen.find(
+    (each): each is Found & { isTaken: boolean } =>
+      isFound(each) && each.isTaken !== undefined,
+  )
+
+  if (!answer) {
+    const { value: before } = await $.state.get(TAKEN)
+
+    return before?.asked === asked ? before.isTaken : undefined
+  }
+
+  await $.state
+    .set(TAKEN, { asked, isTaken: answer.isTaken })
+    .catch(() => undefined)
+
+  return answer.isTaken
+}
+
+/**
  * What only a drawn screen shows, asked once the files are in order: the
  * contrast of every screen in every state it has, at both widths. A screen
  * seen before is not looked at again while nothing it is made of has changed.
@@ -219,6 +259,7 @@ async function drawnProblems(
   $: EngineInterface,
   home: string,
   files: DesignFiles,
+  ask?: Question,
 ): Promise<Checked> {
   const names = Object.keys(files.screens)
   // Taken first: a file changed from here on is not what is seen.
@@ -235,6 +276,7 @@ async function drawnProblems(
   const fresh = names.filter(name => !known.has(name))
   const failed = new Set<string>()
   let failures: string | undefined
+  let seen: (Seen | undefined)[] = []
 
   if (fresh.length > 0 && (await findBrowser($)) === undefined) {
     const which =
@@ -251,8 +293,7 @@ async function drawnProblems(
         ),
       ),
     )
-    const seen = await lookAtAll($, home, shots)
-
+    seen = await lookAtAll($, home, shots, ask)
     failures = untold(shots, seen)
     for (const name of fresh) {
       const own = shots.flatMap(({ screen, width }, at) => {
@@ -281,23 +322,27 @@ async function drawnProblems(
     .catch(() => undefined)
 
   const unmeasured = unmeasuredIn(known)
+  const isTaken = ask && (await takenBy($, ask, seen))
 
   return {
     problems: names.flatMap(name => known.get(name)?.problems ?? []),
     unchecked:
       [failures, unmeasured?.told].filter(Boolean).join(' ') || undefined,
     listed: unmeasured?.listed,
+    ...(isTaken !== undefined && { isTaken }),
   }
 }
 
 /**
  * Everything that keeps a station from being ready, in the order to mend it:
- * asked when Claude hands it over and when the person approves it.
+ * asked when Claude hands it over and when the person approves it. The browser
+ * that looks at a design is asked `ask` too, of a value the person typed.
  */
 export async function checkStation(
   $: EngineInterface,
   home: string,
   station: Approvable,
+  ask?: Question,
 ): Promise<Checked> {
   if (station === 'brief') {
     const text = await readBrief($, home)
@@ -322,7 +367,7 @@ export async function checkStation(
   if (problems.length > 0) return { problems }
 
   // The look is extra: what goes wrong with it holds no design back.
-  return drawnProblems($, home, files).catch(() => ({
+  return drawnProblems($, home, files, ask).catch(() => ({
     problems: [],
     unchecked:
       'The contrast of text could not be checked: the factory could not read or keep what it needs for it.',

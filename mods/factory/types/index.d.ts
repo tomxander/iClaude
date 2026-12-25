@@ -195,6 +195,11 @@ export type Editing = {
 /** A value the person gave a token in the studio, and the one before it. */
 export type TokenEdit = { name: string; from: string; to: string }
 /**
+ * What a browser is asked of a value typed for a token: whether any of these
+ * properties, which such a token serves, takes it. `value` has no `var()`.
+ */
+export type Question = { value: string; properties: string[] }
+/**
  * A change of the person's own that took the design back to work, kept until
  * the design is ready again: a session may end before the check is through.
  * `version` is that of the line's record since; `print` is of the design with
@@ -205,6 +210,7 @@ export type Tried = {
   print?: string
   told: string // what was changed, as it was said
   warning?: string // what is to be said of it in place of that it is checked
+  ask?: Question // what whoever checks it is to ask a browser of its value
   edits: TokenEdit[] // to be taken back
   // While it is made, for a session that finds it so: the files' print before
   // it, what is so if they have that still, and the note this one took over.
@@ -377,6 +383,9 @@ declare module 'claude-code' {
       // What the contrast check found on each screen looked at, by the print of what
       // the screen is made of. Only screens whose every picture was read.
       looks: Record<string, { problems: string[]; unmeasured: string[] }>
+      // What a browser last said of a typed value, by the question as JSON: a
+      // check that looks at no screen anew has no browser to ask again.
+      taken: { asked: string; isTaken: boolean }
     }
   }
 }

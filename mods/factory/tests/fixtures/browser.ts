@@ -1,6 +1,6 @@
 import type { EngineInterface, On } from 'claude-code'
 
-import type { Capture } from '../../types'
+import type { Capture, Question } from '../../types'
 import { engineOver } from './files'
 import type { Files } from './files'
 
@@ -24,10 +24,12 @@ export type Shot = {
   width: number
   state: string
   png: boolean
+  /** What the browser is asked of a value beside the picture. */
+  ask?: Question
 }
 
 export const shotOf = (argv: readonly string[]): Shot => {
-  const [, , , file = '', width, state = '', png] = argv
+  const [, , , file = '', width, state = '', png, ask] = argv
 
   return {
     argv,
@@ -35,6 +37,7 @@ export const shotOf = (argv: readonly string[]): Shot => {
     width: Number(width),
     state,
     png: png === 'png',
+    ...(ask !== undefined && { ask: JSON.parse(ask) as Question }),
   }
 }
 

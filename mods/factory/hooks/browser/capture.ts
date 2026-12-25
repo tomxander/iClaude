@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Capture, Paint, StateName } from '../../types'
+import type { Capture, Paint, Question, StateName } from '../../types'
 import { NAME_FORM, SCREEN_NAME } from '../docs/brief'
 import { isRecord } from '../line/keep'
 import { statOf } from '../line/place'
@@ -140,7 +140,10 @@ const isPaint = (value: unknown): value is Paint =>
 const isPaints = (value: unknown): value is Paint[] =>
   Array.isArray(value) && value.every(isPaint)
 
-function captureFrom(text: string): Capture | undefined {
+/** A picture, with what the browser said of the value it was asked about. */
+export type Answered = Capture & { isTaken?: boolean }
+
+function captureFrom(text: string): Answered | undefined {
   let value: unknown
 
   try {
@@ -155,8 +158,9 @@ function captureFrom(text: string): Capture | undefined {
     typeof value.bg === 'string' &&
     isPaints(value.paint) &&
     (value.views === undefined ||
-      (Array.isArray(value.views) && value.views.every(isPaints)))
-    ? (value as Capture)
+      (Array.isArray(value.views) && value.views.every(isPaints))) &&
+    (value.isTaken === undefined || typeof value.isTaken === 'boolean')
+    ? (value as Answered)
     : undefined
 }
 
@@ -182,7 +186,8 @@ function unsaid($: EngineInterface, why: string): string {
 
 /**
  * Reads one state of a mockup as a browser draws it, at a width. Never throws:
- * `failed` says why there is no picture, in words that end a sentence.
+ * `failed` says why there is no picture, in words that end a sentence. The
+ * browser that draws it is asked `ask` too, which costs no run of its own.
  */
 export async function capture(
   $: EngineInterface,
@@ -193,6 +198,7 @@ export async function capture(
     state,
     png,
     folder = 'screens',
+    ask,
   }: {
     root: string
     screen: string
@@ -200,8 +206,9 @@ export async function capture(
     state: StateName
     png: boolean
     folder?: Folder
+    ask?: Question
   },
-): Promise<Capture | Failed> {
+): Promise<Answered | Failed> {
   // A variant's is its screen's with a letter, which a long one has room for.
   const named = folder === 'variants' ? screen.replace(/-[abc]$/, '') : screen
 
@@ -223,6 +230,7 @@ export async function capture(
         String(width),
         state,
         png ? 'png' : 'nopng',
+        ...(ask ? [JSON.stringify(ask)] : []),
       ],
       { timeoutMs: TIMEOUT_MS },
     )

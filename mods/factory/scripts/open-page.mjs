@@ -12,7 +12,7 @@ import { drawings } from './page/drawings.mjs'
 import { fields } from './page/fields.mjs'
 import { inks } from './page/inks.mjs'
 import { lines } from './page/lines.mjs'
-import { ground, measure } from './page/measure.mjs'
+import { ground, measure, takes } from './page/measure.mjs'
 import { heightOf, loadFonts, prepare, stretch } from './page/prepare.mjs'
 import { reading } from './page/reading.mjs'
 import { turns } from './page/turns.mjs'
@@ -192,8 +192,10 @@ export async function show(run, state) {
  * Opens a state of a mockup and answers all there is to draw it up from, with
  * `ask` for what turns out to be missing.
  */
-export async function open({ browser, file, width, state, isPng }) {
+export async function open({ browser, file, width, state, isPng, question }) {
   const { run, send, sendRaw } = await begin({ browser, file, width })
+  // Of the browser itself: the page has no say in it.
+  const isTaken = question && (await run(takes, question))
   const h = await show(run, state)
   // First, since reading the page changes it.
   const png = isPng ? await screenshot(send, width, h) : undefined
@@ -205,15 +207,19 @@ export async function open({ browser, file, width, state, isPng }) {
   return {
     page: { snapshot, settled, size: { w: width, h } },
     png,
+    isTaken,
     ask: asked => run(measure, asked),
   }
 }
 
-/** One state of a mockup at a width, as the JSON of a `Capture`. */
+/**
+ * One state of a mockup at a width, as the JSON of a `Capture`, with whether
+ * the browser takes the value that was asked about, where one was.
+ */
 export async function read(asked) {
-  const { page, png, ask } = await open(asked)
+  const { page, png, isTaken, ask } = await open(asked)
   const painted = await drawUp(page, ask)
-  const head = JSON.stringify({ ...page.size, ...(png && { png }) })
+  const head = JSON.stringify({ ...page.size, ...(png && { png }), isTaken })
 
   // Put together as text: the list may be long.
   return `${head.slice(0, -1)},${painted.slice(1)}`

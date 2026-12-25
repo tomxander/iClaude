@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Outcome, Place, TokenEdit } from '../../types'
+import { questionOf } from '../checks/token-ask'
 import { whyNot } from '../checks/token-value'
 import { ENOUGH, coloursIn, ratioText } from '../checks/token-colour'
 import { inOneLine, parseTokens, restoreToken, setToken } from '../docs/tokens'
@@ -141,8 +142,12 @@ export async function editToken(
     },
     now: `${name} is ${oneLine(inOneLine(to), MOST_SAID)} ${act.isBack ? 'again' : 'now'}.`,
     before: `${name} is as it was`,
-    warning: act.isBack ? undefined : faintIn(tokens, name, to),
-    ...(!act.isBack && { edit: { name, from: act.from, to } }),
+    // What is put back was in the file before, and is nothing to warn of.
+    ...(!act.isBack && {
+      warning: faintIn(tokens, name, to),
+      ask: questionOf(token, to, tokens),
+      edit: { name, from: act.from, to },
+    }),
     busy: 'Claude is at work on the design. You can change values once it is done.',
   })
 }

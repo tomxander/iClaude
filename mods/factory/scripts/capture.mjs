@@ -2,7 +2,10 @@
 // Reads one state of a mockup as Chrome lays it out, and prints it as one line
 // of JSON: the `Capture` of types/index.d.ts.
 //
-//   node capture.mjs <browser> <file> <width> <state> <png|nopng>
+//   node capture.mjs <browser> <file> <width> <state> <png|nopng> [question]
+//
+// A question is `{"value": "8px", "properties": ["padding"]}`: whether Chrome
+// takes the value for any of the properties is answered as `isTaken`.
 //
 // On failure it exits 1, or 2 where the browser did not start, the reason on
 // the last line of stderr. The mockup is not trusted: no script of its runs,
@@ -18,20 +21,45 @@ import { sweep } from './run-folder.mjs'
 
 const LIMIT_MS = 25_000
 
-function argumentsOf([browser, file, width, state, png]) {
+/** The question as it was passed, or undefined where it is none. */
+function questionIn(text) {
+  try {
+    const { value, properties } = JSON.parse(text)
+
+    return typeof value === 'string' &&
+      Array.isArray(properties) &&
+      properties.every(each => typeof each === 'string')
+      ? { value, properties }
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function argumentsOf([browser, file, width, state, png, asked]) {
+  const question = asked === undefined ? undefined : questionIn(asked)
+
   if (
     !browser ||
     !file ||
     !HEIGHTS[width] ||
     !/^(default|empty|loading|error)$/.test(state) ||
-    !/^(no)?png$/.test(png)
+    !/^(no)?png$/.test(png) ||
+    (asked !== undefined && !question)
   ) {
     throw new Failure(
-      'usage: capture.mjs <browser> <file> <390|1440> <default|empty|loading|error> <png|nopng>',
+      'usage: capture.mjs <browser> <file> <390|1440> <default|empty|loading|error> <png|nopng> [question]',
     )
   }
 
-  return { browser, file, width: Number(width), state, isPng: png === 'png' }
+  return {
+    browser,
+    file,
+    width: Number(width),
+    state,
+    isPng: png === 'png',
+    question,
+  }
 }
 
 let isEnding = false

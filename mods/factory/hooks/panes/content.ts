@@ -7,6 +7,7 @@ import type {
   Station,
   Strays,
 } from '../../types'
+import { IGNORED } from '../checks/token-ask'
 import { HOW_TO_LOOK } from '../guide/text'
 import {
   GO_ON,
@@ -198,6 +199,17 @@ export function contentOf(...of: Parameters<typeof contentFor>): Content {
   }
 }
 
+/**
+ * What was done all the same, before what it led to. In few rows of the studio
+ * the list it stands in says it already, but not that a browser ignores it.
+ */
+function doneFirst(first: string | undefined, isFewRows: boolean): Item[][] {
+  if (first === undefined) return []
+  if (!isFewRows) return [[{ text: first }]]
+
+  return first.endsWith(IGNORED) ? [[{ text: IGNORED, isWarning: true }]] : []
+}
+
 function contentFor(
   shown: Shown,
   isShort: boolean,
@@ -349,11 +361,7 @@ function contentFor(
         isTrouble: true,
         body: [
           ...(missed === 'fix' ? [missedItem] : []),
-          // What was done all the same comes before what it led to; in few rows
-          // of the studio the list it stands in says it already.
-          ...(answer?.first === undefined || isFewRows
-            ? []
-            : [[{ text: answer.first }]]),
+          ...doneFirst(answer?.first, isFewRows),
           some(
             (answer?.first === undefined
               ? (answer?.problems ?? [])

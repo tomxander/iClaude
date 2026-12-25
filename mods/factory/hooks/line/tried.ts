@@ -15,11 +15,18 @@ const isEdit = (value: unknown) =>
 const isText = (value: unknown) =>
   value === undefined || typeof value === 'string'
 
+const isQuestion = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.value === 'string' &&
+  Array.isArray(value.properties) &&
+  value.properties.every(each => typeof each === 'string')
+
 const isTried = (value: unknown): value is Tried =>
   isRecord(value) &&
   typeof value.version === 'number' &&
   typeof value.told === 'string' &&
   [value.print, value.warning, value.was, value.unmade].every(isText) &&
+  (value.ask === undefined || isQuestion(value.ask)) &&
   Array.isArray(value.edits) &&
   value.edits.every(isEdit) &&
   (value.earlier === undefined || isTried(value.earlier))
@@ -62,7 +69,8 @@ export function heldBy(tried: Tried, print: string | undefined): Tried {
     return { ...made, ...(print !== undefined && { print }) }
   }
 
-  const { warning: _, ...rest } = made
+  // Nothing came of it, so there is nothing to warn of or to ask about.
+  const { warning: _, ask: __, ...rest } = made
 
   return earlier ?? { ...rest, print, told: unmade ?? '' }
 }

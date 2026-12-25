@@ -1,8 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Outcome, Place, TokenEdit, Was } from '../../types'
+import type {
+  Line,
+  Outcome,
+  Place,
+  Question,
+  TokenEdit,
+  Was,
+} from '../../types'
 import { checkStation, noteUnchecked, numbered } from '../checks/station-checks'
 import type { Checked } from '../checks/station-checks'
+import { IGNORED } from '../checks/token-ask'
 import { screenNames } from '../docs/files'
 import {
   STILL_ASKING,
@@ -164,7 +172,8 @@ async function pruneCritique($: EngineInterface, home: string): Promise<void> {
 
 /**
  * Checks the station at work and has it wait for the person, whoever hands it
- * over: Claude with its tool, or the factory after a change of its own.
+ * over: Claude with its tool, or the factory after a change of its own, which
+ * has the browser asked `ask` of the value that was typed.
  */
 export async function makeReady(
   $: EngineInterface,
@@ -172,12 +181,13 @@ export async function makeReady(
   station: Approvable,
   without: (kept: Exclude<Kept, { kind: 'line' }>) => string = withoutLine,
   isStill: (line: Line) => boolean = () => true,
+  ask?: Question,
 ): Promise<
   | (Checked & { is: 'unfit' })
   | (Checked & { is: 'ready'; line: Line })
-  | { is: 'refused'; text: string }
+  | { is: 'refused'; text: string; isTaken?: boolean }
 > {
-  const checked = await checkStation($, place.home, station)
+  const checked = await checkStation($, place.home, station, ask)
 
   if (checked.problems.length > 0) return { ...checked, is: 'unfit' }
 
@@ -187,7 +197,9 @@ export async function makeReady(
       : { refused: `The line moved to ${TITLES[line.station]} meanwhile.` },
   )
 
-  if ('refused' in moved) return { is: 'refused', text: moved.refused }
+  if ('refused' in moved) {
+    return { is: 'refused', text: moved.refused, isTaken: checked.isTaken }
+  }
 
   await noteReady($).catch(() => undefined)
   await noteUnchecked($, moved.line.systemVersion, checked.unchecked)
@@ -215,6 +227,8 @@ export type Change = {
   busy?: string
   /** What to say in place of that the design is checked, as a warning. */
   warning?: string
+  /** What the browser that checks the design is to be asked of a new value. */
+  ask?: Question
   /** What there is to be taken back of it, beside what was before. */
   edit?: TokenEdit
   /** It leaves the design as it is, so one that is ready stays so. */
@@ -231,7 +245,7 @@ export async function changeDesign(
   $: EngineInterface,
   place: Place,
   seen: Seen,
-  { make, now, before, after, busy = BUSY, warning, edit, isNone }: Change,
+  { make, now, before, after, busy = BUSY, warning, ask, edit, isNone }: Change,
 ): Promise<Outcome> {
   const { home } = place
   const found = await asSeen($, place, seen)
@@ -289,6 +303,7 @@ export async function changeDesign(
         ...(edit && print === undefined ? [edit] : []),
       ],
       ...(warning !== undefined && { warning }),
+      ...(ask && { ask }),
       ...(print !== undefined
         ? { print }
         : {
@@ -346,7 +361,7 @@ export async function changeDesign(
     await note(print)
     finished.add(`${version} ${print}`)
 
-    return await handOver($, place, seen, told, warning)
+    return await handOver($, place, seen, told, warning, ask)
   } catch {
     return failed(`${told} ${NOT_CHECKED}`)
   }
@@ -355,13 +370,18 @@ export async function changeDesign(
 const withWarning = (told: string, warning: string | undefined) =>
   warning === undefined ? told : `${told} ${warning}`
 
-/** Checks the design after a change that `told` says, and answers with both. */
+/**
+ * Checks the design after a change that `told` says, and answers with both.
+ * A value that the browser was asked about and takes for nothing is warned of
+ * before all else: that holds no design back, and is never called checked.
+ */
 async function handOver(
   $: EngineInterface,
   place: Place,
   seen: Seen,
   told: string,
-  warning?: string,
+  faint?: string,
+  ask?: Question,
 ): Promise<Outcome> {
   const handed = await makeReady(
     $,
@@ -369,16 +389,22 @@ async function handOver(
     'design',
     withoutLine,
     each => !isUnseen(each, seen),
+    ask,
   )
+  const ignored = handed.isTaken === false ? IGNORED : undefined
+  const warning = ignored ?? faint
 
   switch (handed.is) {
-    case 'unfit':
+    case 'unfit': {
+      const first = withWarning(told, ignored)
+
       return {
         is: 'unfit',
-        first: told,
-        text: `${told} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
+        first,
+        text: `${first} ${cantYet('The design')}. Fix this:\n${numbered(handed.problems)}`,
         problems: handed.problems,
       }
+    }
     case 'refused': {
       const kept = await readLine($, place)
 
@@ -402,7 +428,8 @@ async function handOver(
       const unchecked =
         'The design waits for your approval, but not all of its text could be checked for contrast: look at it yourself.'
 
-      // What is known to be hard to read is not passed off as checked.
+      // What is known to be ignored, or hard to read, is not passed off as
+      // checked.
       if (warning !== undefined) {
         return { is: 'done', isWarning: true, text: `${told} ${warning}` }
       }
@@ -473,6 +500,7 @@ export async function finishTried(
       { station, systemVersion },
       tried.told,
       tried.warning,
+      tried.ask,
     )
   } catch {
     return failed(`${tried.told} ${NOT_CHECKED}`)

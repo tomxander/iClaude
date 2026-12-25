@@ -11,6 +11,7 @@ import { factory, station } from '../fixtures/person'
 import { aWhile, pressDone } from '../fixtures/still'
 import {
   TOKENS,
+  answerOf,
   atStudio,
   drawn,
   enter,
@@ -395,6 +396,262 @@ describe('what is kept of a change, for another session to go on with', () => {
     const said = await read(ui)
     expect(said).toContain('--color-ink is #999 now. Text in it is hard to read')
     expect(said).not.toContain('is checked and waits')
+  })
+})
+
+const IGNORED = 'A browser ignores this value, so what uses it falls back to its default.'
+
+/** A studio whose browser is asked of values too, and takes those that `isTaken` says. */
+const asking = (
+  on: Parameters<typeof atStudio>[0],
+  isTaken: (value: string) => boolean | undefined,
+  world = {},
+  line = designReady(),
+  faint?: (table: Table | undefined) => boolean,
+) => {
+  let table: Table | undefined
+  const run = (shot: Parameters<typeof answerOf>[0]) =>
+    JSON.stringify({
+      ...answerOf(shot),
+      ...(faint?.(table) && {
+        paint: [{ k: 'text', x: 0, y: 20, w: 50, s: 'The bill', size: 16, weight: 400, family: 'serif', color: 'rgb(187, 187, 187)' }],
+      }),
+      ...(shot.ask && { isTaken: isTaken(shot.ask.value) }),
+    })
+
+  return atStudio(on, line, world, run).then(made => (table = made))
+}
+/** What the browser was asked of values, with the pictures taken for the check. */
+const looks = (table: Table) => table.shots.filter(({ png }) => !png)
+const asks = (table: Table) => looks(table).flatMap(({ ask }) => ask?.value ?? [])
+
+async function atSpace($: Engine, seat?: Parameters<typeof mounted>[2]) {
+  const ui = await atSystem($, 'terminal', seat)
+  await ui.press({ key: 'part-space' })
+
+  return ui
+}
+
+describe('a value that the rules let pass and a browser does not take', () => {
+  const refuses = (value: string) => value !== '8px * 2'
+
+  test('is said to be ignored and not to be checked, with Put back beside it; the design waits all the same', async ($, on) => {
+    const table = await asking(on, refuses)
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    const said = await read(ui)
+    expect(said).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
+    expect(said).not.toMatch(/checked/i)
+    expect(token(table, '--space-2')).toBe('8px * 2')
+    expect(table.line()?.status.design).toBe('ready')
+    expect(await has(ui, 'approve')).toBe(true)
+    expect(await has(ui, 'putback')).toBe(true)
+    expect(table.kept.has(TRIED)).toBe(false)
+  })
+
+  test('it is asked in the runs of the check, and in no run more', async ($, on) => {
+    const table = await asking(on, refuses)
+    const ui = await atSpace($)
+    await edit(ui, table, '12px', '--space-2')
+    const plain = looks(table).length
+    expect(asks(table)).toEqual(Array.from({ length: plain }, () => '12px'))
+    await edit(ui, table, '8px * 2', '--space-2')
+    expect(looks(table).length).toBe(plain * 2)
+    expect(looks(table).at(-1)?.ask?.properties).toContain('padding')
+  })
+
+  test('a value that it takes is checked, as before', async ($, on) => {
+    const table = await asking(on, refuses)
+    const ui = await atSpace($)
+    await edit(ui, table, '12px', '--space-2')
+    expect(await read(ui)).toContain('--space-2 is 12px now. The design is checked and waits for your approval.')
+  })
+
+  test('it is asked with every var() as the tokens have it', async ($, on) => {
+    const table = await asking(on, () => true)
+    const ui = await atSpace($)
+    await edit(ui, table, 'calc(var(--space-1) * 2)', '--space-2')
+    expect(new Set(asks(table))).toEqual(new Set(['calc(4px * 2)']))
+  })
+
+  test('no browser, no word about it', async ($, on) => {
+    const table = await asking(on, refuses, { env: { PATH: '/nowhere' } })
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    const said = await read(ui)
+    expect(said).toContain('--space-2 is 8px * 2 now.')
+    expect(said).not.toContain('ignores')
+    expect(said).not.toContain('is checked')
+  })
+
+  test('a browser that gives no answer: none either', async ($, on) => {
+    const table = await asking(on, () => undefined)
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    expect(await read(ui)).not.toContain('ignores')
+  })
+
+  test('Put back takes the warning away, and asks nothing', async ($, on) => {
+    const table = await asking(on, refuses)
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    const before = looks(table).length
+    await ui.press({ key: 'putback' })
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain('--space-2 is 8px again. The design is checked and waits for your approval.')
+    expect(said).not.toContain('ignores')
+    expect(looks(table).length).toBeGreaterThan(before)
+    expect(looks(table).slice(before).every(({ ask }) => ask === undefined)).toBe(true)
+  })
+
+  test('where the design is unfit as well, both are said', async ($, on) => {
+    const mixed = 'color-mix(in srgb, banana, red)'
+    const table = await asking(on, value => value !== mixed, {}, designReady(), made =>
+      String(made?.files[TOKENS]).includes('banana'),
+    )
+    const ui = await atSystem($)
+    await edit(ui, table, mixed)
+    const said = await read(ui)
+    expect(said).toContain(`--color-ink is ${mixed} now. ${IGNORED}`)
+    expect(said).toContain('can’t be approved yet')
+    expect(said).not.toMatch(/checked/i)
+    expect(await has(ui, 'putback')).toBe(true)
+    await ui.press({ key: 'putback' })
+    await settled(table)
+    expect(await read(ui)).not.toContain('ignores')
+    expect(table.line()?.status.design).toBe('ready')
+  })
+
+  for (const bodyRows of [8, 12]) {
+    test(`unfit as well, in ${bodyRows} rows: it is said still, with both buttons`, async ($, on) => {
+      const mixed = 'color-mix(in srgb, banana, red)'
+      const table = await asking(on, value => value !== mixed, {}, designReady(), made =>
+        String(made?.files[TOKENS]).includes('banana'),
+      )
+      const ui = await atSystem($, 'terminal', { placement: 'inline', bodyColumns: 56, bodyRows })
+      await edit(ui, table, mixed)
+      const said = await read(ui)
+      expect(said).toContain(IGNORED)
+      expect(said).toContain('can’t be approved yet')
+      expect(said).toContain('too faint now')
+      expect(await has(ui, 'fix')).toBe(true)
+      expect(await has(ui, 'putback')).toBe(true)
+    })
+  }
+
+  test('that comes before how well it could be read', async ($, on) => {
+    const table = await asking(on, value => value !== '#bbbbbb')
+    const ui = await atSystem($)
+    await edit(ui, table, '#bbbbbb')
+    const said = await read(ui)
+    expect(said).toContain(`--color-ink is #bbbbbb now. ${IGNORED}`)
+    expect(said).not.toContain('hard to read on')
+  })
+
+  test('where another session has checked it first', async ($, on) => {
+    let table: Table | undefined
+    const browser = slow()
+    table = await atStudio(on, designReady(), {}, async shot => {
+      await browser.run(() => table, shot.width)
+
+      return JSON.stringify({ ...answerOf(shot), ...(shot.ask && { isTaken: false }) })
+    })
+    const ui = await atSpace($)
+    await drawn(table)
+    browser.shut()
+    await ui.tap({ key: 'value---space-2' })
+    await sends(ui, '8px * 2')
+    await until(table.clock, () => (table!.kept.get(TRIED) as { print?: string } | undefined)?.print !== undefined)
+    // What a session that finds it cut short is to ask.
+    expect(table.kept.get(TRIED)).toMatchObject({ ask: { value: '8px * 2' } })
+    const line = table.line()!
+    table.writeKept('line:/work', JSON.stringify({ ...line, status: { ...line.status, design: 'ready' }, systemVersion: line.systemVersion + 1 }))
+    browser.open()
+    await pressDone()
+    await settled(table)
+    const said = await read(ui)
+    expect(said).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
+    expect(said).not.toContain('is checked and waits')
+  })
+})
+
+describe('a value that a browser does not take, in a check that was cut short', () => {
+  const ask = { value: '8px * 2', properties: ['padding'] }
+  const note = {
+    told: '--space-2 is 8px * 2 now.', unmade: '--space-2 is as it was.', ask,
+    edits: [{ name: '--space-2', from: '8px', to: '8px * 2' }],
+  }
+  const BAD = CSS.replace('--space-2: 8px', '--space-2: 8px * 2')
+
+  async function leftBy(on: Parameters<typeof atStudio>[0], css: string, isTaken = false) {
+    const table = await asking(on, () => isTaken, { files: { [TOKENS]: css }, store: { [TRIED]: {} } }, atDesign())
+    table.kept.set(TRIED, { version: table.versionOf('line:/work'), ...note })
+
+    return table
+  }
+  const printNow = (table: Table) =>
+    fingerprint(engineOver(table.files as never), '/work', 'design')
+
+  test('the session that finishes it asks, and says the same', async ($, on) => {
+    const table = await leftBy(on, BAD)
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), print: await printNow(table) })
+    await startSession($)
+    await settled(table)
+    const ui = await atSpace($)
+    const said = await read(ui)
+    expect(said).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
+    expect(said).not.toMatch(/checked/i)
+    expect(new Set(asks(table))).toEqual(new Set(['8px * 2']))
+    expect(table.line()?.status.design).toBe('ready')
+    await ui.press({ key: 'putback' })
+    await settled(table)
+    expect(token(table, '--space-2')).toBe('8px')
+    expect(await read(ui)).not.toContain('ignores')
+  })
+
+  test('cut short while the file was written, which it was: the same', async ($, on) => {
+    const table = await leftBy(on, BAD)
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), was: 'the print before it' })
+    await startSession($)
+    await settled(table)
+    expect(await read(await atSpace($))).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
+  })
+
+  test('cut short before the file was written: nothing is asked or said of the value', async ($, on) => {
+    const table = await leftBy(on, CSS)
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), was: await printNow(table) })
+    await startSession($)
+    await settled(table)
+    const said = await read(await atSpace($))
+    expect(said).toContain('--space-2 is as it was. The design is checked')
+    expect(said).not.toContain('ignores')
+    expect(asks(table)).toEqual([])
+  })
+
+  test('a browser that takes it after all: it is checked', async ($, on) => {
+    const table = await leftBy(on, BAD, true)
+    table.kept.set(TRIED, { ...(table.kept.get(TRIED) as object), print: await printNow(table) })
+    await startSession($)
+    await settled(table)
+    expect(await read(await atSpace($))).toContain('--space-2 is 8px * 2 now. The design is checked')
+  })
+
+  test('finished where every screen was looked at already: what the browser said then still holds', async ($, on) => {
+    const table = await asking(on, () => false)
+    const ui = await atSpace($)
+    await edit(ui, table, '8px * 2', '--space-2')
+    const before = looks(table).length
+    // As a load of the code finds it that did not check it itself.
+    const line = table.line()!
+    table.writeKept('line:/work', JSON.stringify({ ...line, status: { ...line.status, design: 'working' } }))
+    table.kept.set(TRIED, { version: table.versionOf('line:/work'), told: note.told, edits: note.edits, ask: looks(table).at(-1)!.ask, print: await printNow(table) })
+    await startSession($)
+    await pressDone()
+    await settled(table)
+    expect(looks(table).length).toBe(before)
+    expect(table.line()?.status.design).toBe('ready')
+    expect(await read(ui)).toContain(`--space-2 is 8px * 2 now. ${IGNORED}`)
   })
 })
 
