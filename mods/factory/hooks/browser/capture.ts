@@ -6,12 +6,25 @@ import { isRecord } from '../line/keep'
 import { statOf } from '../line/place'
 import type { Folder } from './mockups'
 
-/** Names a browser goes by on the path, in the order to try them. */
-const NAMES = ['google-chrome', 'chromium', 'chromium-browser']
+/**
+ * Names a browser goes by on the path, in the order to try them: Chrome, then
+ * the others that are Chromium inside and take the same commands.
+ */
+const NAMES = [
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'microsoft-edge',
+  'microsoft-edge-stable',
+  'brave-browser',
+]
 
 const MAC = [
   'Google Chrome.app/Contents/MacOS/Google Chrome',
   'Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  'Chromium.app/Contents/MacOS/Chromium',
+  'Brave Browser.app/Contents/MacOS/Brave Browser',
 ]
 
 const WINDOWS = [
@@ -66,6 +79,7 @@ async function placesFor($: EngineInterface): Promise<string[]> {
     ...WINDOWS.flatMap(app =>
       drives.filter(Boolean).map(drive => `${drive}\\${app}`),
     ),
+    // Where Claude Code's cloud sessions keep the Chromium they come with.
     '/opt/pw-browsers/chromium',
   ]
 }

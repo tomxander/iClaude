@@ -60,6 +60,24 @@ describe('outline', () => {
     ).toEqual(['> Tiramisù ×2 Nobody yet €13.00: no', '# Pay €5, now'])
   })
 
+  test('links side by side with nothing between them are each a thing of their own', () => {
+    const told = (inner: string) =>
+      outline(`<section data-state="default">${inner}</section>`, 'default')
+
+    expect(
+      told('<p class="jump"><a class="btn" href="original.html">See Grandma’s card</a><a class="btn" href="#">My 2 notes</a></p>'),
+    ).toEqual(['See Grandma’s card · My 2 notes'])
+    expect(
+      told('<nav><a href="#">Box</a><a href="#"><b>Cook</b></a><a href="#">Notes</a></nav>'),
+    ).toEqual(['Box · Cook · Notes'])
+    // A link in a sentence stays in it, and so do two with words between.
+    expect(told('<p>Read <a href="#">more</a>, or <a href="#">less</a>.</p>')).toEqual([
+      'Read more, or less.',
+    ])
+    expect(told('<p>n<a href="#">o</a><a href="#">w</a></p>')).toEqual(['no · w'])
+    expect(told('<p><a href="#">One</a> <a href="#">Two</a></p>')).toEqual(['One Two'])
+  })
+
   test('a list and a text are told too, a row as one line', () => {
     const list = `<section data-state="default"><header><h1>Lucia</h1><p>Tonight, <strong>4</strong> people</p></header>
       <ul><li><span>Tagliatelle al ragù</span> <span>Marta</span><strong>€14.50</strong></li>

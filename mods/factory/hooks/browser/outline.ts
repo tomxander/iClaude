@@ -208,6 +208,13 @@ export function outline(html: string, state: StateName): Told[] {
     const { close, name, attributes } = piece
 
     if (name === '' || WITHIN_WORDS.test(name)) {
+      const before = words.at(-1)
+
+      // A link that begins right where another ended, with not a letter or a
+      // space between: two things side by side, and no word that goes on.
+      if (name === 'a' && !close && before?.name === 'a' && before.close) {
+        endPart()
+      }
       if (at >= muted && !isInLabel) words.push(piece)
 
       return

@@ -75,6 +75,31 @@ describe('findBrowser', () => {
     expect(await findBrowser(engineWithBrowser(files, { env }))).toBe(undefined)
   })
 
+  test('a browser under another of its names is found too', async () => {
+    const env = { PATH: '/usr/bin', HOME: '/home/me' }
+
+    for (const path of [
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/microsoft-edge-stable',
+      '/usr/bin/brave-browser',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      '/home/me/Applications/Chromium.app/Contents/MacOS/Chromium',
+    ]) {
+      expect(await findBrowser(engineWithBrowser({ [path]: 'x' }, { env })), path).toBe(path)
+    }
+    // Chrome before the others, where there are several.
+    expect(
+      await findBrowser(
+        engineWithBrowser(
+          { '/usr/bin/brave-browser': 'x', '/usr/bin/google-chrome-stable': 'x', '/usr/bin/microsoft-edge': 'x' },
+          { env },
+        ),
+      ),
+    ).toBe('/usr/bin/google-chrome-stable')
+  })
+
   test('the answer is kept while it is there', async () => {
     const files: Record<string, string> = { [CHROME]: 'x' }
     const env: Record<string, string> = { PATH }
