@@ -1,0 +1,116 @@
+# factory
+
+Takes an app idea to an approved design before any code is written.
+
+You say what you want to make. Claude asks a few questions and writes a brief. You approve it. Claude then draws every screen of the app, has the drawings judged, and mends them. You look through them, change what you like, and approve. Only then can app code be written. Until then Claude is held back, so you never find a half-built app that nobody designed.
+
+You need no design or coding knowledge for it. You read, look, press and say what should be different.
+
+## Start
+
+Start Claude Code in the folder of your project, an empty one for a new app:
+
+```sh
+claude --plugin-dir mods/factory
+```
+
+Then type your idea in a sentence. Who it is for and when they use it helps most:
+
+```
+/factory a small recipe app for cooking from the recipes I already have: my grandmother's cards, clippings, things friends told me
+```
+
+1. **Answer the questions.** There are about three, each with a suggested answer.
+2. **Read the brief** Claude sums up. Say what is wrong, or type `/factory approve`.
+3. **Wait for the design.** It takes about 20 minutes. If Claude asks to write a file, choose "accept edits", and you can leave it to work.
+4. **Look through it** with `/studio`. Say in the chat or in the studio what should be different, as often as you like.
+5. **Type `/factory approve`.** Claude goes on to build the app from the design.
+
+## Commands
+
+| you type | what it does |
+| --- | --- |
+| `/factory <your idea>` | starts a line |
+| `/factory` | shows or hides the line: where it is and what it waits for |
+| `/factory status` | the same in a sentence or two |
+| `/factory approve` | approves the brief or the design that is ready |
+| `/factory back brief`, `/factory back design` | reopens one, to change it |
+| `/factory accept` | keeps app files that changed too early |
+| `/factory end` | ends the line. Your files stay |
+| `/studio` | shows or hides the design |
+| `/studio screens`, `flows`, `system`, `critique` | opens that tab |
+| `/studio <screen> desktop empty` | opens a screen, as `phone` or `desktop`, in one of its looks |
+
+## The stations
+
+| station | what comes of it | what ends it |
+| --- | --- | --- |
+| Brief | `brief.md`: who it is for, what they come to do, the screens, how it should feel, what is left out | you approve |
+| Design | `design/`: how the screens connect, the colours, type and spacing, and a page for every screen with its empty, loading and error looks | you approve |
+| Build | the app. Claude builds as it usually does, told to follow the design | |
+
+Review and Ship are shown in the line and are not there yet.
+
+Two agents work at Design. `factory:designer` draws. `factory:design-critic` scores seven things from 1 to 5 and lists what is wrong. The scores inform you and hold nothing back.
+
+A design is ready for you only when a check passes: every screen of the brief is there, every value comes from the design's own list, and text is dark enough to read (WCAG AA) wherever that could be measured.
+
+All of it lies in `.factory/` in your project, as plain files. The screens open in any browser.
+
+## The studio
+
+- **Screens**: each screen on phone and desktop, in each of its looks. Under it you say what should be different, or have three variants made and pick one.
+- **Flows**: what a person does, step by step, through the screens.
+- **System**: colours, type, spacing, shape and components. Press a value to change it. All screens follow at once. The studio checks the design again, says what became hard to read, and offers the earlier value back.
+- **Critique**: the scores and findings, each with a button to have it mended.
+
+## The rules
+
+- **Only you approve.** Claude has no tool for it, and "looks good" in the chat does not count. If a line's file says "approved" and you never did, it is not believed.
+- **No app code before the design is approved.** At Brief and Design, Claude's editing tools are refused outside `.factory/`.
+- **What a shell command changes is noticed, not stopped.** Claude is told, you see the files in the pane, and they hold your approval back until they are undone or you accept them.
+- **A change after approval counts.** If the brief or the design changes, it needs your approval again.
+
+## Limits
+
+**What it is for**
+- Web apps only.
+- It guards against drift. It does not stop an agent that sets out to cheat.
+
+**Starting**
+- Mods are being rolled out in Claude Code, so yours may not load them yet. They can also load a moment after a session starts, and the block is not there until then.
+- Start Claude in the project's own folder. In a git worktree, brief and design are changed from the main checkout.
+- A new machine or a fresh clone asks for your approval once more. A line taken over from a clone does not follow a teammate's newer one until you type `/factory end`.
+- If `.factory/line.json` is committed, an ended line comes back when that branch is checked out.
+
+**The block**
+- In a project of more than 5,000 files, changes made by shell commands are not noticed.
+- What an MCP server writes is noticed when Claude's turn ends. What is written into another copy of the project is not noticed.
+- App files you change yourself also need `/factory accept`.
+- At Brief and Design, Claude's shell can't send keys through tmux or screen, since that could press Approve.
+- Each shell command takes longer: about a quarter of a second at 4,000 files.
+
+**The studio**
+- Pictures and measured contrast need Chrome, Edge or Chromium, and `node` on your path. Without a browser the studio lists the words of a screen, and can't tell you that a browser would ignore a value you typed. It offers to have Claude get one, and Claude asks you before the download.
+- Many terminals can't show pictures. There you get the words, and the way to open the page in a browser. On Windows and over a remote connection it names the file instead.
+- Where a picture can't be sent, the app gets a simplified drawing. Photos and conic gradients are grey areas. Blurred shadows, filters, masks, blend modes, cut-out shapes and 3D are left out. Cards that only a soft shadow sets apart run together there.
+- Text over a picture can't always be measured. The studio then names it as not checked.
+- One pane shows at a time: the line or the studio.
+- After you send a change from the studio, the keys stay in its field. Press Escape or click the chat before you type there.
+- The designer and the critic read files and see no picture. Look at the pages in a browser yourself before you approve.
+
+**Working with it**
+- A design takes many model calls. Three variants or one more round take several minutes each.
+- If you ask for something while Claude is busy, one refused first step may show. It does no harm.
+- All projects on a machine share about 4 MiB of storage for lines, approvals and critiques.
+
+**Not tried**
+- Windows, macOS and Edge.
+- The desktop app, the phone app and VS Code. The panes for them are tested, and nobody has seen them there yet.
+- A Node version other than 22 and 24.
+
+## Tests
+
+```sh
+claude plugin test mods/factory
+```
