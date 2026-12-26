@@ -610,6 +610,16 @@ export function inSight(
 const roundIn = ({ isMeasured, canMeasure }: Room) =>
   isMeasured || !canMeasure ? PIN_ROOM : 0
 
+/** Whether a laptop's screen leaves much free under it, and is whole. */
+function isLow(studio: Studio, room: Room, row: Row): boolean {
+  const scale = room.isMeasured ? drawnIn(room, row, studio).most : row.scale
+
+  return (
+    studio.view.width === 1440 &&
+    windowOf(1440).down * scale + OVER <= room.high
+  )
+}
+
 /** The screen on show between those that are come from and gone on to. */
 function flow(
   $: EngineInterface,
@@ -767,6 +777,7 @@ type Beside = {
   gap: number // between them, at the least
   scale: number
   isSpread: boolean // from one side of the canvas to the other
+  page: number // how high a row is, from the names to the last words
 }
 
 /** A line of what is said under a variant, and what is free over the first. */
@@ -820,6 +831,9 @@ function besideIn({ options, view }: Studio, room: Room): Beside {
     gap,
     scale,
     isSpread: count > 1 && left / (count - 1) <= MOST_BETWEEN,
+    page: Math.ceil(
+      NAME + UNDER_NAME + down * scale + UNDER_VARIANT + lines * SAID,
+    ),
   }
 }
 
@@ -901,7 +915,12 @@ function variants(
         drawn,
         page: view.width,
         isOn,
-        end: isOpen && use(pick),
+        end: isOpen && (
+          <Box flexShrink={0} gap={0}>
+            {space(kit, 8, 1)}
+            {use(pick)}
+          </Box>
+        ),
         foot: (
           <Box flexDirection="column">
             {space(kit, 1, UNDER_VARIANT - RING)}
@@ -945,6 +964,7 @@ type Small = {
   tall: number
   pitch: number // from one to the next
   said: number // lines of what leads on
+  isFew: boolean // fewer than one line could hold, so it is no longer than they
 }
 
 /** How wide a small screen is, and how wide it has to be to tell it by. */
@@ -974,12 +994,6 @@ function leadLines(words: string, wide: number): string[] {
 
   return at > 0 ? [words.slice(0, at), words.slice(at + 1)] : [words]
 }
-
-/** The room the words under one have: up to the next, or as wide as it is. */
-const leadRoom = (
-  { count, pitch, wide }: Pick<Small, 'count' | 'pitch' | 'wide'>,
-  at: number,
-) => (at % count === count - 1 ? wide : pitch - 4)
 
 /**
  * As many as can be told in the room there is, and those as large as that
@@ -1022,8 +1036,8 @@ function smallIn({ view, stops }: Studio, room: Room): Small {
     for (let count = 1; count <= 16; count++) {
       const short = sizedIn(count, lines, 1)
       const isWrapped = stops.some(
-        ({ isLeading, words = '' }, at) =>
-          isLeading && leadLines(words, leadRoom(short, at)).length > 1,
+        ({ isLeading, words = '' }) =>
+          isLeading && leadLines(words, short.wide).length > 1,
       )
       const its = isWrapped ? sizedIn(count, lines, 2) : short
       const { wide, pitch } = its
@@ -1041,6 +1055,8 @@ function smallIn({ view, stops }: Studio, room: Room): Small {
 
   return {
     ...best,
+    count: Math.min(best.count, all),
+    isFew: all < best.count,
     pages: Math.ceil(all / (best.count * best.lines)),
     tall: Math.round((best.wide * down) / across),
   }
@@ -1053,9 +1069,9 @@ const saidIn = (stops: Stop[], small: Small): number[] =>
       0,
       ...stops
         .slice(line * small.count, (line + 1) * small.count)
-        .map(({ isLeading, words = '' }, at) =>
+        .map(({ isLeading, words = '' }) =>
           isLeading && words !== ''
-            ? leadLines(words, leadRoom(small, at)).length
+            ? leadLines(words, small.wide).length
             : 0,
         ),
     ),
@@ -1085,7 +1101,7 @@ function everything(
   { stops, here, view }: Studio,
   its: Small,
 ): RenderElement {
-  const { count, lines, pages, wide, tall, pitch } = its
+  const { count, lines, pages, wide, tall, pitch, isFew } = its
   const { Box, Text, Svg, Client } = kit
   const { across, round } = windowOf(view.width)
   const first = Math.min(view.section, pages - 1) * count * lines
@@ -1097,10 +1113,7 @@ function everything(
     const isLast = spot % count === count - 1
     // Nothing stands beside it, so its name is whole.
     const isAlone = at === stops.length - 1 && !isLast
-    const leads = leadLines(
-      stop.words ?? '',
-      leadRoom({ count, pitch, wide }, spot),
-    )
+    const leads = leadLines(stop.words ?? '', wide)
 
     return (
       <Box
@@ -1111,7 +1124,11 @@ function everything(
         minWidth={0}
       >
         <Box position="relative" flexDirection="column">
-          {space(kit, 1, NAME + UNDER_NAME)}
+          {space(
+            kit,
+            isFew && !isLast ? Math.floor(pitch) : 1,
+            NAME + UNDER_NAME,
+          )}
           <Box
             position="absolute"
             top={0}
@@ -1305,7 +1322,8 @@ function canvas(
   const field = asking($, kit, studio, room)
   const high = NAME + UNDER_NAME + room.high
   // The last of several pages can have less, and what goes on stays there.
-  const page = small ? highOf(studio.stops, small) : high
+  const page = small ? highOf(studio.stops, small) : (beside?.page ?? high)
+  const isMiddle = !small && !beside && isLow(studio, room, row)
   const content = small
     ? everything(kit, studio, small)
     : beside
@@ -1326,15 +1344,17 @@ function canvas(
             flexGrow={1}
             flexShrink={1}
             minWidth={0}
-            alignItems={message ? 'center' : 'flex-start'}
-            justifyContent={message ? 'center' : 'flex-start'}
+            alignItems={message || isMiddle ? 'center' : 'flex-start'}
+            // Whatever is there stands in the middle, however much is free.
+            justifyContent="center"
             gap={0}
           >
             {message || (
               <Box
                 flexDirection="column"
                 // From the one side to the other, or as wide as what is there.
-                {...((small || beside?.isSpread) && { flexGrow: 1 })}
+                {...(((small && small.count > 1 && !small.isFew) ||
+                  beside?.isSpread) && { flexGrow: 1 })}
                 flexShrink={1}
                 minWidth={0}
               >
@@ -1354,6 +1374,8 @@ function canvas(
                   </Box>
                 </Box>
                 {lookOn($, kit, Math.min(view.section, pages - 1), pages)}
+                {/* As much as is over it all, for it to be in the middle. */}
+                {isMiddle && space(kit, 1, OVER)}
               </Box>
             )}
           </Box>

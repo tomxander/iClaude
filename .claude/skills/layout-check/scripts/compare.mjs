@@ -6,9 +6,13 @@ const windowOf = size => (size.row === 20 ? 1000 : 900)
 
 const MADE_LARGER = { zoom: 1, larger: 1, smaller: -1 }
 
-/** What may change where a state is there for it: a screen that is zoomed. */
+/**
+ * What may change where a state is there for it: a screen that is
+ * zoomed, and the name over a laptop's, which stands in the middle.
+ */
 const mayMove = (key, name) =>
-  key === 'screen' && /known|lap|variants|zoom|larger|smaller/.test(name)
+  (key === 'screen' && /known|lap|variants|zoom|larger|smaller/.test(name)) ||
+  (key === 'name' && /^lap/.test(name))
 
 /**
  * What is wrong between the states. `states` are measurements by name, and

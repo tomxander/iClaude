@@ -16,18 +16,21 @@ export function screens(tools) {
       say('ask edges', list([field.left - left, field.right - right]))
     }
     if (from < left - 1.5) say('group over the edge', from - left)
-    if (!near(from, left, 0.6)) say('first screen off the toolbar line', from - left)
-    if (isVariants && boards.length > 1 && !near(to, right, 0.6)) {
-      say('variants short of the right line', to - right)
+    // As much is free on the one side as on the other, in every view.
+    if (!near(from - left, right - to, 1.2)) {
+      say('screens off the middle', list([from - left, right - to]))
     }
+    // A laptop's is low, so it stands in the middle from top to foot too.
+    if (/^laptop$/.test(name)) {
+      const over = at(all('.t', boards[0])[0]).top - at(canvas).top
+      const under = field.top - 12 - its[0].bottom
 
-    if (isAll) {
-      // It ends on the line, or leaves the place of one more.
-      const isFull = rows.length > 1 || right - to < its[0].width + 15
-
-      if (!near(from, left, 0.6) || (isFull && !near(to, right, 0.6))) {
-        say('all from line to line', list([from - left, to - right]))
+      if (under > 80 && !near(over, under, 12)) {
+        say('laptop off the middle', list([over, under]))
       }
+    }
+    if (isAll && rows.length > 1 && boards.length > 1 && !near(from, left, 0.6)) {
+      say('all from line to line', list([from - left, to - right]))
     }
 
     const isFitted = !/^(all|variants|laptop|lapzoom|zoom|larger|smaller)/.test(name)

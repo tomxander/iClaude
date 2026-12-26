@@ -11,7 +11,7 @@ A screen is done when it was drawn, measured, looked at by you, and looked at by
 
 **Alignment comes first.**
 
-1. Things that belong together share an edge. The toolbar, the screens and the ask field stand on one left line in every view. The ask field goes on to the right line of the canvas.
+1. Things that belong together share an edge. The toolbar and the ask field begin on one left line in every view, and the ask field goes on to the right line of the canvas. The screens stand in the middle between the two, one or many, at every width; a laptop's screen in the middle from top to foot too.
 2. Columns stand in columns: signs, numbers, ready values and buttons each on one line down.
 3. What stands in a row has one middle.
 4. A name over a screen is left-aligned with that screen.

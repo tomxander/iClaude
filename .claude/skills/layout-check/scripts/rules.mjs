@@ -29,8 +29,8 @@ export const RULES = {
 
   // The screens
   'group over the edge': ['The screens begin left of the canvas', PX],
-  'first screen off the toolbar line': ['The first screen is off the left line of the toolbar', OFF],
-  'variants short of the right line': ['The last variant does not end on the right line', OFF],
+  'screens off the middle': ['The screens do not stand in the middle of the canvas', 'px free left and right'],
+  'laptop off the middle': ['The laptop screen is not in the middle from top to foot', 'px free over and under'],
   'all from line to line': ['In See all the screens do not reach from line to line', 'px off left and right'],
   'ask edges': ['The ask field does not reach from the left line of the canvas to the right one', 'px off left and right'],
   'status squeezed': ['What is said under the ask field has not as much room over it as under it', 'px over, under'],
